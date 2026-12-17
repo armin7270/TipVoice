@@ -42,7 +42,9 @@ class SilenceGuardTest {
         return AppSettings(
             profiles = listOf(profile),
             activeProfileId = profile.id,
-            activeSecrets = ProfileSecrets()
+            activeSecrets = ProfileSecrets(),
+            language = ir.tipstopnetwork.tipvoice.data.LanguageOption.AUTO,
+            languages = emptySet()
         )
     }
 
