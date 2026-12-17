@@ -33,6 +33,7 @@ class AudioRecorder {
     private var recordJob: Job? = null
     private var audioEffects: List<AudioEffect> = emptyList()
     private var vadDetector: EnergyVad.AutoStopDetector? = null
+    private var vadTrailingSilenceMs: Int = EnergyVad.DEFAULT_TRAILING_SILENCE_MS
     private var vadStatsLogged = false
     private val pcmBuffer = ArrayList<Short>()
     private val bufferLock = Any()
@@ -100,6 +101,7 @@ class AudioRecorder {
             null
         }
         vadDetector = detector
+        vadTrailingSilenceMs = trailingSilenceMs
         vadStatsLogged = false
 
         try {
@@ -268,6 +270,7 @@ class AudioRecorder {
         LiveLog.add(
             "vad",
             "endpoint=${s.endpointReason.name.lowercase()} autoStop=$endpoint " +
+                "trailingSilenceMs=$vadTrailingSilenceMs " +
                 "speechMs=${s.speechMs} silenceMs=${s.silenceMs} " +
                 "noiseFloor=${s.noiseFloor.toInt()} threshold=${s.threshold.toInt()}"
         )

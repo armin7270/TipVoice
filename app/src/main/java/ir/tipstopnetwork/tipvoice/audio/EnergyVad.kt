@@ -31,8 +31,13 @@ object EnergyVad {
     /** Extra tail kept after the last speech frame when trimming, on top of the padding. */
     const val DEFAULT_HANGOVER_MS = 300
 
-    /** Default continuous silence (hangover included) after speech that ends a recording. */
-    const val DEFAULT_TRAILING_SILENCE_MS = 1_800
+    /**
+     * Default continuous silence (hangover included) after speech that ends a recording and
+     * auto-inserts. 1.5 s: a short mid-sentence pause (breath, thinking beat) does not cut the
+     * dictation, and the user is not left waiting after the sentence ends. Device log 0.1.1
+     * showed the old 1.8 s endpoint plus final pass felt like a long wait before insertion.
+     */
+    const val DEFAULT_TRAILING_SILENCE_MS = 1_500
 
     /** Speech must exceed the ambient noise floor by this factor once the floor is known. */
     const val DEFAULT_NOISE_FACTOR = 2.5

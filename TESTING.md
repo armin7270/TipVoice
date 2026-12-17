@@ -1,3 +1,14 @@
+## TipVoice 0.1.2 — auto-insert after silence (device)
+
+1. Install 0.1.2, grant overlay + microphone + accessibility, download the en-fa pack.
+2. Open a chat field (this app, then Telegram) so Gboard shows and the bubble appears beside it.
+3. Tap the bubble once, say one Persian sentence with a short pause in the middle, then go quiet.
+   Do not tap again: after about 1.5 s of silence the text must insert itself into the field.
+4. Repeat in Telegram. If insertion fails, a card must stay with «درج دوباره» and «کپی متن»;
+   tap the field, then «درج دوباره».
+5. Copy the live log from Settings and check: `target capture (record-start)`,
+   `stop reason=auto-silence`, `inserted source=...`, `insertMs=` measured on its own.
+
 # Manual Testing Guide (TipVoice v0.6)
 
 Follow these steps to install and verify **TipVoice** ([github.com/PouryaFA81/TipVoice](https://github.com/PouryaFA81/TipVoice)) on an Android phone (Android 8.0 / API 26 or newer).

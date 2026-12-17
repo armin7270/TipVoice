@@ -95,6 +95,10 @@ class FloatingBubbleService : Service() {
     @Volatile private var recordStartedAtMs: Long = 0L
     @Volatile private var firstPreviewAtMs: Long = 0L
 
+    // Dictated text whose insert failed: kept on a card with retry/copy so it is never lost.
+    private var pendingCardView: View? = null
+    @Volatile private var pendingText: String = ""
+
     private var currentState: BubbleState = BubbleState.IDLE
     private val bubbleStateFlow = MutableStateFlow(BubbleState.IDLE)
     private var capturedSelectionForCommand: String? = null
@@ -163,6 +167,7 @@ class FloatingBubbleService : Service() {
             audioRecorder.stopAndGetPcm()
         }
         dismissProfilePicker()
+        dismissPendingCard()
         removeBubbleOverlay()
         serviceScope.cancel()
         super.onDestroy()
@@ -326,7 +331,7 @@ class FloatingBubbleService : Service() {
                     mainHandler.removeCallbacks(longPressRunnable)
                     when (HoldGesture.onRelease(holdStarted, isDragging, longPressTriggered)) {
                         HoldGesture.Press.HOLD_RELEASE_STOP ->
-                            if (currentState == BubbleState.RECORDING) stopRecordingAndTranscribe()
+                            if (currentState == BubbleState.RECORDING) stopRecordingAndTranscribe("hold-release")
                         HoldGesture.Press.TAP_TOGGLE -> onBubbleTapped()
                         else -> Unit
                     }
@@ -532,7 +537,7 @@ class FloatingBubbleService : Service() {
         dismissProfilePicker()
         when (currentState) {
             BubbleState.IDLE -> startRecording()
-            BubbleState.RECORDING -> stopRecordingAndTranscribe()
+            BubbleState.RECORDING -> stopRecordingAndTranscribe("manual-tap")
             BubbleState.PROCESSING -> Unit
         }
     }
@@ -561,6 +566,10 @@ class FloatingBubbleService : Service() {
                 showToast("در فیلد رمز یا کد، دیکته انجام نمی‌شود.")
                 return@launch
             }
+            // Remember the field now, while the keyboard is up: by insert time Android may no
+            // longer report an input-focused node (the 0.1.1 insert failure).
+            TipVoiceAccessibilityService.captureTarget("record-start")
+            dismissPendingCard()
             capturedSelectionForCommand = TipVoiceAccessibilityService.getSelectedText()
 
             // Live preview only when the active profile transcribes on-device. Started before the recorder so
@@ -591,7 +600,8 @@ class FloatingBubbleService : Service() {
                 onAutoStop = {
                     mainHandler.post {
                         if (currentState == BubbleState.RECORDING) {
-                            stopRecordingAndTranscribe()
+                            // Silence endpoint: stop and insert automatically, no second tap needed.
+                            stopRecordingAndTranscribe("auto-silence")
                         }
                     }
                 },
@@ -634,7 +644,7 @@ class FloatingBubbleService : Service() {
                 when (SessionLimit.phase(elapsed, limitSeconds)) {
                     SessionLimit.Phase.STOP -> {
                         showToast("Session limit reached (${SessionLimit.format(limitSeconds)}). Transcribing what was recorded.")
-                        stopRecordingAndTranscribe()
+                        stopRecordingAndTranscribe("session-limit")
                         return
                     }
                     SessionLimit.Phase.WARN -> if (!warned) {
@@ -656,8 +666,9 @@ class FloatingBubbleService : Service() {
         sessionTicker = null
     }
 
-    private fun stopRecordingAndTranscribe() {
+    private fun stopRecordingAndTranscribe(reason: String = "manual") {
         if (currentState != BubbleState.RECORDING) return
+        LiveLog.add("dictation", "stop reason=$reason insert=auto")
         stopSessionTimer()
         // Close the preview before the final pass; cancelLive is queued ahead of it on the ASR thread.
         stopLivePreview()
@@ -710,7 +721,9 @@ class FloatingBubbleService : Service() {
                 }
 
                 is PipelineResult.Success -> {
+                    val insertStartedAt = android.os.SystemClock.elapsedRealtime()
                     val outcome = TipVoiceAccessibilityService.insertText(result.finalText)
+                    val insertMs = android.os.SystemClock.elapsedRealtime() - insertStartedAt
                     LastDictationDebugStore.update(
                         LastDictationDebug(
                             rawChars = result.rawText.length,
@@ -723,17 +736,19 @@ class FloatingBubbleService : Service() {
                     if (outcome.inserted && settings.historyEnabled) {
                         (application as TipVoiceApp).historyStore.add(result.finalText)
                     }
-                    LiveLog.add("metrics", "insertMs=${android.os.SystemClock.elapsedRealtime() - finalStartedAt}")
+                    LiveLog.add("metrics", "insertMs=$insertMs finalPassMs=$finalMs")
                     LiveLog.add("dictation", "inserted=${outcome.inserted} path=${outcome.nodeInfo?.insertionPath.orEmpty()} chars=${result.finalText.length}")
                     bubbleView?.flash(if (outcome.inserted) BubbleView.Visual.DONE else BubbleView.Visual.ERROR)
                     if (!outcome.inserted) {
-                        if (!outcome.copiedToClipboard) {
-                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            clipboard?.setPrimaryClip(
-                                ClipData.newPlainText("TipVoice dictation", result.finalText)
+                        // Never lose the text: keep it on a card with retry/copy. The accessibility
+                        // service already used the clipboard only as the logged last resort.
+                        if (ir.tipstopnetwork.tipvoice.text.InsertionTarget.shouldKeepPending(
+                                outcome.inserted, result.finalText
                             )
+                        ) {
+                            showPendingCard(result.finalText)
                         }
-                        showToast(outcome.failureReason ?: "Could not insert text; copied to clipboard.")
+                        showToast(outcome.failureReason ?: "درج نشد؛ متن روی کارت ماند.")
                     } else if (result.cleanupUsedFallback) {
                         showToast("Cleanup timed out; inserted raw transcript.")
                     }
@@ -807,7 +822,7 @@ class FloatingBubbleService : Service() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(roundButton("✕", "Cancel dictation", hd.surfaceHigh.toArgb(), hd.textPrimary.toArgb()) { cancelRecording() })
-            addView(roundButton("✓", "Finish and insert", hd.accent.toArgb(), hd.onAccent.toArgb()) { stopRecordingAndTranscribe() })
+            addView(roundButton("✓", "Finish and insert", hd.accent.toArgb(), hd.onAccent.toArgb()) { stopRecordingAndTranscribe("controls") })
         }
         val dm = resources.displayMetrics
         val w = (96 * density).toInt()
@@ -834,6 +849,122 @@ class FloatingBubbleService : Service() {
         val v = controlsView ?: return
         runCatching { windowManager?.removeView(v) }
         controlsView = null
+    }
+
+    /**
+     * Card holding dictated text whose automatic insert failed, with «درج دوباره» and «کپی متن».
+     * The text itself is shown only here (the user's own dictation); it never goes to the log.
+     */
+    private fun showPendingCard(text: String) {
+        dismissPendingCard()
+        pendingText = text
+        val wm = windowManager ?: return
+        val density = resources.displayMetrics.density
+        val night = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val hd = if (night) HdColors.Dark else HdColors.Light
+        val pad = (14 * density).toInt()
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 20 * density
+                setColor(hd.chrome.toArgb())
+                setStroke((1 * density).toInt(), hd.glassBorderTop.toArgb())
+            }
+            elevation = 12 * density
+            setPadding(pad, pad, pad, pad)
+        }
+        card.addView(TextView(this).apply {
+            this.text = "درج نشد؛ متن گم نشده است:"
+            setTextColor(hd.textSecondary.toArgb())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        })
+        card.addView(TextView(this).apply {
+            this.text = text
+            setTextColor(hd.textPrimary.toArgb())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            maxLines = 4
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(0, (6 * density).toInt(), 0, (10 * density).toInt())
+        })
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun actionButton(label: String, primary: Boolean, onClick: () -> Unit) = TextView(this).apply {
+            this.text = label
+            gravity = Gravity.CENTER
+            setTextColor(if (primary) hd.onAccent.toArgb() else hd.textPrimary.toArgb())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 14 * density
+                setColor(if (primary) hd.accent.toArgb() else hd.surfaceHigh.toArgb())
+            }
+            setPadding((16 * density).toInt(), (10 * density).toInt(), (16 * density).toInt(), (10 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = (8 * density).toInt() }
+            setOnClickListener { onClick() }
+        }
+        row.addView(actionButton("درج دوباره", primary = true) { retryPendingInsert() })
+        row.addView(actionButton("کپی متن", primary = false) {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            clipboard?.setPrimaryClip(ClipData.newPlainText("TipVoice dictation", pendingText))
+            LiveLog.add("insert", "pending text copied by user chars=${pendingText.length}")
+            showToast("متن کپی شد؛ هرجا خواستی بچسبان.")
+        })
+        row.addView(actionButton("بستن", primary = false) { dismissPendingCard() })
+        card.addView(row)
+
+        val cardWidth = minOf(
+            (340 * density).toInt(),
+            resources.displayMetrics.widthPixels - (32 * density).toInt()
+        ).coerceAtLeast((220 * density).toInt())
+        val params = WindowManager.LayoutParams(
+            cardWidth,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = (120 * density).toInt()
+        }
+        pendingCardView = card
+        runCatching { wm.addView(card, params) }.onFailure { pendingCardView = null }
+        LiveLog.add("insert", "pending card shown chars=${text.length}")
+    }
+
+    private fun retryPendingInsert() {
+        val text = pendingText
+        if (text.isBlank()) return
+        // The user may have tapped the field again since the failure: recapture, then insert.
+        TipVoiceAccessibilityService.captureTarget("pending-retry")
+        serviceScope.launch {
+            val startedAt = android.os.SystemClock.elapsedRealtime()
+            val outcome = TipVoiceAccessibilityService.insertText(text)
+            LiveLog.add(
+                "insert",
+                "pending retry inserted=${outcome.inserted} insertMs=" +
+                    "${android.os.SystemClock.elapsedRealtime() - startedAt} chars=${text.length}"
+            )
+            if (outcome.inserted) {
+                dismissPendingCard()
+                bubbleView?.flash(BubbleView.Visual.DONE)
+                showToast("درج شد.")
+            } else {
+                showToast("باز هم درج نشد؛ روی فیلد متن بزن و دوباره «درج دوباره» را بزن.")
+            }
+        }
+    }
+
+    private fun dismissPendingCard() {
+        val view = pendingCardView ?: return
+        runCatching { windowManager?.removeView(view) }
+        pendingCardView = null
+        pendingText = ""
     }
 
     /**

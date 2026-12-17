@@ -14,12 +14,16 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import ir.tipstopnetwork.tipvoice.data.FocusedNodeDebugInfo
 import ir.tipstopnetwork.tipvoice.data.LiveLog
 import ir.tipstopnetwork.tipvoice.text.InsertionFallback
 import ir.tipstopnetwork.tipvoice.text.InsertionStep
 import ir.tipstopnetwork.tipvoice.text.InsertionStrategy
+import ir.tipstopnetwork.tipvoice.text.InsertionTarget
 import ir.tipstopnetwork.tipvoice.text.SensitiveFieldPolicy
+import ir.tipstopnetwork.tipvoice.text.TargetCandidate
+import ir.tipstopnetwork.tipvoice.text.TargetSource
 import ir.tipstopnetwork.tipvoice.text.TextInsertionLogic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,12 +47,31 @@ private data class SavedTextClip(
     val text: CharSequence
 )
 
+/**
+ * Text insertion only (plus reading the current selection for commands). Never reads, stores or
+ * sends other screen content: target capture and tree search look at field metadata
+ * (package/class/view-id/flags/bounds), and field text is read only on the node being inserted into,
+ * to compute the new text and verify the insert.
+ *
+ * 0.1.2: the insertion target is captured while the keyboard is up / before recording, because on
+ * the device log `findFocus(FOCUS_INPUT)` returned null by insert time and every insert failed.
+ * Insertion now tries the focused node, then the captured node, then an editable node from the
+ * active window tree; clipboard is the last resort and is logged as such.
+ */
 class TipVoiceAccessibilityService : AccessibilityService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val keyboardDebounce = KeyboardVisibilityDebounce()
     private var applyKeyboardRunnable: Runnable? = null
+
+    // Last known editable target (metadata + node handle only, never its text).
+    @Volatile private var cachedNode: AccessibilityNodeInfo? = null
+    @Volatile private var cachedAtMs: Long = 0L
+
+    // Clipboard taken over by the last-resort fallback, restored after a later successful insert.
+    private var clipboardBackup: SavedTextClip? = null
+    private var clipboardFallbackText: String? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -79,6 +102,8 @@ class TipVoiceAccessibilityService : AccessibilityService() {
             }
             AccessibilityEvent.TYPE_VIEW_FOCUSED,
             AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED -> {
+                // Remember the field the user is typing in while focus is still reported.
+                runCatching { event.source }.getOrNull()?.let { cacheTarget(it, "event") }
                 updateSensitiveFocusedState()
             }
         }
@@ -88,6 +113,7 @@ class TipVoiceAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         clearKeyboardCallbacks()
+        cachedNode = null
         if (instance === this) instance = null
         _isConnected.value = false
         _isKeyboardVisible.value = false
@@ -98,6 +124,7 @@ class TipVoiceAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         clearKeyboardCallbacks()
+        cachedNode = null
         if (instance === this) instance = null
         _isConnected.value = false
         _isKeyboardVisible.value = false
@@ -109,6 +136,53 @@ class TipVoiceAccessibilityService : AccessibilityService() {
     private fun updateSensitiveFocusedState() {
         val focused = runCatching { findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
         _isSensitiveFocused.value = focused?.let(::isSensitive) == true
+        if (focused != null) cacheTarget(focused, "focus")
+    }
+
+    /** Keeps [node] as the insertion target when it is a usable, non-sensitive editable field. */
+    private fun cacheTarget(node: AccessibilityNodeInfo, origin: String) {
+        if (!node.isEditable) return
+        if (node.packageName?.toString() == packageName) return
+        if (isSensitive(node)) {
+            cachedNode = null
+            return
+        }
+        val changed = cachedNode?.let {
+            it.packageName != node.packageName || it.viewIdResourceName != node.viewIdResourceName ||
+                it.className != node.className
+        } ?: true
+        cachedNode = node
+        cachedAtMs = SystemClock.elapsedRealtime()
+        if (changed) {
+            LiveLog.add(
+                "insert",
+                "target cached origin=$origin package=${node.packageName} editable=true sensitive=false"
+            )
+        }
+    }
+
+    /**
+     * Captures the insertion target before recording starts, while the keyboard is up and focus is
+     * still reported. Falls back to the best editable node in the active window tree.
+     */
+    fun captureTarget(reason: String) {
+        val focused = runCatching { findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
+        if (focused != null && focused.isEditable) {
+            cacheTarget(focused, reason)
+            LiveLog.add("insert", "target capture ($reason) source=focus package=${focused.packageName}")
+            return
+        }
+        val tree = collectTreeEditables().firstOrNull()
+        if (tree != null) {
+            cacheTarget(tree, reason)
+            LiveLog.add("insert", "target capture ($reason) source=tree package=${tree.packageName}")
+            return
+        }
+        LiveLog.add(
+            "insert",
+            "target capture ($reason) source=none cached=${cachedNode != null} " +
+                "cachedAgeMs=${if (cachedAtMs == 0L) -1 else SystemClock.elapsedRealtime() - cachedAtMs}"
+        )
     }
 
     private fun scheduleKeyboardUpdate() {
@@ -190,8 +264,63 @@ class TipVoiceAccessibilityService : AccessibilityService() {
         )
     )
 
+    private fun descriptor(
+        id: String,
+        source: TargetSource,
+        node: AccessibilityNodeInfo,
+        windowType: Int = AccessibilityWindowInfo.TYPE_APPLICATION,
+        capturedAgeMs: Long = 0L,
+    ): TargetCandidate {
+        val bounds = Rect()
+        runCatching { node.getBoundsInScreen(bounds) }
+        return TargetCandidate(
+            id = id,
+            source = source,
+            packageName = node.packageName?.toString(),
+            className = node.className?.toString(),
+            viewId = node.viewIdResourceName,
+            isEditable = node.isEditable,
+            isFocused = node.isFocused,
+            isSelected = node.isSelected,
+            isSensitive = isSensitive(node),
+            windowType = windowType,
+            boundsArea = bounds.width().toLong() * bounds.height().toLong(),
+            boundsLeft = bounds.left,
+            boundsTop = bounds.top,
+            capturedAgeMs = capturedAgeMs,
+        )
+    }
+
+    /**
+     * Editable nodes in application windows (active window first). Metadata only: this walks the
+     * tree to find a field to insert into, it does not read any node's text.
+     */
+    private fun collectTreeEditables(): List<AccessibilityNodeInfo> {
+        val roots = ArrayList<AccessibilityNodeInfo>()
+        runCatching { rootInActiveWindow }.getOrNull()?.let { roots.add(it) }
+        runCatching { windows }.getOrNull()
+            ?.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+            ?.forEach { window -> runCatching { window.root }.getOrNull()?.let { roots.add(it) } }
+
+        val found = ArrayList<AccessibilityNodeInfo>()
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.addAll(roots)
+        var visited = 0
+        while (queue.isNotEmpty() && visited < MAX_TREE_NODES && found.size < MAX_TREE_CANDIDATES) {
+            val node = queue.removeFirst()
+            visited++
+            if (node.isEditable && node.packageName?.toString() != packageName) found.add(node)
+            for (i in 0 until node.childCount) {
+                runCatching { node.getChild(i) }.getOrNull()?.let { queue.add(it) }
+            }
+        }
+        return found
+    }
+
     private fun readFocusedSelection(): String? {
-        val node = runCatching { findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull() ?: return null
+        val node = runCatching { findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
+            ?: cachedNode?.takeIf { runCatching { it.refresh() }.getOrDefault(false) }
+            ?: return null
         if (!node.isEditable) return null
         if (protectSensitive && isSensitive(node)) return null
         val hintText = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) node.hintText?.toString() else null
@@ -208,21 +337,110 @@ class TipVoiceAccessibilityService : AccessibilityService() {
     }
 
     private suspend fun insertIntoFocusedNode(textToInsert: String): InsertionOutcome {
-        val node = runCatching { findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
-        if (node == null) {
+        val focused = runCatching { findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
+        if (focused != null && protectSensitive && isSensitive(focused)) {
+            // Checked before any text is read from the node. Nothing is inserted or copied.
+            LiveLog.add("insert", "refused: sensitive focused field")
             return InsertionOutcome(
                 inserted = false,
-                copiedToClipboard = copyToClipboard(textToInsert),
-                failureReason = InsertionFallback.COPIED_TOAST,
+                copiedToClipboard = false,
+                failureReason = InsertionFallback.SENSITIVE_REASON,
                 nodeInfo = FocusedNodeDebugInfo(
                     insertionPath = PATH_FAILED,
-                    failureReason = "findFocus(FOCUS_INPUT) returned null"
+                    failureReason = "sensitive field refused"
                 )
             )
         }
 
+        // Gather every plausible target, then let the pure ranking decide the attempt order.
+        val nodesById = HashMap<String, AccessibilityNodeInfo>()
+        val candidates = ArrayList<TargetCandidate>()
+        if (focused != null) {
+            nodesById["focus"] = focused
+            candidates.add(descriptor("focus", TargetSource.FOCUS, focused))
+        }
+        cachedNode?.let { cached ->
+            val refreshed = runCatching { cached.refresh() }.getOrDefault(false)
+            val age = SystemClock.elapsedRealtime() - cachedAtMs
+            LiveLog.add("insert", "cached target refreshed=$refreshed ageMs=$age package=${cached.packageName}")
+            if (refreshed) {
+                nodesById["cached"] = cached
+                candidates.add(descriptor("cached", TargetSource.CACHED, cached, capturedAgeMs = age))
+            }
+        }
+        collectTreeEditables().forEachIndexed { index, node ->
+            val id = "tree$index"
+            nodesById[id] = node
+            candidates.add(descriptor(id, TargetSource.TREE, node))
+        }
+
+        val ranked = InsertionTarget.rank(candidates, ownPackage = packageName)
+        LiveLog.add(
+            "insert",
+            "candidates focus=${focused != null} total=${candidates.size} attempts=" +
+                ranked.joinToString(",") { "${it.source.name.lowercase()}:${it.packageName}" }
+        )
+
+        var lastOutcome: InsertionOutcome? = null
+        for (candidate in ranked) {
+            val node = nodesById[candidate.id] ?: continue
+            if (candidate.source != TargetSource.FOCUS) {
+                // The field lost input focus (the 0.1.1 failure): ask for it back before inserting.
+                val refocused = runCatching { node.performAction(AccessibilityNodeInfo.ACTION_FOCUS) }
+                    .getOrDefault(false)
+                LiveLog.add("insert", "refocus source=${candidate.source.name.lowercase()} ok=$refocused")
+                if (refocused) delay(REFOCUS_DELAY_MS)
+                runCatching { node.refresh() }
+            }
+            val outcome = tryInsertIntoNode(node, textToInsert)
+            if (outcome.inserted) {
+                cacheTarget(node, "inserted")
+                restoreClipboardAfterFallback()
+                LiveLog.add(
+                    "insert",
+                    "inserted source=${candidate.source.name.lowercase()} path=${outcome.nodeInfo?.insertionPath}"
+                )
+                return outcome
+            }
+            lastOutcome = outcome
+            LiveLog.add(
+                "insert",
+                "attempt failed source=${candidate.source.name.lowercase()} " +
+                    "path=${outcome.nodeInfo?.insertionPath} reason=${outcome.nodeInfo?.failureReason}"
+            )
+        }
+
+        // Last resort only: clipboard, clearly logged, previous clip kept for later restore.
+        // The pending card in the bubble keeps the text visible for manual retry/copy.
+        if (clipboardFallbackText == null) clipboardBackup = snapshotTextClipboard()
+        val copied = copyToClipboard(textToInsert)
+        if (copied) clipboardFallbackText = textToInsert
+        LiveLog.add(
+            "insert",
+            "clipboard fallback (last resort) copied=$copied previousClipSaved=${clipboardBackup != null} " +
+                "attempts=${ranked.size}"
+        )
+        return InsertionOutcome(
+            inserted = false,
+            copiedToClipboard = copied,
+            failureReason = "درج نشد؛ متن روی کارت ماند و در کلیپ‌بورد هم هست.",
+            nodeInfo = (lastOutcome?.nodeInfo ?: FocusedNodeDebugInfo()).copy(
+                insertionPath = PATH_FAILED,
+                failureReason = if (ranked.isEmpty()) {
+                    "no insertion target (focus=null, cached/tree empty)"
+                } else {
+                    "all ${ranked.size} target attempts failed"
+                }
+            )
+        )
+    }
+
+    /** One SET_TEXT → verified PASTE attempt against [node]. */
+    private suspend fun tryInsertIntoNode(
+        node: AccessibilityNodeInfo,
+        textToInsert: String
+    ): InsertionOutcome {
         if (protectSensitive && isSensitive(node)) {
-            // Checked before any text is read from the node. Nothing is inserted or copied.
             return InsertionOutcome(
                 inserted = false,
                 copiedToClipboard = false,
@@ -254,8 +472,6 @@ class TipVoiceAccessibilityService : AccessibilityService() {
 
         // Web fields (contenteditable, WebView, Chrome inputs) often have a
         // focused node that is not marked editable. Still try SET_TEXT / PASTE.
-        // Always try SET_TEXT on the focused node (web boxes may not advertise it).
-        val canSetText = true
         val preferPaste = TextInsertionLogic.chooseStrategy(
             text = rawTextBefore,
             selectionStart = selStart,
@@ -264,7 +480,7 @@ class TipVoiceAccessibilityService : AccessibilityService() {
         val steps = InsertionFallback.steps(
             hasFocusedNode = true,
             isSensitive = false,
-            canSetText = canSetText,
+            canSetText = true,
             preferPaste = preferPaste
         )
 
@@ -278,7 +494,6 @@ class TipVoiceAccessibilityService : AccessibilityService() {
             )
         }
 
-        // Normal SET_TEXT path (selection >= 0 or empty field)
         val plan = TextInsertionLogic.computeInsertion(
             currentRawText = rawTextBefore,
             hintText = hintText,
@@ -302,27 +517,28 @@ class TipVoiceAccessibilityService : AccessibilityService() {
             }
             node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selectionArgs)
 
-            delay(VERIFY_DELAY_MS)
-            textAfterSetText = rereadNodeText(node)
-
-            val setTextChanged = TextInsertionLogic.didTextChangeAfterSetText(
-                beforeRawText = rawTextBefore,
-                treatedFieldAsEmpty = plan.treatedFieldAsEmpty,
-                afterRawText = textAfterSetText,
-                expectedNewText = plan.newText
-            )
-
-            if (setTextChanged) {
-                return InsertionOutcome(
-                    inserted = true,
-                    copiedToClipboard = false,
-                    nodeInfo = baseDebug.copy(
-                        insertionPath = PATH_SET_TEXT,
-                        setTextResult = true,
-                        textAfterSetTextChars = textAfterSetText?.length,
-                        pasteResult = null
+            // Verify immediately first; only wait when the app has not applied the text yet.
+            for (waitMs in VERIFY_WAITS_MS) {
+                if (waitMs > 0) delay(waitMs)
+                textAfterSetText = rereadNodeText(node)
+                if (TextInsertionLogic.didTextChangeAfterSetText(
+                        beforeRawText = rawTextBefore,
+                        treatedFieldAsEmpty = plan.treatedFieldAsEmpty,
+                        afterRawText = textAfterSetText,
+                        expectedNewText = plan.newText
                     )
-                )
+                ) {
+                    return InsertionOutcome(
+                        inserted = true,
+                        copiedToClipboard = false,
+                        nodeInfo = baseDebug.copy(
+                            insertionPath = PATH_SET_TEXT,
+                            setTextResult = true,
+                            textAfterSetTextChars = textAfterSetText?.length,
+                            pasteResult = null
+                        )
+                    )
+                }
             }
         }
 
@@ -352,16 +568,21 @@ class TipVoiceAccessibilityService : AccessibilityService() {
         }
 
         var textAfterPaste: String? = null
-        val pasteVerified = if (pasteActionOk) {
-            delay(VERIFY_DELAY_MS)
-            textAfterPaste = rereadNodeText(node)
-            TextInsertionLogic.didPasteSucceed(
-                pasteActionResult = true,
-                afterRawText = textAfterPaste,
-                insertedText = textToInsert
-            )
-        } else {
-            false
+        var pasteVerified = false
+        if (pasteActionOk) {
+            for (waitMs in VERIFY_WAITS_MS) {
+                if (waitMs > 0) delay(waitMs)
+                textAfterPaste = rereadNodeText(node)
+                if (TextInsertionLogic.didPasteSucceed(
+                        pasteActionResult = true,
+                        afterRawText = textAfterPaste,
+                        insertedText = textToInsert
+                    )
+                ) {
+                    pasteVerified = true
+                    break
+                }
+            }
         }
 
         if (pasteVerified) {
@@ -379,19 +600,24 @@ class TipVoiceAccessibilityService : AccessibilityService() {
             )
         }
 
-        val reason = InsertionFallback.COPIED_TOAST
+        // Paste did not land: put the user's previous clip back right away; the caller decides
+        // whether the dictated text goes to the clipboard as the explicit last resort.
+        if (copied && previousClip != null) {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            clipboard?.setPrimaryClip(ClipData.newPlainText(previousClip.label, previousClip.text))
+        }
 
         return InsertionOutcome(
             inserted = false,
-            copiedToClipboard = copied,
-            failureReason = reason,
+            copiedToClipboard = false,
+            failureReason = InsertionFallback.COPIED_TOAST,
             nodeInfo = baseDebug.copy(
                 insertionPath = PATH_FAILED,
                 setTextResult = setTextResult,
                 textAfterSetTextChars = textAfterSetText?.length,
                 pasteResult = pasteActionOk,
                 textAfterPasteChars = textAfterPaste?.length,
-                failureReason = reason
+                failureReason = "set_text and paste did not change the field"
             )
         )
     }
@@ -436,6 +662,16 @@ class TipVoiceAccessibilityService : AccessibilityService() {
         }
     }
 
+    /** After a retry finally inserts, give the user their pre-fallback clipboard back. */
+    private fun restoreClipboardAfterFallback() {
+        val backup = clipboardBackup ?: return
+        val fallbackText = clipboardFallbackText ?: return
+        clipboardBackup = null
+        clipboardFallbackText = null
+        scheduleClipboardRestore(backup, fallbackText)
+        LiveLog.add("insert", "previous clipboard restore scheduled after successful retry")
+    }
+
     private fun copyToClipboard(text: String): Boolean {
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
         clipboard.setPrimaryClip(ClipData.newPlainText("TipVoice dictation", text))
@@ -443,8 +679,12 @@ class TipVoiceAccessibilityService : AccessibilityService() {
     }
 
     companion object {
-        private const val VERIFY_DELAY_MS = 150L
+        // Verify now, then after short waits; most apps apply SET_TEXT synchronously.
+        private val VERIFY_WAITS_MS = longArrayOf(0L, 60L, 120L)
+        private const val REFOCUS_DELAY_MS = 80L
         private const val CLIPBOARD_RESTORE_DELAY_MS = 500L
+        private const val MAX_TREE_NODES = 500
+        private const val MAX_TREE_CANDIDATES = 8
         const val PATH_SET_TEXT = "set_text"
         const val PATH_PASTE = "paste"
         const val PATH_FAILED = "failed"
@@ -479,9 +719,20 @@ class TipVoiceAccessibilityService : AccessibilityService() {
             return service.insertIntoFocusedNode(text)
         }
 
-        /** Package name of the app holding the focused input, or null. Never reads field text. */
+        /** Captures the current editable field as the insertion target (call before recording). */
+        fun captureTarget(reason: String) {
+            val service = instance
+            if (service == null) {
+                LiveLog.add("insert", "target capture ($reason) skipped: accessibility not connected")
+                return
+            }
+            service.captureTarget(reason)
+        }
+
+        /** Package name of the app holding the target field, or null. Never reads field text. */
         fun getFocusedPackage(): String? = instance?.let { svc ->
             runCatching { svc.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()?.packageName?.toString()
+                ?: svc.cachedNode?.packageName?.toString()
         }
 
         fun getSelectedText(): String? {

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2 (2026-12-17)
+
+- Fixed insertion failing with `findFocus(FOCUS_INPUT) returned null` on device: the target field is captured while the keyboard is up and before recording, and insertion tries the focused node, then the captured node (refocused first), then an editable node from the active window tree. Clipboard is only the logged last resort, with the previous clip restored after a successful retry.
+- Silence auto-stop now inserts by itself (1.5 s endpoint): tap the bubble once, speak, go quiet, and the text lands in the field. A second tap is only an early manual stop.
+- If insertion still fails, the dictated text stays on a card with «درج دوباره» (retry) and «کپی متن» (copy) instead of being lost.
+- Insert verification checks immediately before waiting, and `insertMs` now measures insertion only (the 0.1.1 metric included the final pass).
+
 ## 0.1.0 (2026-12-17)
 
 - TipVoice starts as its own project: a fork of Dewtype (GPL-3.0-or-later) that keeps your own keyboard (for example Gboard) and adds a floating dictation bubble beside it.
