@@ -2,6 +2,7 @@ package ir.tipstopnetwork.tipvoice
 
 import ir.tipstopnetwork.tipvoice.engine.LivePreview
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LivePreviewTest {
@@ -205,10 +206,12 @@ class LivePreviewTest {
         assertEquals(3, preview.committedWordCount)
         assertEquals(4, preview.partialWordCount)
         assertEquals("سلام دنیا امروز".length, preview.stableCharCount)
-        // A native commit still wins outright and resets the stable display state.
+        // A native commit absorbing the stable words keeps the settled head (0.1.9 log:
+        // stableWords fell 3 -> 1 across a commit and hit 0 with settledWords=8).
         preview.apply("""[{"type":"commit","words":[{"text":"سلام"},{"text":"دنیا"},{"text":"امروز."}]}]""")
         assertEquals(3, preview.nativeCommittedWordCount)
-        assertEquals(0, preview.stableWordCount)
+        assertEquals(3, preview.stableWordCount)
+        assertEquals(preview.stableWordCount, preview.shownSettledWordCount)
     }
 
     @Test fun stableHeadNeverRetreatsOrLeaps() {
@@ -232,6 +235,25 @@ class LivePreviewTest {
         // And it resumes gliding forward from there, a few words at a time.
         partial("یک", "دو", "سه", "تغییر", "پنج", "شش", "هفت", "هشت", "نه", "ده", "یازده", "دوازده", "سیزده", "چهارده", "پانزده", "شانزده")
         assertEquals(12, preview.stableWordCount)
+    }
+
+    @Test fun stableHeadSurvivesNativeCommitsWithoutRetreating() {
+        // 0.1.9 log shape: settled 3/stable 3, then a commit made stable fall to 1.
+        val preview = LivePreview()
+        fun partial(vararg words: String) {
+            val json = words.joinToString(",") { """{"text":"$it"}""" }
+            preview.apply("""[{"type":"partial","open":[$json],"tail":[]}]""")
+        }
+        partial("یک", "دو", "سه", "چهار", "پنج", "شش")
+        partial("یک", "دو", "سه", "چهار", "پنج", "شش", "هفت")
+        val before = preview.stableWordCount
+        assertTrue(before > 0)
+        preview.apply("""[{"type":"commit","words":[{"text":"یک"},{"text":"دو"},{"text":"سه"}]}]""")
+        assertTrue(preview.stableWordCount >= before)
+        partial("چهار", "پنج", "شش", "هفت", "هشت", "نه")
+        partial("چهار", "پنج", "شش", "هفت", "هشت", "نه", "ده")
+        assertTrue(preview.stableWordCount >= before)
+        assertEquals(preview.stableWordCount, preview.shownSettledWordCount)
     }
 
     @Test fun resetClearsEverything() {

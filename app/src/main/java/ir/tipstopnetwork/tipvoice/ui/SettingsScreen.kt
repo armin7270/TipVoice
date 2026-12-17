@@ -1160,7 +1160,7 @@ private fun SectionHeader(title: String, subtitle: String) {
 /** Slider for the longest dictation session. Commits when the finger lifts. */
 /**
  * Trailing-silence endpoint slider: how long a pause may last before dictation ends and
- * inserts. Default 2.3 s so a natural mid-sentence thinking pause never cuts Armin off.
+ * inserts. Default 3.0 s so a natural mid-sentence thinking pause never cuts Armin off.
  */
 @Composable
 fun TrailingSilenceRow(ms: Int, onCommit: (Int) -> Unit) {

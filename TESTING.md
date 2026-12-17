@@ -1,3 +1,19 @@
+## TipVoice 0.1.10 — longer pause, monotonic stable head, bubble flicker (device)
+
+1. Update to 0.1.10 (the app should announce it on open); confirm version 0.1.10 and
+   that Settings shows «مهلت سکوت پیش از درج» at 3.0 s unless you changed it yourself.
+2. Dictate a long Persian sentence (20+ s) with a 1 s pause and later a 2 s pause in
+   the middle, speaking the tail quietly; dictation must not cut, then go silent and
+   check it inserts itself after about 3 s. Copy the log: `trailingSilenceMs=3000`,
+   `stableWords=` only rises and equals `settledWords=`, `softTailMs=` may be > 0.
+3. Telegram: open Saved Messages, tap the message field, tap the bubble once, say a
+   Persian sentence with «نقطه», pause mid-sentence, go silent without tapping again;
+   check auto-insert and copy the log (`inserted=true`).
+4. Firefox: open without tapping a field — no bubble. Tap the address/search field:
+   bubble appears and stays without hide/show flicker; dictate a short phrase and
+   check insertion. Switch to another app and close the keyboard: bubble collects.
+   Copy the log. Branches 3 and 4 are not complete until these pass on device.
+
 ## TipVoice 0.1.7 — monotonic stable head, batched live queue, auto update check (device)
 
 1. Update to 0.1.7 (in-app update or the latest release APK); confirm version 0.1.7.

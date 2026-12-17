@@ -39,12 +39,14 @@ class LivePreview {
     private var previousPartial: List<AsrWord> = emptyList()
 
     /**
-     * Words at the head of the partial that two consecutive re-decodes agree on, keeping the
-     * last [UNSTABLE_TAIL_WORDS] words unsettled. Native commits only arrive at a sentence
-     * end or a long forced cut (0.1.5 log: committedWords stayed 0 until push 80/140 while
-     * partialWords reached 13/14, then jumped), so the card looked uncommitted for most of a
-     * sentence even though its head had long stopped changing. This stable prefix is display
-     * state only — it never freezes text against a later native commit, which stays final.
+     * Total settled head words (native-committed + stable partial head) shown bold on the
+     * card. Native commits only arrive at a sentence end or a long forced cut (0.1.5 log:
+     * committedWords stayed 0 until push 80/140 while partialWords reached 13/14, then
+     * jumped), so two consecutive re-decodes agreeing on the partial head also settle it,
+     * keeping the last [UNSTABLE_TAIL_WORDS] words unsettled. This count is monotonic for
+     * the whole take: a native commit absorbing stable words must not reset it (0.1.9 log:
+     * stableWords 3 -> 1 and 7 -> 6 across commits, and 0 with settledWords=8 at finish).
+     * Display state only — it never freezes text against a later native commit.
      */
     var stableWordCount: Int = 0
         private set
@@ -55,21 +57,24 @@ class LivePreview {
 
     /** Characters of [text] that are native-committed or stable; the rest is the live tail. */
     val stableCharCount: Int
-        get() = AsrText.joinWords(committed + partial.take(stableWordCount)).length
+        get() = AsrText.joinWords(
+            committed + partial.take((stableWordCount - committed.size).coerceAtLeast(0))
+        ).length
 
     /**
      * Word counts for diagnostics; safe to log (never the words themselves).
      * [nativeCommittedWordCount] = words tinyasr itself committed (final).
-     * [stableWordCount] = extra head words of the partial two re-decodes agree on
-     * (display-only, shown bold on the card). [shownSettledWordCount] is their sum —
-     * the card's bold boundary. The old log name committedWords mixed the two, which
-     * read as committed=22 vs stable=12 in the 0.1.7 log and misled the audit.
+     * [stableWordCount] = total settled head (native commits plus the partial head two
+     * re-decodes agree on), shown bold on the card and monotonic for the whole take.
+     * [shownSettledWordCount] is the same boundary capped at the words currently shown.
      */
     val nativeCommittedWordCount: Int get() = committed.size
-    val shownSettledWordCount: Int get() = committed.size + minOf(stableWordCount, partial.size)
+    val shownSettledWordCount: Int
+        get() = minOf(maxOf(stableWordCount, committed.size), committed.size + partial.size)
     @Deprecated("Use shownSettledWordCount; this mixed native commits with stable display words")
     val committedWordCount: Int get() = shownSettledWordCount
-    val partialWordCount: Int get() = (partial.size - stableWordCount).coerceAtLeast(0)
+    val partialWordCount: Int
+        get() = (committed.size + partial.size - shownSettledWordCount).coerceAtLeast(0)
 
     /**
      * Applies one JSON array of events as returned by a session push/finish and returns the new [text].
@@ -91,7 +96,8 @@ class LivePreview {
                             // now-duplicated head so the words are not shown twice.
                             partial = stripCommittedOverlap(partial)
                             previousPartial = emptyList()
-                            stableWordCount = 0
+                            // The commit absorbed stable words; the settled head only grows.
+                            stableWordCount = maxOf(stableWordCount, committed.size)
                         }
                         "partial" -> applyPartial(event.open + event.tail, settledInBatch)
                         "replace" -> {
@@ -99,7 +105,7 @@ class LivePreview {
                             committed.addAll(event.words)
                             partial = emptyList()
                             previousPartial = emptyList()
-                            stableWordCount = 0
+                            stableWordCount = maxOf(stableWordCount, committed.size)
                             settledInBatch = true
                         }
                         // "language" / "eou" / anything unknown: no preview text.
@@ -130,15 +136,15 @@ class LivePreview {
         if (!settledInBatch && isSevereRegression(partial, candidate)) return
         previousPartial = partial
         partial = candidate
-        // Monotonic, rate-limited stability (0.1.6 device log: stableWords fell 8 -> 1 when a
-        // re-decode revised an early word, then jumped to 13). The stable head never retreats
-        // within a partial and grows by at most a few words per re-decode, so the card colour
-        // boundary glides instead of flickering or leaping. A native commit/replace still
-        // resets it, because those words move into committed.
-        val agreed = stablePrefixLength(previousPartial, candidate)
+        // Monotonic, rate-limited stability (0.1.6 log: stableWords fell 8 -> 1, then jumped
+        // to 13; 0.1.9 log: commits reset it 3 -> 1 and 7 -> 6). The settled head is a total
+        // across committed + partial, never retreats, and grows by at most a few words per
+        // re-decode, so the card colour boundary glides instead of flickering or leaping.
+        val agreedTotal = committed.size + stablePrefixLength(previousPartial, candidate)
         stableWordCount = maxOf(
             stableWordCount,
-            minOf(agreed, stableWordCount + MAX_STABLE_GROWTH_WORDS),
+            committed.size,
+            minOf(agreedTotal, stableWordCount + MAX_STABLE_GROWTH_WORDS),
         )
     }
 

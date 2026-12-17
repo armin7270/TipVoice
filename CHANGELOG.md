@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.1.10 (2026-12-18)
+
+From Armin's 0.1.9 device log (branches 1 bubble, 3 voice/live text). Healthy behaviour
+stays: low live queue, short finalPass, fast insert, update check on every open,
+session hide/restore.
+
+- Mid-sentence pause no longer cuts dictation: the endpoint was the full 2.3 s in the
+  log, but it counts from the last *detected* speech frame and quiet speech/soft tails
+  (speechMs only 970/670/1720 in several takes) started that clock early. Default
+  trailing silence is now 3.0 s (still adjustable in Settings; the old 2.3 s default
+  migrates once), the soft-tail bar is lower (42% of threshold, 80 ms confirm) and an
+  intermittent soft tail decays instead of resetting, so quiet speech keeps the session
+  alive. Simulated locally: 1 s and 2 s pauses resume, full 3.0 s silence stops.
+- Stable head monotonic across native commits: stableWords fell 3 -> 1 and 7 -> 6 when a
+  commit absorbed stable words, and hit 0 with settledWords=8 at finish. stableWords is
+  now the total settled head (native + stable partial), never retreats within a take,
+  and equals settledWords on the card.
+- Bubble flicker: focus-loss grace 800 -> 1600 ms and a launcher package flashing
+  through with the keyboard up (SSH -> com.miui.home -> SSH in the log) gets the grace
+  instead of collecting at once. A real app switch or keyboard close still collects
+  immediately.
+- Branches 3 and 4 stay open until Telegram, Firefox and a 20+ s sentence pass on
+  device; no jump to branch 7.
+
 ## 0.1.9 (2026-12-18)
 
 From Armin's 0.1.8 device logs (branches 3 voice/live text, 4 brand design, 6 release/update).

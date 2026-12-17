@@ -36,19 +36,33 @@ object EnergyVad {
 
     /**
      * Default continuous silence (hangover included) after speech that ends a recording and
-     * auto-inserts. 2.3 s: Armin on 0.1.7 — "I pause one second and it ends, way too soon".
-     * The old 1.5 s counted from the last *detected* speech frame, and a quiet sentence tail
-     * or a level dip starts that clock early, so a natural ~1 s thinking pause plus a soft
-     * tail cut the dictation. 2.3 s keeps mid-sentence pauses safe; insertion itself is
+     * auto-inserts. 3.0 s: Armin on 0.1.9 still felt a mid-sentence pause cut him off,
+     * even though the log showed the full 2.3 s endpoint — it counts from the last
+     * *detected* speech frame, and a quiet sentence tail or a level dip starts that
+     * clock before he has really finished. 3.0 s keeps 1-2 s thinking pauses safe;
+     * insertion itself is
      * still immediate once the full silence really elapsed. User-adjustable in Settings
      * between [MIN_TRAILING_SILENCE_MS] and [MAX_TRAILING_SILENCE_MS].
      */
-    const val DEFAULT_TRAILING_SILENCE_MS = 2_300
+    const val DEFAULT_TRAILING_SILENCE_MS = 3_000
     const val MIN_TRAILING_SILENCE_MS = 1_200
     const val MAX_TRAILING_SILENCE_MS = 4_000
 
     fun sanitizeTrailingSilenceMs(ms: Int): Int =
         ms.coerceIn(MIN_TRAILING_SILENCE_MS, MAX_TRAILING_SILENCE_MS)
+
+    /** Previous shipped default; migrated once so existing installs get the 3.0 s pause. */
+    const val LEGACY_DEFAULT_TRAILING_SILENCE_MS = 2_300
+
+    fun resolveTrailingSilenceMs(storedMs: Int?, defaultMigrated: Boolean): Int =
+        sanitizeTrailingSilenceMs(
+            when {
+                storedMs == null -> DEFAULT_TRAILING_SILENCE_MS
+                !defaultMigrated && storedMs == LEGACY_DEFAULT_TRAILING_SILENCE_MS ->
+                    DEFAULT_TRAILING_SILENCE_MS
+                else -> storedMs
+            }
+        )
 
     /** Speech must exceed the ambient noise floor by this factor once the floor is known. */
     const val DEFAULT_NOISE_FACTOR = 2.5
@@ -316,7 +330,9 @@ object EnergyVad {
                 }
                 return false
             }
-            pendingSoftSamples = 0
+            // A soft tail dips in and out of the bar; decay the pending run instead of
+            // wiping it, so intermittent quiet speech still confirms as speech.
+            pendingSoftSamples = (pendingSoftSamples - frameLength).coerceAtLeast(0)
 
             if (pendingBlipSamples > 0) {
                 blipsIgnored++
@@ -435,9 +451,9 @@ object EnergyVad {
             const val BLIP_CONFIRM_MS = 60
 
             /** Sustained soft audio needed to count a quiet tail as speech, and its level bar. */
-            const val SOFT_TAIL_CONFIRM_MS = 100
-            const val SOFT_TAIL_NOISE_FACTOR = 2.2
-            const val SOFT_TAIL_THRESHOLD_FRACTION = 0.55
+            const val SOFT_TAIL_CONFIRM_MS = 80
+            const val SOFT_TAIL_NOISE_FACTOR = 2.0
+            const val SOFT_TAIL_THRESHOLD_FRACTION = 0.42
 
             /**
              * The adaptive threshold never rises above this multiple of the base threshold.

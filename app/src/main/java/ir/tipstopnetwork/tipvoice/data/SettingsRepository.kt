@@ -92,9 +92,9 @@ class SettingsRepository(
                 migrated = prefs[AutoHideBubblePreference.KEY_MIGRATED] ?: false
             ),
             vadAutoStopEnabled = prefs[KEY_VAD_AUTO_STOP] ?: true,
-            trailingSilenceMs = ir.tipstopnetwork.tipvoice.audio.EnergyVad.sanitizeTrailingSilenceMs(
-                prefs[KEY_TRAILING_SILENCE_MS]
-                    ?: ir.tipstopnetwork.tipvoice.audio.EnergyVad.DEFAULT_TRAILING_SILENCE_MS
+            trailingSilenceMs = ir.tipstopnetwork.tipvoice.audio.EnergyVad.resolveTrailingSilenceMs(
+                storedMs = prefs[KEY_TRAILING_SILENCE_MS],
+                defaultMigrated = prefs[KEY_TRAILING_SILENCE_DEFAULT_MIGRATED] ?: false
             ),
             autoStartOnKeyboard = prefs[KEY_AUTO_START_KEYBOARD] ?: false,
             bubbleEnabled = prefs[KEY_BUBBLE_ENABLED] ?: true,
@@ -460,6 +460,7 @@ class SettingsRepository(
         appContext.dataStore.edit {
             it[KEY_TRAILING_SILENCE_MS] =
                 ir.tipstopnetwork.tipvoice.audio.EnergyVad.sanitizeTrailingSilenceMs(ms)
+            it[KEY_TRAILING_SILENCE_DEFAULT_MIGRATED] = true
         }
     }
 
@@ -597,6 +598,8 @@ class SettingsRepository(
         private val KEY_SNIPPETS = stringPreferencesKey("snippets")
         private val KEY_VAD_AUTO_STOP = booleanPreferencesKey("vad_auto_stop")
         private val KEY_TRAILING_SILENCE_MS = intPreferencesKey("trailing_silence_ms")
+        private val KEY_TRAILING_SILENCE_DEFAULT_MIGRATED =
+            booleanPreferencesKey("trailing_silence_default_migrated_v2")
         private val KEY_AUTO_START_KEYBOARD = booleanPreferencesKey("auto_start_keyboard")
         private val KEY_BUBBLE_SIZE = intPreferencesKey("bubble_size_percent")
         private val KEY_BUBBLE_OPACITY = intPreferencesKey("bubble_opacity_percent")

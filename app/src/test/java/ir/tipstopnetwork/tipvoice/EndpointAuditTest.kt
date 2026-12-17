@@ -26,21 +26,31 @@ class EndpointAuditTest {
         return stopped
     }
 
-    @Test fun oneSecondMidSentencePauseDoesNotEndDictation() {
-        // Armin on 0.1.7: "I pause one second and it ends, way too soon."
-        val detector = EnergyVad.AutoStopDetector(minSpeechMs = 300) // default 2.3 s endpoint
+    @Test fun oneAndTwoSecondMidSentencePausesDoNotEndDictation() {
+        // Armin on 0.1.7/0.1.9: a short mid-sentence pause cut the dictation too soon.
+        val detector = EnergyVad.AutoStopDetector(minSpeechMs = 300) // default 3.0 s endpoint
         assertFalse(feed(detector, 800, 2_500))   // speech
         assertFalse(feed(detector, 1_000, 0))     // 1 s thinking pause: no cut
         assertFalse(feed(detector, 800, 2_500))   // speech resumes, session continues
-        assertFalse(feed(detector, 2_200, 0))     // not yet the full silence
-        assertTrue(feed(detector, 200, 0))        // full 2.3 s: stop + insert
-        assertEquals(2_300L, detector.stats.trailingSilenceActualMs)
+        assertFalse(feed(detector, 2_000, 0))     // 2 s pause: still no cut
+        assertFalse(feed(detector, 800, 2_500))   // speech resumes again
+        assertFalse(feed(detector, 2_900, 0))     // not yet the full silence
+        assertTrue(feed(detector, 200, 0))        // full 3.0 s: stop + insert
+        assertEquals(3_000L, detector.stats.trailingSilenceActualMs)
+    }
+
+    @Test fun legacyDefaultSilenceMigratesToThreeSeconds() {
+        assertEquals(3_000, EnergyVad.resolveTrailingSilenceMs(null, defaultMigrated = false))
+        assertEquals(3_000, EnergyVad.resolveTrailingSilenceMs(2_300, defaultMigrated = false))
+        // A value Armin picks himself after the migration is kept, even 2.3 s.
+        assertEquals(2_300, EnergyVad.resolveTrailingSilenceMs(2_300, defaultMigrated = true))
+        assertEquals(1_800, EnergyVad.resolveTrailingSilenceMs(1_800, defaultMigrated = false))
     }
 
     @Test fun quietSentenceTailIsSpeechNotSilence() {
         val detector = EnergyVad.AutoStopDetector(minSpeechMs = 300)
         assertFalse(feed(detector, 800, 2_500))   // speech
-        assertFalse(feed(detector, 1_200, 220))   // quiet tail below threshold: still speech
+        assertFalse(feed(detector, 1_200, 160))   // quiet tail below threshold: still speech
         assertTrue(detector.stats.softTailMs > 0)
         assertFalse(feed(detector, 1_000, 0))     // real silence, but under the endpoint
         assertFalse(feed(detector, 800, 2_500))   // resumes fine

@@ -25,11 +25,12 @@ object BubbleVisibility {
 
     /**
      * Hold through a momentary editable-focus gap (web fields, window rebuilds), then
-     * re-confirm. 800 ms (was 500): the 0.1.7 log showed focus-grace holds expiring and
-     * hiding the bubble right before focus returned. A real keyboard close or app switch
-     * still collects at once — those bypass the grace entirely.
+     * re-confirm. 1600 ms (was 800): the 0.1.9 log showed focus-grace holds in Chrome/SSH
+     * expiring and hiding the bubble about a second before focus returned, so it flickered
+     * hide/show. A real keyboard close or app switch still collects at once — those bypass
+     * the grace entirely.
      */
-    const val FOCUS_LOSS_GRACE_MS = 800L
+    const val FOCUS_LOSS_GRACE_MS = 1_600L
 
     /** An IME window shorter than this fraction of the screen is a closing remnant, not a keyboard. */
     const val IME_MIN_HEIGHT_FRACTION = 0.08f
@@ -234,8 +235,14 @@ class EditableFocusGrace(
             focusedPackage = null
             return false
         }
+        // A launcher package flashing through while the keyboard stays up is window churn,
+        // not the user leaving (0.1.9 log: SSH field -> com.miui.home -> SSH within a second,
+        // bubble hiding and reappearing each time). It gets the grace like a null package;
+        // a real switch to another app, or the keyboard closing, still collects at once.
+        val launcherTransient = observedPackage != null &&
+            (observedPackage.endsWith(".home") || observedPackage.contains("launcher"))
         val appSwitched = observedPackage != null && focusedPackage != null &&
-            observedPackage != focusedPackage
+            observedPackage != focusedPackage && !launcherTransient
         if (!keyboardVisible || appSwitched) {
             focused = false
             focusedPackage = null

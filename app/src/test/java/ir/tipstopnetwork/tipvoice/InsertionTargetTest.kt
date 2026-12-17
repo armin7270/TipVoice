@@ -125,8 +125,8 @@ class InsertionTargetTest {
     }
 
     /** Silence auto-stop (which auto-inserts) fires at the balanced 1.5 s default endpoint. */
-    @Test fun defaultSilenceEndpointAutoStopsAt2300ms_notBefore() {
-        assertEquals(2_300, EnergyVad.DEFAULT_TRAILING_SILENCE_MS)
+    @Test fun defaultSilenceEndpointAutoStopsAt3000ms_notBefore() {
+        assertEquals(3_000, EnergyVad.DEFAULT_TRAILING_SILENCE_MS)
         val detector = EnergyVad.AutoStopDetector(minSpeechMs = 300)
         fun feed(ms: Int, amplitude: Int): Boolean {
             var stopped = false
@@ -142,8 +142,8 @@ class InsertionTargetTest {
         assertFalse(feed(600, 2_500))          // speech resumes
         assertFalse(feed(1_000, 0))            // 1 s thinking pause: must NOT end dictation
         assertFalse(feed(600, 2_500))          // speech resumes, text kept
-        assertFalse(feed(2_200, 0))            // not yet the full endpoint
-        assertTrue(feed(100, 0))               // 2.3 s silence: stop + auto-insert
+        assertFalse(feed(2_900, 0))            // not yet the full endpoint
+        assertTrue(feed(100, 0))               // 3.0 s silence: stop + auto-insert
         assertEquals(EnergyVad.EndpointReason.TRAILING_SILENCE, detector.endpointReason)
     }
 }

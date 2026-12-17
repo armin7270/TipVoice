@@ -387,6 +387,21 @@ class BubbleVisibilityTest {
     }
 
     @Test
+    fun launcherFlashWithKeyboardUpDoesNotFlickerBubble() {
+        // 0.1.9 log: SSH field -> com.miui.home -> SSH within a second, bubble hide/show.
+        val grace = EditableFocusGrace()
+        assertTrue(grace.observe(true, "com.server.auditor.ssh.client", keyboardVisible = true, nowMs = 0))
+        assertTrue(grace.observe(false, "com.miui.home", keyboardVisible = true, nowMs = 100))
+        assertTrue(grace.hasPendingLoss)
+        assertTrue(grace.observe(true, "com.server.auditor.ssh.client", keyboardVisible = true, nowMs = 900))
+        assertFalse(grace.hasPendingLoss)
+        // A loss outliving the longer grace still collects.
+        assertTrue(grace.observe(false, null, keyboardVisible = true, nowMs = 2_000))
+        assertTrue(grace.observe(false, null, keyboardVisible = true, nowMs = 3_400))
+        assertFalse(grace.observe(false, null, keyboardVisible = true, nowMs = 3_700))
+    }
+
+    @Test
     fun keyboardCloseFinalizesSpeechAndCancelsEmptyTake() {
         val gate = AutoDictationGate()
         assertEquals(AutoDictationGate.CloseAction.FINALIZE, gate.closeAction(true, hasSpeech = true))
