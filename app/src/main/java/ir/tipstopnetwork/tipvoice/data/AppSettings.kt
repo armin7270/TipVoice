@@ -34,6 +34,12 @@ data class AppSettings(
     /** UI language code: fa (default) or en. */
     val uiLanguage: String = "fa",
     val vadAutoStopEnabled: Boolean = true,
+    /**
+     * Start dictation automatically when the keyboard opens. Default OFF by Armin's explicit
+     * decision (2026-12-17): dictation starts by tapping the bubble, because he sometimes
+     * wants to type by hand.
+     */
+    val autoStartOnKeyboard: Boolean = false,
     val bubble: BubbleAppearance = BubbleAppearance(),
     val onboardingCompleted: Boolean = false,
     val tipShown: Boolean = false,

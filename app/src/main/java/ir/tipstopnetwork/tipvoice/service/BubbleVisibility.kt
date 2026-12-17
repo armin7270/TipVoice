@@ -16,11 +16,18 @@ object BubbleVisibility {
     const val SHOW_DEBOUNCE_MS = 50L
 
     /**
-     * Hide slowly: the 0.1.2 device log showed keyboardVisible flipping false/true within the
-     * same second mid-dictation (IME window rebuild). A brief disappearance must not flicker
-     * the bubble; a real keyboard dismissal still hides it after this grace period.
+     * Hide after a short grace: the 0.1.2 device log showed keyboardVisible flipping false/true
+     * within the same second mid-dictation (IME window rebuild). 600 ms proved too eager after
+     * insertion (0.1.4 log: false then true one second later); 900 ms absorbs the rebuild while
+     * a real dismissal still collects the bubble promptly.
      */
-    const val HIDE_DEBOUNCE_MS = 600L
+    const val HIDE_DEBOUNCE_MS = 900L
+
+    /** An IME window shorter than this fraction of the screen is a closing remnant, not a keyboard. */
+    const val IME_MIN_HEIGHT_FRACTION = 0.08f
+
+    /** An IME whose top has slid below this fraction of the screen is already gone. */
+    const val IME_MAX_TOP_FRACTION = 0.92f
 
     /**
      * Used only when [getWindows] is truly unavailable and an input-focused
@@ -39,6 +46,8 @@ object BubbleVisibility {
         val width: Int = 0,
         val height: Int = 0,
         val displayId: Int? = null,
+        /** Top edge on screen; a closing IME slides down before its window is removed. */
+        val top: Int = 0,
     ) {
         val hasVisibleBounds: Boolean get() = width > 0 && height > 0
     }
@@ -51,11 +60,19 @@ object BubbleVisibility {
         protectSensitive: Boolean,
         isIdle: Boolean,
         sessionHidden: Boolean = false,
+        recentActivity: Boolean = false,
+        editableFocused: Boolean = true,
     ): Boolean {
         if (sessionHidden && isIdle) return false
         if (protectSensitive && sensitiveFocused && isIdle) return false
         if (!autoHide || !accessibilityConnected) return true
-        return keyboardVisible || !isIdle
+        if (!isIdle) return true
+        // Armin's rule: the bubble appears wherever a real keyboard is open AND an editable,
+        // non-sensitive field currently has focus — in any app, no allow-list. Merely opening
+        // an app (Firefox, a VPN client, a floating window) must never summon it: a stale
+        // cached field or a misread IME window is not enough.
+        if (!keyboardVisible || !editableFocused) return recentActivity && keyboardVisible
+        return true
     }
 
     /**
@@ -63,11 +80,23 @@ object BubbleVisibility {
      * current display. [TYPE_SYSTEM], [TYPE_ACCESSIBILITY_OVERLAY] and ordinary
      * application or dialog windows are ignored.
      */
-    fun isRealImeWindow(window: WindowSnapshot, currentDisplayId: Int? = null): Boolean {
+    fun isRealImeWindow(
+        window: WindowSnapshot,
+        currentDisplayId: Int? = null,
+        screenHeight: Int = 0,
+    ): Boolean {
         if (window.type != TYPE_INPUT_METHOD) return false
         if (!window.hasVisibleBounds) return false
         if (currentDisplayId != null && window.displayId != null && window.displayId != currentDisplayId) {
             return false
+        }
+        if (screenHeight > 0) {
+            // Closing remnant: the IME window can linger in the list while it slides away or
+            // shrinks to nothing, which left keyboardVisible stuck true on the 0.1.4 log after
+            // the user closed the keyboard. A keyboard that is really up occupies a real slice
+            // of the screen with its top well above the bottom edge.
+            if (window.height < screenHeight * IME_MIN_HEIGHT_FRACTION) return false
+            if (window.top > screenHeight * IME_MAX_TOP_FRACTION) return false
         }
         return true
     }
@@ -76,9 +105,13 @@ object BubbleVisibility {
      * @return true if a real IME window is in the list, false if the list is
      *         usable and has none, or null if the windows list could not be read.
      */
-    fun imePresent(windows: List<WindowSnapshot>?, currentDisplayId: Int? = null): Boolean? {
+    fun imePresent(
+        windows: List<WindowSnapshot>?,
+        currentDisplayId: Int? = null,
+        screenHeight: Int = 0,
+    ): Boolean? {
         if (windows == null) return null
-        return windows.any { isRealImeWindow(it, currentDisplayId) }
+        return windows.any { isRealImeWindow(it, currentDisplayId, screenHeight) }
     }
 
     fun fallbackFromWindowHeight(screenHeight: Int, appWindowHeight: Int?): Boolean {
@@ -100,7 +133,7 @@ object BubbleVisibility {
         screenHeight: Int = 0,
         appWindowHeight: Int? = null,
     ): Boolean {
-        val ime = imePresent(windows, currentDisplayId)
+        val ime = imePresent(windows, currentDisplayId, screenHeight)
         if (ime != null) return ime
         return inputFocused && fallbackFromWindowHeight(screenHeight, appWindowHeight)
     }
@@ -122,12 +155,22 @@ class KeyboardVisibilityDebounce(
     private var pending: Boolean? = null
     private var applyAtMs: Long = 0
 
-    /** Record an observation and return the timestamp at which it should be applied. */
+    /**
+     * Record an observation and return the timestamp at which it should be applied.
+     * Re-observing the same pending value does NOT push the deadline out: window-change event
+     * bursts during the IME close animation used to postpone the hide indefinitely, leaving
+     * keyboardVisible stuck true after the keyboard was already gone (0.1.4 device log).
+     */
     fun observe(keyboardVisible: Boolean, nowMs: Long): Long {
+        if (pending == keyboardVisible) return applyAtMs
+        if (pending == null && visible == keyboardVisible) return nowMs
         pending = keyboardVisible
         applyAtMs = nowMs + if (keyboardVisible) showDebounceMs else hideDebounceMs
         return applyAtMs
     }
+
+    /** True while an observation is waiting for its debounce deadline. */
+    val hasPending: Boolean get() = pending != null
 
     /** Apply a due pending value. Returns true if a pending observation was applied. */
     fun applyDue(nowMs: Long): Boolean {
@@ -183,5 +226,61 @@ object BubbleDismissTarget {
         val dx = bubbleCenterX - targetCenterX
         val dy = bubbleCenterY - targetCenterY
         return dx * dx + dy * dy <= radiusPx * radiusPx
+    }
+}
+
+/**
+ * Pure gate for optional auto-start dictation when the keyboard opens.
+ *
+ * Armin's standing decision (2026-12-17): dictation starts by tapping the bubble, because he
+ * sometimes wants to type by hand — so the setting defaults OFF and this gate only ever fires
+ * when he explicitly turns it on. One start per keyboard session at most: after a stop/insert
+ * the same open keyboard never restarts dictation by itself; closing and reopening the
+ * keyboard is a fresh session.
+ */
+class AutoDictationGate {
+    private var keyboardOpen = false
+    private var startedThisSession = false
+
+    enum class CloseAction { NONE, FINALIZE, CANCEL }
+
+    /**
+     * Call on every keyboard-visibility change. Returns true exactly when dictation should
+     * auto-start now: keyboard just opened, setting on, bubble enabled and not session-hidden,
+     * field not sensitive, and nothing already recording/processing.
+     */
+    fun onKeyboardVisibleChanged(
+        keyboardVisible: Boolean,
+        autoStartEnabled: Boolean,
+        bubbleEnabled: Boolean,
+        sessionHidden: Boolean,
+        sensitiveFocused: Boolean,
+        isIdle: Boolean,
+    ): Boolean {
+        if (!keyboardVisible) {
+            keyboardOpen = false
+            startedThisSession = false
+            return false
+        }
+        val justOpened = !keyboardOpen
+        keyboardOpen = true
+        if (!justOpened || startedThisSession) return false
+        if (!autoStartEnabled || !bubbleEnabled || sessionHidden || sensitiveFocused || !isIdle) {
+            return false
+        }
+        startedThisSession = true
+        return true
+    }
+
+    /** A manual tap start also consumes this keyboard session's one auto-start. */
+    fun noteManualStart() {
+        if (keyboardOpen) startedThisSession = true
+    }
+
+    /** Keyboard closed (or bubble hidden) mid-recording: keep real speech, drop empty takes. */
+    fun closeAction(isRecording: Boolean, hasSpeech: Boolean): CloseAction = when {
+        !isRecording -> CloseAction.NONE
+        hasSpeech -> CloseAction.FINALIZE
+        else -> CloseAction.CANCEL
     }
 }

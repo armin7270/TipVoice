@@ -43,6 +43,10 @@ class AudioRecorder {
     val isRecording: Boolean
         get() = isRecordingFlag.get()
 
+    /** True once the VAD has confirmed real speech in the current recording. */
+    val hasSpeechDetected: Boolean
+        get() = vadDetector?.hasSpeech == true
+
     @SuppressLint("MissingPermission")
     /**
      * @param onChunk optional live tap: called on the recording thread with each chunk after gain, as a fresh
@@ -273,7 +277,10 @@ class AudioRecorder {
                 "speechMs=${s.speechMs} silenceMs=${s.silenceMs} " +
                 "trailingActualMs=${s.trailingSilenceActualMs} " +
                 "lastSpeechToStopMs=${s.lastSpeechToStopMs} blipsIgnored=${s.blipsIgnored} " +
-                "noiseFloor=${s.noiseFloor.toInt()} threshold=${s.threshold.toInt()}"
+                "initialRms=${s.initialRms.toInt()} firstSpeechAtMs=${s.firstSpeechAtMs} " +
+                "noiseFloor=${s.noiseFloor.toInt()} noiseFloorStart=${s.noiseFloorStart.toInt()} " +
+                "noiseFloorPeak=${s.noiseFloorPeak.toInt()} " +
+                "threshold=${s.threshold.toInt()} thresholdPeak=${s.thresholdPeak.toInt()}"
         )
     }
 

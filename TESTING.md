@@ -266,3 +266,20 @@ You need a real recording of at least 10 minutes, such as a meeting or class fro
 3. If you tap the droplet with no pack and no usable server, a toast says to download a language pack, and the Language packs screen opens. It must not ask you to configure a server.
 4. With an on-device profile and an Own-server profile both enabled, and the server one active: tap the droplet. It still starts without a server URL, and uses the pack on this phone.
 
+
+## 0.1.5 device test (Armin)
+
+1. Update from the in-app updater or the latest release APK; confirm version 0.1.5.
+2. Open a text field (keyboard + bubble appear), tap the bubble once and speak immediately,
+   quietly, with a short mid-sentence pause; go silent. Text should insert by itself about
+   1.5 s after you finish. Copy the live log: check `ready=true`, `standby=true`,
+   `firstSpeechAtMs`, `noiseFloorPeak` and `thresholdPeak` (threshold must stay <= 700).
+3. Dictate one long sentence (20+ s) with natural pauses; watch the live card commit
+   progressively; copy the log (`queued`, `final segments`, `decodeMs`, `trim`).
+4. While recording with speech, close the keyboard: text should finalise and insert, bubble
+   and card collect. Repeat closing with no speech: nothing inserts.
+5. Open Firefox / a VPN app without tapping a text field: no bubble. Tap a text field:
+   bubble appears. Switch apps: bubble collects.
+6. Drag the bubble onto the ✕ (also while recording): hides for this keyboard session;
+   close and reopen the keyboard: bubble returns.
+7. Repeat the dictation in Telegram Saved Messages and send the log.

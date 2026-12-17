@@ -42,7 +42,8 @@ class AudioPipelineTest {
         assertEquals(EnergyVad.EndpointReason.TRAILING_SILENCE, detector.endpointReason)
         assertEquals(500L, detector.speechMs)
         assertEquals(1_800L, detector.silenceMs)
-        assertEquals(0.0, detector.noiseFloor, 1e-9)
+        // Healthy seed every session; silence only ever lowers it.
+        assertTrue(detector.noiseFloor <= EnergyVad.AutoStopDetector.SEED_NOISE_FLOOR)
         // Latched until reset.
         assertTrue(detector.processChunk(chunk(100, 2_500)))
         detector.reset()
@@ -103,7 +104,7 @@ class AudioPipelineTest {
 
         // Ambient hum at RMS 200 (below the base threshold) is learned as the noise floor,
         // raising the bar to floor * 2.5 = 500.
-        assertFalse(feed(detector, 2_000, 200))
+        assertFalse(feed(detector, 4_000, 200))
         assertEquals(200.0, detector.noiseFloor, 5.0)
         assertEquals(500.0, detector.currentThreshold, 15.0)
 
@@ -127,16 +128,78 @@ class AudioPipelineTest {
         val detector = EnergyVad.AutoStopDetector(
             energyThreshold = 350.0, trailingSilenceMs = 1_800, minSpeechMs = 300
         )
-        // A slowly rising room: each stage is silence under the threshold the previous stage set,
-        // so the floor chases it up — but the threshold must stop at 6x the base.
+        // A slowly rising room: only genuinely quiet frames teach the floor, it is hard-capped,
+        // and the threshold stops at 2x the base — never the poisoned 2100 of the 0.1.4 log.
         feed(detector, 2_000, 300)
         feed(detector, 2_000, 700)
         feed(detector, 2_000, 1_700)
-        assertTrue(detector.noiseFloor > 1_000.0)
-        assertEquals(350.0 * 6.0, detector.currentThreshold, 1e-9)
-        // Loud speech is still heard above the cap.
-        assertFalse(feed(detector, 500, 2_500))
-        assertEquals(500L, detector.speechMs)
+        assertTrue(detector.noiseFloor <= 350.0 * EnergyVad.AutoStopDetector.MAX_FLOOR_FRACTION)
+        assertTrue(detector.currentThreshold <= 350.0 * EnergyVad.AutoStopDetector.MAX_THRESHOLD_MULTIPLE)
+        // Quiet speech is still heard.
+        assertFalse(feed(detector, 500, 900))
+        assertTrue(detector.speechMs >= 500L)
+    }
+
+    @Test fun userVoiceNeverPoisonsNoiseFloor() {
+        // 0.1.4 device log regression: speaking right after the tap (and between phrases) drove
+        // noiseFloor to 860 / threshold to 2100, after which quiet speech counted as silence.
+        val detector = EnergyVad.AutoStopDetector(
+            energyThreshold = 350.0, trailingSilenceMs = 1_500, minSpeechMs = 300
+        )
+        // Mic transient + immediate speech, phrase, pause with room noise, quieter phrase.
+        feed(detector, 300, 3_000)
+        feed(detector, 1_000, 1_200)
+        feed(detector, 800, 250)
+        feed(detector, 1_000, 800)
+        assertTrue("floor=${detector.noiseFloor}", detector.noiseFloor <= 280.0)
+        assertTrue("threshold=${detector.currentThreshold}", detector.currentThreshold <= 700.0)
+        assertTrue(detector.hasSpeech)
+        // Endpoint still fires on real silence.
+        assertTrue(feed(detector, 1_600, 40))
+        assertEquals(EnergyVad.EndpointReason.TRAILING_SILENCE, detector.endpointReason)
+        val stats = detector.stats
+        assertTrue(stats.firstSpeechAtMs >= 0)
+        assertTrue(stats.thresholdPeak <= 700.0)
+        assertEquals(EnergyVad.AutoStopDetector.SEED_NOISE_FLOOR, stats.noiseFloorStart, 1e-9)
+    }
+
+    @Test fun startWithSpeechKeepsQuietSpeechAudible() {
+        val detector = EnergyVad.AutoStopDetector(
+            energyThreshold = 350.0, trailingSilenceMs = 1_500, minSpeechMs = 300
+        )
+        // No leading silence at all: user speaks the instant recording starts, quietly.
+        feed(detector, 1_000, 600)
+        assertTrue(detector.hasSpeech)
+        assertTrue(detector.currentThreshold <= 700.0)
+    }
+
+    @Test fun trimIgnoresIsolatedBlipsAtEdges() {
+        // Blip at 0.2 s, real speech 3.0-4.0 s, blip at 6.0 s: trim must bound the speech,
+        // not stretch across the whole take.
+        val samples = ShortArray(16_000 * 7)
+        for (i in 3_200 until 3_520) samples[i] = 3_000
+        for (i in 48_000 until 64_000) samples[i] = 2_500
+        for (i in 96_000 until 96_320) samples[i] = 3_000
+        val eval = SilenceGuard.evaluate(samples)
+        assertTrue(eval.hasSpeech)
+        assertTrue("trimmedMs=${eval.trimmedMs}", eval.trimmedMs in 1_500..2_200)
+        assertTrue(eval.leadingTrimMs > 2_000)
+        assertTrue(eval.trailingTrimMs > 2_000)
+    }
+
+    @Test fun longTakeSegmentsAtPauses() {
+        // 25 s: speech with quiet pauses; segments bounded near 10 s, covering everything.
+        val samples = ShortArray(16_000 * 25) { 2_000 }
+        for (pauseStart in listOf(9, 18)) {
+            for (i in pauseStart * 16_000 until (pauseStart + 1) * 16_000) samples[i] = 10
+        }
+        val segments = SilenceGuard.segmentAtPauses(samples)
+        assertTrue("segments=${segments.size}", segments.size >= 3)
+        for (segment in segments) {
+            assertTrue(segment.size <= 16_000 * 11)
+        }
+        // Short takes are untouched.
+        assertEquals(1, SilenceGuard.segmentAtPauses(ShortArray(16_000)).size)
     }
 
     @Test fun silenceGuardKeepsPreRollAndHangoverTail() {

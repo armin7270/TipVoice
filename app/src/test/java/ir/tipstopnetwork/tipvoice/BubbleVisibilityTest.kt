@@ -4,6 +4,7 @@ import ir.tipstopnetwork.tipvoice.service.BubbleVisibility
 import ir.tipstopnetwork.tipvoice.service.BubbleVisibility.WindowSnapshot
 import ir.tipstopnetwork.tipvoice.service.BubbleDismissTarget
 import ir.tipstopnetwork.tipvoice.service.BubbleSessionHide
+import ir.tipstopnetwork.tipvoice.service.AutoDictationGate
 import ir.tipstopnetwork.tipvoice.service.KeyboardVisibilityDebounce
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,6 +21,7 @@ class BubbleVisibilityTest {
         sensitiveFocused: Boolean = false,
         protectSensitive: Boolean = true,
         isIdle: Boolean = true,
+        editableFocused: Boolean = true,
     ): Boolean = BubbleVisibility.shouldShow(
         keyboardVisible = keyboardVisible,
         accessibilityConnected = accessibilityConnected,
@@ -27,6 +29,7 @@ class BubbleVisibilityTest {
         sensitiveFocused = sensitiveFocused,
         protectSensitive = protectSensitive,
         isIdle = isIdle,
+        editableFocused = editableFocused,
     )
 
     private fun window(
@@ -233,9 +236,9 @@ class BubbleVisibilityTest {
 
         // A real dismissal still hides after the grace period.
         debounce.observe(false, nowMs = 2_000)
-        assertFalse(debounce.applyDue(2_599))
+        assertFalse(debounce.applyDue(2_899))
         assertTrue(debounce.visible)
-        assertTrue(debounce.applyDue(2_600))
+        assertTrue(debounce.applyDue(2_900))
         assertFalse(debounce.visible)
     }
 
@@ -289,5 +292,77 @@ class BubbleVisibilityTest {
         // Released outside the ✕: bubble stays.
         assertFalse(BubbleDismissTarget.isOver(200f, 900f, 500f, 1800f, 120f))
         assertFalse(BubbleDismissTarget.isOver(500f, 1600f, 500f, 1800f, 120f))
+    }
+
+    @Test
+    fun bubbleNeedsKeyboardAndEditableFocus() {
+        // Merely opening an app (Firefox, a VPN client) with no focused field: no bubble,
+        // even if a stale IME window is misread as a keyboard.
+        assertFalse(show(keyboardVisible = true, editableFocused = false))
+        // Focused field but keyboard closed: no bubble.
+        assertFalse(show(keyboardVisible = false, editableFocused = true))
+        // Real keyboard + editable focus, any app: bubble.
+        assertTrue(show(keyboardVisible = true, editableFocused = true))
+        // Sensitive field never summons it.
+        assertFalse(show(keyboardVisible = true, editableFocused = true, sensitiveFocused = true))
+    }
+
+    @Test
+    fun closingImeRemnantIsNotAKeyboard() {
+        val screenH = 2400
+        val up = WindowSnapshot(BubbleVisibility.TYPE_INPUT_METHOD, 1080, 800, 0, top = 1600)
+        val slidAway = WindowSnapshot(BubbleVisibility.TYPE_INPUT_METHOD, 1080, 800, 0, top = 2350)
+        val shrunk = WindowSnapshot(BubbleVisibility.TYPE_INPUT_METHOD, 1080, 40, 0, top = 2360)
+        assertTrue(BubbleVisibility.isRealImeWindow(up, 0, screenH))
+        assertFalse(BubbleVisibility.isRealImeWindow(slidAway, 0, screenH))
+        assertFalse(BubbleVisibility.isRealImeWindow(shrunk, 0, screenH))
+        assertEquals(false, BubbleVisibility.imePresent(listOf(slidAway), 0, screenH))
+    }
+
+    @Test
+    fun repeatedCloseObservationsDoNotPostponeHide() {
+        // 0.1.4 regression: window-change bursts during the close animation kept resetting
+        // the hide deadline, leaving keyboardVisible stuck true.
+        val debounce = KeyboardVisibilityDebounce()
+        debounce.observe(true, nowMs = 0)
+        assertTrue(debounce.applyDue(50))
+        debounce.observe(false, nowMs = 1_000)
+        debounce.observe(false, nowMs = 1_400)
+        debounce.observe(false, nowMs = 1_800)
+        assertTrue(debounce.applyDue(1_900))
+        assertFalse(debounce.visible)
+    }
+
+    @Test
+    fun autoStartDefaultsOffAndFiresOncePerKeyboardSession() {
+        val gate = AutoDictationGate()
+        fun open(enabled: Boolean, sensitive: Boolean = false, hidden: Boolean = false) =
+            gate.onKeyboardVisibleChanged(
+                keyboardVisible = true, autoStartEnabled = enabled, bubbleEnabled = true,
+                sessionHidden = hidden, sensitiveFocused = sensitive, isIdle = true,
+            )
+        // Default OFF: opening the keyboard never starts dictation; tap-to-start stands.
+        assertFalse(open(enabled = false))
+        gate.onKeyboardVisibleChanged(false, false, true, false, false, true)
+        // Enabled: starts once on open, never again in the same session (no restart loop
+        // after stop/insert while the keyboard stays open).
+        assertTrue(open(enabled = true))
+        assertFalse(open(enabled = true))
+        gate.onKeyboardVisibleChanged(false, true, true, false, false, true)
+        // Fresh keyboard session: may start again.
+        assertTrue(open(enabled = true))
+        gate.onKeyboardVisibleChanged(false, true, true, false, false, true)
+        // Sensitive field and session-hidden bubble never auto-start.
+        assertFalse(open(enabled = true, sensitive = true))
+        gate.onKeyboardVisibleChanged(false, true, true, false, false, true)
+        assertFalse(open(enabled = true, hidden = true))
+    }
+
+    @Test
+    fun keyboardCloseFinalizesSpeechAndCancelsEmptyTake() {
+        val gate = AutoDictationGate()
+        assertEquals(AutoDictationGate.CloseAction.FINALIZE, gate.closeAction(true, hasSpeech = true))
+        assertEquals(AutoDictationGate.CloseAction.CANCEL, gate.closeAction(true, hasSpeech = false))
+        assertEquals(AutoDictationGate.CloseAction.NONE, gate.closeAction(false, hasSpeech = true))
     }
 }

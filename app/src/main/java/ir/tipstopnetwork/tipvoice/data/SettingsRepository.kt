@@ -92,6 +92,7 @@ class SettingsRepository(
                 migrated = prefs[AutoHideBubblePreference.KEY_MIGRATED] ?: false
             ),
             vadAutoStopEnabled = prefs[KEY_VAD_AUTO_STOP] ?: true,
+            autoStartOnKeyboard = prefs[KEY_AUTO_START_KEYBOARD] ?: false,
             bubbleEnabled = prefs[KEY_BUBBLE_ENABLED] ?: true,
             uiLanguage = prefs[KEY_UI_LANGUAGE] ?: "fa",
             bubble = BubbleAppearance(
@@ -451,6 +452,10 @@ class SettingsRepository(
         appContext.dataStore.edit { it[KEY_VAD_AUTO_STOP] = enabled }
     }
 
+    suspend fun setAutoStartOnKeyboard(enabled: Boolean) {
+        appContext.dataStore.edit { it[KEY_AUTO_START_KEYBOARD] = enabled }
+    }
+
     suspend fun setBubbleAppearance(appearance: BubbleAppearance) {
         val clean = appearance.sanitized()
         appContext.dataStore.edit {
@@ -580,6 +585,7 @@ class SettingsRepository(
         private val KEY_DICTIONARY = stringPreferencesKey("dictionary_terms")
         private val KEY_SNIPPETS = stringPreferencesKey("snippets")
         private val KEY_VAD_AUTO_STOP = booleanPreferencesKey("vad_auto_stop")
+        private val KEY_AUTO_START_KEYBOARD = booleanPreferencesKey("auto_start_keyboard")
         private val KEY_BUBBLE_SIZE = intPreferencesKey("bubble_size_percent")
         private val KEY_BUBBLE_OPACITY = intPreferencesKey("bubble_opacity_percent")
         private val KEY_BUBBLE_SHRINK = booleanPreferencesKey("bubble_shrink_idle")

@@ -64,6 +64,8 @@ class TipVoiceAccessibilityService : AccessibilityService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val keyboardDebounce = KeyboardVisibilityDebounce()
     private var applyKeyboardRunnable: Runnable? = null
+    private var keyboardWatchdog: Runnable? = null
+    private var lastImeSummary: String = "none"
 
     // Last known editable target (metadata + node handle only, never its text).
     @Volatile private var cachedNode: AccessibilityNodeInfo? = null
@@ -90,9 +92,35 @@ class TipVoiceAccessibilityService : AccessibilityService() {
         }
         updateSensitiveFocusedState()
         scheduleKeyboardUpdate()
+        startKeyboardWatchdog()
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+    /**
+     * The IME close animation does not always deliver a final windows-changed event once the
+     * window is actually gone, which left keyboardVisible stuck true (bubble never collected)
+     * on the 0.1.4 device log. While the keyboard is believed visible — or a change is pending
+     * — re-observe on a slow tick so a close is always noticed. Reading the window list is
+     * cheap and this only runs while the keyboard is up.
+     */
+    private fun startKeyboardWatchdog() {
+        stopKeyboardWatchdog()
+        val tick = object : Runnable {
+            override fun run() {
+                if (_isKeyboardVisible.value || keyboardDebounce.hasPending) {
+                    scheduleKeyboardUpdate()
+                    updateSensitiveFocusedState()
+                }
+                mainHandler.postDelayed(this, KEYBOARD_WATCHDOG_MS)
+            }
+        }
+        keyboardWatchdog = tick
+        mainHandler.postDelayed(tick, KEYBOARD_WATCHDOG_MS)
+    }
+
+    private fun stopKeyboardWatchdog() {
+        keyboardWatchdog?.let { mainHandler.removeCallbacks(it) }
+        keyboardWatchdog = null
+    }
         if (event == null) return
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOWS_CHANGED,
@@ -101,6 +129,7 @@ class TipVoiceAccessibilityService : AccessibilityService() {
                 scheduleKeyboardUpdate()
             }
             AccessibilityEvent.TYPE_VIEW_FOCUSED,
+            AccessibilityEvent.TYPE_VIEW_CLICKED,
             AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED -> {
                 // Remember the field the user is typing in while focus is still reported.
                 runCatching { event.source }.getOrNull()?.let { cacheTarget(it, "event") }
@@ -112,23 +141,29 @@ class TipVoiceAccessibilityService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onUnbind(intent: Intent?): Boolean {
+        stopKeyboardWatchdog()
         clearKeyboardCallbacks()
         cachedNode = null
         if (instance === this) instance = null
         _isConnected.value = false
         _isKeyboardVisible.value = false
         _isSensitiveFocused.value = false
+        _isEditableFocused.value = false
+        _focusedPackage.value = null
         LiveLog.add("a11y", "accessibility disconnected")
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
+        stopKeyboardWatchdog()
         clearKeyboardCallbacks()
         cachedNode = null
         if (instance === this) instance = null
         _isConnected.value = false
         _isKeyboardVisible.value = false
         _isSensitiveFocused.value = false
+        _isEditableFocused.value = false
+        _focusedPackage.value = null
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -136,6 +171,19 @@ class TipVoiceAccessibilityService : AccessibilityService() {
     private fun updateSensitiveFocusedState() {
         val focused = runCatching { findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
         _isSensitiveFocused.value = focused?.let(::isSensitive) == true
+        // Current-focus truth for bubble visibility: an editable field in another app right
+        // now. A stale cached target never counts — app switches and focus loss clear this.
+        val editable = focused != null && focused.isEditable &&
+            focused.packageName?.toString() != packageName
+        if (_isEditableFocused.value != editable) {
+            LiveLog.add(
+                "focus",
+                "editableFocused=$editable package=${focused?.packageName} " +
+                    "keyboard=${_isKeyboardVisible.value}"
+            )
+        }
+        _isEditableFocused.value = editable
+        _focusedPackage.value = if (editable) focused?.packageName?.toString() else null
         if (focused != null) cacheTarget(focused, "focus")
     }
 
@@ -187,13 +235,18 @@ class TipVoiceAccessibilityService : AccessibilityService() {
 
     private fun scheduleKeyboardUpdate() {
         val now = SystemClock.uptimeMillis()
-        val applyAt = keyboardDebounce.observe(observeKeyboardVisible(), now)
+        val observed = observeKeyboardVisible()
+        val applyAt = keyboardDebounce.observe(observed, now)
         applyKeyboardRunnable?.let { mainHandler.removeCallbacks(it) }
         val delay = (applyAt - now).coerceAtLeast(0L)
         val r = Runnable {
             if (keyboardDebounce.applyDue(SystemClock.uptimeMillis())) {
                 if (_isKeyboardVisible.value != keyboardDebounce.visible) {
-                    LiveLog.add("ime", "keyboardVisible=${keyboardDebounce.visible}")
+                    // Reason, counts and geometry only — never screen content.
+                    LiveLog.add(
+                        "ime",
+                        "keyboardVisible=${keyboardDebounce.visible} ime=$lastImeSummary"
+                    )
                 }
                 _isKeyboardVisible.value = keyboardDebounce.visible
             }
@@ -227,6 +280,7 @@ class TipVoiceAccessibilityService : AccessibilityService() {
                     width = bounds.width(),
                     height = bounds.height(),
                     displayId = displayId,
+                    top = bounds.top,
                 )
             }
         }.getOrNull()
@@ -244,6 +298,12 @@ class TipVoiceAccessibilityService : AccessibilityService() {
             bounds.height()
         }.getOrNull()
         val screenHeight = resources.displayMetrics.heightPixels
+        val ime = snapshots?.firstOrNull { it.type == BubbleVisibility.TYPE_INPUT_METHOD }
+        lastImeSummary = if (ime == null) {
+            "absent windows=${snapshots?.size ?: -1}"
+        } else {
+            "h=${ime.height} top=${ime.top} screenH=$screenHeight windows=${snapshots.size}"
+        }
         return BubbleVisibility.resolvedKeyboardVisible(
             windows = snapshots,
             currentDisplayId = currentDisplayId,
@@ -684,6 +744,7 @@ class TipVoiceAccessibilityService : AccessibilityService() {
         private const val REFOCUS_DELAY_MS = 80L
         private const val CLIPBOARD_RESTORE_DELAY_MS = 500L
         private const val MAX_TREE_NODES = 500
+        private const val KEYBOARD_WATCHDOG_MS = 700L
         private const val MAX_TREE_CANDIDATES = 8
         const val PATH_SET_TEXT = "set_text"
         const val PATH_PASTE = "paste"
@@ -702,6 +763,14 @@ class TipVoiceAccessibilityService : AccessibilityService() {
         private val _isSensitiveFocused = MutableStateFlow(false)
         /** True while the focused field is a password, card, PIN or code field. */
         val isSensitiveFocused: StateFlow<Boolean> = _isSensitiveFocused.asStateFlow()
+
+        private val _isEditableFocused = MutableStateFlow(false)
+        /** True only while an editable field in another app currently holds input focus. */
+        val isEditableFocused: StateFlow<Boolean> = _isEditableFocused.asStateFlow()
+
+        private val _focusedPackage = MutableStateFlow<String?>(null)
+        /** Package of the currently focused editable field, for diagnostics only. */
+        val focusedPackage: StateFlow<String?> = _focusedPackage.asStateFlow()
 
         @Volatile
         var protectSensitive: Boolean = true

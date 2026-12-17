@@ -45,6 +45,12 @@ class DictationPipeline(
         secretsFor: (String) -> ProfileSecrets = { settings.activeSecrets }
     ): PipelineResult {
         val vad = SilenceGuard.evaluate(pcmSamples, energyThreshold = settings.audio.energyThreshold)
+        ir.tipstopnetwork.tipvoice.data.LiveLog.add(
+            "vad",
+            "trim originalMs=${vad.originalMs} trimmedMs=${vad.trimmedMs} " +
+                "leadingTrimMs=${vad.leadingTrimMs} trailingTrimMs=${vad.trailingTrimMs} " +
+                "speechMs=${vad.speechDurationMs}"
+        )
         if (!vad.hasSpeech || SilenceGuard.shouldDropResult(vad.speechDurationMs)) {
             return PipelineResult.NoSpeech
         }

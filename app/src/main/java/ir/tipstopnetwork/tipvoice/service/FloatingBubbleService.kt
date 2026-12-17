@@ -103,6 +103,11 @@ class FloatingBubbleService : Service() {
 
     // Temporary hide for this keyboard session only (drag onto the ✕); never the permanent setting.
     private val sessionHide = BubbleSessionHide()
+
+    // Optional auto-start gate (setting defaults OFF: tap-to-start is Armin's decision).
+    private val autoGate = AutoDictationGate()
+    private var prevKeyboardVisible = false
+    @Volatile private var recentActivityUntilMs = 0L
     private var dismissTargetView: DismissTargetView? = null
 
     private var currentState: BubbleState = BubbleState.IDLE
@@ -320,9 +325,10 @@ class FloatingBubbleService : Service() {
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (event.rawX - initialTouchX).toInt()
                     val dy = (event.rawY - initialTouchY).toInt()
-                    // Dragging is idle-only: while recording/processing a move must not
-                    // disturb dictation, and a tap still stops it.
-                    if (currentState == BubbleState.IDLE &&
+                    // Dragging works while idle or recording (dropping on the ✕ hides the
+                    // bubble and ends the recording safely); a plain tap still stops it.
+                    // Processing is never disturbed.
+                    if (currentState != BubbleState.PROCESSING &&
                         !isDragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)
                     ) {
                         isDragging = true
@@ -351,6 +357,7 @@ class FloatingBubbleService : Service() {
                             // bubbleEnabled setting is untouched and the bubble
                             // returns when the keyboard closes and opens again.
                             sessionHide.hide()
+                            endRecordingForHide("hide-session")
                             params.x = initialX
                             params.y = initialY
                             runCatching { wm.updateViewLayout(container, params) }
@@ -567,43 +574,78 @@ class FloatingBubbleService : Service() {
                 TipVoiceAccessibilityService.isSensitiveFocused,
                 bubbleStateFlow
             ) { settings, a11yConnected, keyboardVisible, sensitiveFocused, bubbleState ->
+                FocusSnapshot(settings, a11yConnected, keyboardVisible, sensitiveFocused, bubbleState)
+            }.combine(TipVoiceAccessibilityService.isEditableFocused) { snap, editableFocused ->
+                snap to editableFocused
+            }.collect { (snap, editableFocused) ->
+                val settings = snap.settings
+                val keyboardVisible = snap.keyboardVisible
                 TipVoiceAccessibilityService.protectSensitive = settings.protectSensitiveFields
                 val newName = settings.activeProfile?.name.orEmpty()
                 val heading = ProfileRouting.notificationTitle(getString(R.string.app_name), settings)
                 if (newName != activeProfileName || heading != notificationHeading) {
                     activeProfileName = newName
                     notificationHeading = heading
-                    if (bubbleState == BubbleState.IDLE) {
+                    if (snap.bubbleState == BubbleState.IDLE) {
                         updateNotification(getString(R.string.notification_text))
                     }
                 }
                 if (sessionHide.onKeyboardVisibleChanged(keyboardVisible)) {
                     LiveLog.add("bubble", "bubble-restored-next-keyboard")
                 }
+
+                // Keyboard edges: closing collects bubble + preview and ends any recording
+                // safely; opening may auto-start only if Armin enabled that setting (default
+                // off — tap-to-start). The gate guarantees one start per keyboard session.
+                val keyboardJustClosed = prevKeyboardVisible && !keyboardVisible
+                val shouldAutoStart = autoGate.onKeyboardVisibleChanged(
+                    keyboardVisible = keyboardVisible,
+                    autoStartEnabled = settings.autoStartOnKeyboard,
+                    bubbleEnabled = settings.bubbleEnabled,
+                    sessionHidden = sessionHide.hidden,
+                    sensitiveFocused = snap.sensitiveFocused,
+                    isIdle = snap.bubbleState == BubbleState.IDLE,
+                )
+                prevKeyboardVisible = keyboardVisible
+                if (keyboardJustClosed) {
+                    LiveLog.add(
+                        "bubble",
+                        "keyboard-closed collect package=${TipVoiceAccessibilityService.focusedPackage.value}"
+                    )
+                    endRecordingForHide("keyboard-closed")
+                    stopLivePreview()
+                }
+                if (shouldAutoStart && editableFocused) {
+                    LiveLog.add("dictation", "auto-start-keyboard")
+                    startRecording()
+                }
+
                 val visible = BubbleVisibility.shouldShow(
                     keyboardVisible = keyboardVisible,
-                    accessibilityConnected = a11yConnected,
+                    accessibilityConnected = snap.a11yConnected,
                     autoHide = settings.autoHideBubble,
-                    sensitiveFocused = sensitiveFocused,
+                    sensitiveFocused = snap.sensitiveFocused,
                     protectSensitive = settings.protectSensitiveFields,
-                    isIdle = bubbleState == BubbleState.IDLE,
+                    isIdle = snap.bubbleState == BubbleState.IDLE,
                     sessionHidden = sessionHide.hidden,
+                    recentActivity = android.os.SystemClock.elapsedRealtime() < recentActivityUntilMs,
+                    editableFocused = editableFocused,
                 )
-                settings to visible
-            }.collect { (settings, visible) ->
                 val wasVisible = bubbleView?.visibility == View.VISIBLE
                 bubbleView?.visibility = if (visible) View.VISIBLE else View.GONE
+                if (!visible) stopLivePreview()
                 if (wasVisible != visible) {
                     LiveLog.add(
                         "bubble",
-                        "visible=$visible keyboard=${TipVoiceAccessibilityService.isKeyboardVisible.value} " +
-                            "a11y=${TipVoiceAccessibilityService.isConnected.value} " +
-                            "sensitive=${TipVoiceAccessibilityService.isSensitiveFocused.value} autoHide=${settings.autoHideBubble}"
+                        "visible=$visible keyboard=$keyboardVisible editableFocused=$editableFocused " +
+                            "package=${TipVoiceAccessibilityService.focusedPackage.value} " +
+                            "a11y=${snap.a11yConnected} sensitive=${snap.sensitiveFocused} " +
+                            "autoHide=${settings.autoHideBubble} sessionHidden=${sessionHide.hidden}"
                     )
                 }
-                if (visible && currentState == BubbleState.IDLE) {
-                    // Bubble is up next to the keyboard: warm the model now so the first live
-                    // preview after the tap is not paying cold model/session setup.
+                if (snap.bubbleState == BubbleState.IDLE) {
+                    // Readiness is the normal state: model loaded and next live session
+                    // pre-created before any tap, refreshed whenever settings/profile change.
                     settings.activeProfile?.takeIf { it.isOnDevice && it.packId.isNotEmpty() }?.let {
                         (application as TipVoiceApp).onDeviceEngine.warmUp(it.packId, it.languageCodes)
                     }
@@ -617,6 +659,43 @@ class FloatingBubbleService : Service() {
                 }
             }
         }
+    }
+
+    private data class FocusSnapshot(
+        val settings: ir.tipstopnetwork.tipvoice.data.AppSettings,
+        val a11yConnected: Boolean,
+        val keyboardVisible: Boolean,
+        val sensitiveFocused: Boolean,
+        val bubbleState: BubbleState,
+    )
+
+    /**
+     * Keyboard closed or bubble hidden mid-recording: real speech is finalised and inserted,
+     * an empty take is cancelled with no insert. Never leaves a recording running unseen.
+     */
+    private fun endRecordingForHide(reason: String) {
+        if (currentState != BubbleState.RECORDING) return
+        val hasSpeech = audioRecorder.hasSpeechDetected || lastLiveText.isNotBlank()
+        when (autoGate.closeAction(isRecording = true, hasSpeech = hasSpeech)) {
+            AutoDictationGate.CloseAction.FINALIZE -> {
+                LiveLog.add("dictation", "finalize reason=$reason hasSpeech=true")
+                stopRecordingAndTranscribe(reason)
+            }
+            AutoDictationGate.CloseAction.CANCEL -> {
+                LiveLog.add("dictation", "cancel reason=$reason hasSpeech=false")
+                cancelRecording()
+            }
+            AutoDictationGate.CloseAction.NONE -> Unit
+        }
+    }
+
+    /** Discards the current take: no final pass, no insert, preview card collected. */
+    private fun cancelRecording() {
+        if (currentState != BubbleState.RECORDING) return
+        stopSessionTimer()
+        stopLivePreview()
+        audioRecorder.stopAndGetPcm()
+        setBubbleState(BubbleState.IDLE)
     }
 
     /** Resize the overlay window around its centre so the droplet does not jump when the size changes. */
@@ -654,6 +733,7 @@ class FloatingBubbleService : Service() {
     }
 
     private fun startRecording() {
+        autoGate.noteManualStart()
         serviceScope.launch {
             val settings = (application as TipVoiceApp).settingsRepository.getSettings()
             val blocked = DictationStart.blockedReason(settings)
@@ -814,6 +894,7 @@ class FloatingBubbleService : Service() {
                 result = PipelineResult.Success(chosen, lastLiveText, chosen, finalMs, cleanupUsedFallback = true)
             }
             LiveLog.add("metrics", "recordMs=${finalStartedAt - recordStartedAtMs} finalPassMs=$finalMs liveChars=${lastLiveText.length} result=${result.javaClass.simpleName}")
+            recentActivityUntilMs = android.os.SystemClock.elapsedRealtime() + 2_000L
             setBubbleState(BubbleState.IDLE)
 
             when (result) {

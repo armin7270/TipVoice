@@ -834,6 +834,25 @@ fun SettingsScreen(
                             onCheckedChange = { scope.launch { repository.setVadAutoStopEnabled(it) } }
                         )
                     }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            t(
+                                "شروع خودکار دیکته با بازشدن کیبورد",
+                                "Start dictation automatically when the keyboard opens"
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Switch(
+                            checked = settings.autoStartOnKeyboard,
+                            onCheckedChange = { scope.launch { repository.setAutoStartOnKeyboard(it) } }
+                        )
+                    }
                 }
             }
 

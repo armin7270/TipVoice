@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.1.5 (2026-12-17)
+
+Root-by-root fixes from Armin's two 0.1.4 device logs (branches 1 bubble + 3 voice/live text):
+
+- Noise floor can no longer be poisoned by the user's own voice (0.1.4 log: noiseFloor=860,
+  threshold=2100, quiet speech lost). Only genuinely quiet frames teach the floor, the first
+  250 ms of microphone start-up teaches nothing, the floor is seeded healthy every session,
+  hard-capped, rises slowly, falls fast, and never rises after speech is confirmed. The
+  adaptive threshold caps at 2x the base (700) instead of 6x (2100).
+- Readiness: the model and the next live session are pre-created when the bubble service
+  starts and after every dictation, so the first tap starts with zero setup (`ready=true`,
+  `standby=true` in the log). Dictation still starts by tapping the bubble; an optional
+  auto-start-on-keyboard setting exists and defaults OFF.
+- Live queue coalescing: queued chunks merge into one native push instead of piling up
+  (0.1.4 log: queued=8, committed words frozen then jumping in a long sentence).
+- Final pass: trim boundaries come from sustained speech runs, so isolated blips no longer
+  stretch the decode across the whole take; long takes decode in pause-bounded segments
+  (0.1.4 log: 24 s in one pass, decodeMs=3026).
+- Keyboard close: a closing IME remnant (slid away / shrunk) is no longer read as an open
+  keyboard, repeated close observations no longer postpone the hide, and a watchdog notices
+  closes that deliver no final event. Closing the keyboard collects bubble + preview and
+  ends any recording safely (speech finalised and inserted, empty take cancelled).
+- Bubble visibility: shown only with a real open keyboard AND a currently focused editable
+  non-sensitive field, in any app; merely opening an app never summons it.
+- Diagnostics (no user text): initial RMS, first-speech time, noise-floor/threshold start
+  and peak, trim lengths, segment count, keyboard-close reason with IME geometry, focus
+  package and editable-focus state.
+
 ## 0.1.4 (2026-12-17)
 
 - Branch 1 (bubble and insertion): drag the bubble and a clear ✕ appears at the bottom centre; dropping the bubble on it hides it for this keyboard session only. Closing and reopening the keyboard brings it back. The permanent bubble setting is untouched, releasing outside the ✕ leaves the bubble where it is, a short tap still starts/stops dictation, and dragging is disabled while recording/processing so dictation is never disturbed. Log events: `drag-start`, `hide-session`, `bubble-restored-next-keyboard` (no user text).

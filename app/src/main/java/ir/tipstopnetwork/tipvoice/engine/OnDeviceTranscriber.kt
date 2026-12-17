@@ -86,10 +86,28 @@ class TinyAsrTranscriber(
     // from anywhere else, and its pack is never evicted (freed) while the session is open.
     private var liveSession = 0L
     private var livePackId: String? = null
+    private var liveLanguages: Set<String> = emptySet()
     private var livePreview = LivePreview()
     private var liveOnPreview: ((String) -> Unit)? = null
     private val liveQueuedPushes = AtomicInteger(0)
-    private val warmedPacks = HashSet<String>()
+
+    // A pre-created live session waiting for the next dictation, so the first tap never pays
+    // model/session setup (Armin: "when it appears, until I tap it does not start" — the tap
+    // must start instantly). Executor thread only, like the live session itself.
+    private var standbySession = 0L
+    private var standbyPackId: String? = null
+    @Volatile private var standbyReadyFlag = false
+
+    /** True when a live session is already created and the next tap starts with zero setup. */
+    val isReady: Boolean get() = standbyReadyFlag || liveSession != 0L
+
+    // Coalescing buffer for live pushes: chunks accumulate here and one executor task drains
+    // them merged, so the queue can never grow behind real time (0.1.4 log: queued=8 and the
+    // committed words froze, then jumped). Guarded by its own lock.
+    private val pendingLock = Any()
+    private val pendingChunks = ArrayDeque<FloatArray>()
+    private var pendingSamples = 0
+    private var drainScheduled = false
 
     // Partial-latency accounting for the live session (executor thread only); logged in aggregate so
     // the 100 ms push cadence does not flood the log. Counts and durations only, never text.
@@ -112,12 +130,25 @@ class TinyAsrTranscriber(
                 val handle = handleFor(pack)
                 val modelCodes = languages.mapNotNull { pack.modelCode(it) }.joinToString(",").ifEmpty { null }
                 val pcm = AsrText.wavToFloats(wav)
-                // Final pass over the whole recording: wider beam than the live preview for accuracy.
+                // Final pass: wider beam than the live preview for accuracy. Long takes are
+                // decoded in pause-bounded segments instead of one huge block — the 0.1.4 log
+                // showed a 24 s sentence costing decodeMs=3026 in a single pass.
                 // (Native beam semantics, tinyasr.h: 0 = default width 4, 1 = greedy.)
                 val decodeStarted = System.currentTimeMillis()
-                val raw = TinyAsrNative.nativeTranscribe(handle, pcm, modelCodes, FINAL_BEAM)
+                val segments = segmentFloatsAtPauses(pcm)
+                var lang: String? = null
+                val parts = ArrayList<String>()
+                for (segment in segments) {
+                    val raw = TinyAsrNative.nativeTranscribe(handle, segment, modelCodes, FINAL_BEAM)
+                    val (segLang, segText) = AsrText.parse(raw)
+                    if (lang == null) lang = segLang
+                    if (segText.isNotBlank()) parts.add(segText.trim())
+                }
                 val decodeMs = System.currentTimeMillis() - decodeStarted
-                val (lang, text) = AsrText.parse(raw)
+                val text = parts.joinToString(" ")
+                if (segments.size > 1) {
+                    LiveLog.add("asr", "final segments=${segments.size} audioMs=${pcm.size * 1000 / 16_000}")
+                }
                 LiveLog.add(
                     "asr",
                     "final beam=$FINAL_BEAM audioMs=${pcm.size * 1000 / 16_000} " +
@@ -139,28 +170,52 @@ class TinyAsrTranscriber(
      * the first audio chunks. Best-effort and silent on failure, like [startLive].
      */
     fun warmUp(packId: String, languages: Set<String>) {
-        executor.execute {
-            if (packId in warmedPacks || liveSession != 0L) return@execute
-            try {
-                val pack = ModelPacks.find(packId) ?: return@execute
-                if (!TinyAsrNative.isAvailable || !store.isInstalled(pack)) return@execute
-                val started = System.currentTimeMillis()
-                val handle = handleFor(pack)
-                val modelCodes = languages.mapNotNull { pack.modelCode(it) }
-                val session = TinyAsrNative.nativeSessionNew(
-                    handle,
-                    modelCodes.joinToString(",").ifEmpty { null },
-                    modelCodes.firstOrNull(),
-                    LIVE_BEAM,
-                    false,
-                )
-                if (session != 0L) TinyAsrNative.nativeSessionFree(session)
-                warmedPacks.add(packId)
-                LiveLog.add("asr", "warmUp pack=$packId warmMs=${System.currentTimeMillis() - started}")
-            } catch (e: Throwable) {
-                // Warm-up only; the real session start will surface any real failure.
-            }
+        executor.execute { prepareStandbyLocked(packId, languages) }
+    }
+
+    /**
+     * Loads the model and pre-creates the next live session, keeping it ready. Called when the
+     * bubble service starts, when the bubble appears next to the keyboard, and after every
+     * dictation ends — readiness is the normal state, not something the tap has to wait for.
+     * No microphone, no recurring work, so no standing battery cost. Executor thread only.
+     */
+    private fun prepareStandbyLocked(packId: String, languages: Set<String>) {
+        if (liveSession != 0L) return
+        if (standbySession != 0L && standbyPackId == packId) return
+        try {
+            val pack = ModelPacks.find(packId) ?: return
+            if (!TinyAsrNative.isAvailable || !store.isInstalled(pack)) return
+            val started = System.currentTimeMillis()
+            freeStandbyLocked()
+            val handle = handleFor(pack)
+            val modelCodes = languages.mapNotNull { pack.modelCode(it) }
+            val session = TinyAsrNative.nativeSessionNew(
+                handle,
+                modelCodes.joinToString(",").ifEmpty { null },
+                modelCodes.firstOrNull(),
+                LIVE_BEAM,
+                false,
+            )
+            if (session == 0L) return
+            standbySession = session
+            standbyPackId = pack.id
+            standbyReadyFlag = true
+            LiveLog.add(
+                "asr",
+                "warmUp pack=$packId warmMs=${System.currentTimeMillis() - started} ready=true"
+            )
+        } catch (e: Throwable) {
+            // Warm-up only; the real session start will surface any real failure.
         }
+    }
+
+    private fun freeStandbyLocked() {
+        if (standbySession != 0L) {
+            runCatching { TinyAsrNative.nativeSessionFree(standbySession) }
+            standbySession = 0L
+        }
+        standbyPackId = null
+        standbyReadyFlag = false
     }
 
     /**
@@ -177,26 +232,43 @@ class TinyAsrTranscriber(
             try {
                 val pack = ModelPacks.find(packId) ?: return@execute
                 if (!TinyAsrNative.isAvailable || !store.isInstalled(pack)) return@execute
-                val handle = handleFor(pack)
-                val modelCodes = languages.mapNotNull { pack.modelCode(it) }
-                // Live preview: narrower beam than the final pass so partials stay close to real time;
-                // the inserted text still comes from the wide-beam whole-recording pass.
-                val session = TinyAsrNative.nativeSessionNew(
-                    handle,
-                    modelCodes.joinToString(",").ifEmpty { null },
-                    modelCodes.firstOrNull(),
-                    LIVE_BEAM,
-                    false,
-                )
+                val started = System.currentTimeMillis()
+                // Adopt the pre-created standby session when it matches: zero setup on tap.
+                val adopted = standbySession != 0L && standbyPackId == pack.id
+                val session = if (adopted) {
+                    val s = standbySession
+                    standbySession = 0L
+                    standbyPackId = null
+                    standbyReadyFlag = false
+                    s
+                } else {
+                    freeStandbyLocked()
+                    val handle = handleFor(pack)
+                    val modelCodes = languages.mapNotNull { pack.modelCode(it) }
+                    // Live preview: narrower beam than the final pass so partials stay close to
+                    // real time; the inserted text still comes from the wide-beam final pass.
+                    TinyAsrNative.nativeSessionNew(
+                        handle,
+                        modelCodes.joinToString(",").ifEmpty { null },
+                        modelCodes.firstOrNull(),
+                        LIVE_BEAM,
+                        false,
+                    )
+                }
                 if (session == 0L) return@execute
                 liveSession = session
                 livePackId = pack.id
+                liveLanguages = languages
                 livePreview = LivePreview()
                 liveOnPreview = onPreview
                 livePushCount = 0
                 livePushTotalMs = 0
                 livePushMaxMs = 0
-                LiveLog.add("asr", "live session started beam=$LIVE_BEAM")
+                LiveLog.add(
+                    "asr",
+                    "live session started beam=$LIVE_BEAM standby=$adopted " +
+                        "startMs=${System.currentTimeMillis() - started}"
+                )
             } catch (e: Throwable) {
                 closeLiveLocked()
             }
@@ -210,37 +282,84 @@ class TinyAsrTranscriber(
      */
     fun pushLive(pcm: FloatArray) {
         if (pcm.isEmpty()) return
-        if (liveQueuedPushes.incrementAndGet() > MAX_QUEUED_LIVE_PUSHES) {
-            liveQueuedPushes.decrementAndGet()
-            return
-        }
-        executor.execute {
-            liveQueuedPushes.decrementAndGet()
-            val session = liveSession
-            if (session == 0L) return@execute
-            try {
-                val pushStarted = System.currentTimeMillis()
-                val events = TinyAsrNative.nativeSessionPush(session, pcm) ?: return@execute
-                val pushMs = System.currentTimeMillis() - pushStarted
-                livePushCount++
-                livePushTotalMs += pushMs
-                if (pushMs > livePushMaxMs) livePushMaxMs = pushMs
-                if (livePushCount % LIVE_LOG_EVERY_PUSHES == 0) {
-                    LiveLog.add(
-                        "asr",
-                        "live partial pushes=$livePushCount avgMs=${livePushTotalMs / livePushCount} " +
-                            "maxMs=$livePushMaxMs queued=${liveQueuedPushes.get()} " +
-                            "committedWords=${livePreview.committedWordCount} " +
-                            "partialWords=${livePreview.partialWordCount}"
-                    )
-                }
-                val before = livePreview.text
-                val text = livePreview.apply(events)
-                if (text != before) liveOnPreview?.invoke(text)
-            } catch (e: Throwable) {
-                closeLiveLocked()
+        var schedule = false
+        synchronized(pendingLock) {
+            pendingChunks.addLast(pcm)
+            pendingSamples += pcm.size
+            // Hard bound: if recognition ever falls seconds behind, drop the oldest audio
+            // rather than letting the preview lag further and further behind the voice.
+            while (pendingSamples > MAX_PENDING_SAMPLES && pendingChunks.size > 1) {
+                pendingSamples -= pendingChunks.removeFirst().size
+            }
+            liveQueuedPushes.set(pendingChunks.size)
+            if (!drainScheduled) {
+                drainScheduled = true
+                schedule = true
             }
         }
+        if (schedule) executor.execute { drainPendingLive() }
+    }
+
+    /**
+     * Executor thread only. Merges everything queued so far into ONE native push: when pushes
+     * fall behind, stale chunks are coalesced instead of queueing up (0.1.4 log: queued=8,
+     * committed words frozen for 200 pushes, then jumping). Bigger merged pushes also give the
+     * native session the context it needs to commit progressively during long sentences.
+     */
+    private fun drainPendingLive() {
+        val merged: FloatArray
+        synchronized(pendingLock) {
+            drainScheduled = false
+            if (pendingChunks.isEmpty()) return
+            merged = if (pendingChunks.size == 1) {
+                pendingChunks.removeFirst()
+            } else {
+                val out = FloatArray(pendingSamples)
+                var offset = 0
+                while (pendingChunks.isNotEmpty()) {
+                    val chunk = pendingChunks.removeFirst()
+                    chunk.copyInto(out, offset)
+                    offset += chunk.size
+                }
+                out
+            }
+            pendingSamples = 0
+            liveQueuedPushes.set(0)
+        }
+        val session = liveSession
+        if (session == 0L) return
+        try {
+            val pushStarted = System.currentTimeMillis()
+            val events = TinyAsrNative.nativeSessionPush(session, merged) ?: return
+            val pushMs = System.currentTimeMillis() - pushStarted
+            livePushCount++
+            livePushTotalMs += pushMs
+            if (pushMs > livePushMaxMs) livePushMaxMs = pushMs
+            if (livePushCount % LIVE_LOG_EVERY_PUSHES == 0) {
+                LiveLog.add(
+                    "asr",
+                    "live partial pushes=$livePushCount avgMs=${livePushTotalMs / livePushCount} " +
+                        "maxMs=$livePushMaxMs queued=${liveQueuedPushes.get()} " +
+                        "committedWords=${livePreview.committedWordCount} " +
+                        "partialWords=${livePreview.partialWordCount}"
+                )
+            }
+            val before = livePreview.text
+            val text = livePreview.apply(events)
+            if (text != before) liveOnPreview?.invoke(text)
+        } catch (e: Throwable) {
+            closeLiveLocked()
+        }
+        // More audio may have arrived while this push ran; drain again immediately.
+        val more = synchronized(pendingLock) {
+            if (pendingChunks.isNotEmpty() && !drainScheduled) {
+                drainScheduled = true
+                true
+            } else {
+                false
+            }
+        }
+        if (more) executor.execute { drainPendingLive() }
     }
 
     /**
@@ -269,7 +388,11 @@ class TinyAsrTranscriber(
                     // Preview only; closing below is all that matters.
                 }
             }
+            val packId = livePackId
+            val languages = liveLanguages
             closeLiveLocked()
+            // Ready for the next tap immediately, not after the next keyboard open.
+            if (packId != null) prepareStandbyLocked(packId, languages)
         }
     }
 
@@ -279,7 +402,12 @@ class TinyAsrTranscriber(
      * Safe to call when no session is running.
      */
     fun cancelLive() {
-        executor.execute { closeLiveLocked() }
+        executor.execute {
+            val packId = livePackId
+            val languages = liveLanguages
+            closeLiveLocked()
+            if (packId != null) prepareStandbyLocked(packId, languages)
+        }
     }
 
     /** Executor thread only. Frees the live session (if any) and forgets its callback. */
@@ -291,6 +419,37 @@ class TinyAsrTranscriber(
         livePackId = null
         liveOnPreview = null
         livePreview.reset()
+    }
+
+    /**
+     * Splits float PCM longer than [MAX_FINAL_SEGMENT_SAMPLES] at the quietest point near each
+     * boundary (natural pause), keeping a small overlap on both sides. Short audio is one
+     * segment, unchanged. Pure arithmetic on levels; no content leaves the device.
+     */
+    private fun segmentFloatsAtPauses(pcm: FloatArray): List<FloatArray> {
+        if (pcm.size <= MAX_FINAL_SEGMENT_SAMPLES) return listOf(pcm)
+        val overlap = 4_000 // 250 ms at 16 kHz
+        val frame = 320 // 20 ms
+        val segments = ArrayList<FloatArray>()
+        var start = 0
+        while (pcm.size - start > MAX_FINAL_SEGMENT_SAMPLES) {
+            val windowEnd = start + MAX_FINAL_SEGMENT_SAMPLES
+            val searchFrom = start + MAX_FINAL_SEGMENT_SAMPLES * 2 / 3
+            var bestCut = windowEnd
+            var bestEnergy = Double.MAX_VALUE
+            var pos = searchFrom
+            while (pos < windowEnd) {
+                var sum = 0.0
+                val end = minOf(pos + frame * 5, pcm.size)
+                for (i in pos until end) sum += pcm[i].toDouble() * pcm[i]
+                if (sum < bestEnergy) { bestEnergy = sum; bestCut = pos + (end - pos) / 2 }
+                pos += frame
+            }
+            segments.add(pcm.copyOfRange(start, (bestCut + overlap).coerceAtMost(pcm.size)))
+            start = (bestCut - overlap).coerceAtLeast(start + frame)
+        }
+        if (start < pcm.size) segments.add(pcm.copyOfRange(start, pcm.size))
+        return segments.ifEmpty { listOf(pcm) }
     }
 
     private fun handleFor(pack: ModelPack): Long {
@@ -309,9 +468,9 @@ class TinyAsrTranscriber(
     /** Frees every loaded pack (after a delete, or when memory is low), closing any live session first. */
     suspend fun release() = withContext(dispatcher) {
         closeLiveLocked()
+        freeStandbyLocked()
         loaded.values.forEach { TinyAsrNative.nativeFree(it) }
         loaded.clear()
-        warmedPacks.clear()
     }
 
     companion object {
@@ -321,10 +480,13 @@ class TinyAsrTranscriber(
         /** Beam width of live-preview re-decodes (narrower = partials closer to real time). */
         const val LIVE_BEAM = 3
 
-        /** ~6 s of 100 ms chunks; beyond this the preview drops audio instead of growing the queue. */
-        const val MAX_QUEUED_LIVE_PUSHES = 60
+        /** Pending live audio cap (2 s at 16 kHz); older chunks drop instead of lagging. */
+        const val MAX_PENDING_SAMPLES = 32_000
 
-        /** Log aggregated partial latency every this many pushes (~2 s of audio). */
+        /** Log aggregated partial latency every this many pushes. */
         const val LIVE_LOG_EVERY_PUSHES = 20
+
+        /** Longest single final-pass decode: 10 s at 16 kHz; longer takes segment at pauses. */
+        const val MAX_FINAL_SEGMENT_SAMPLES = 160_000
     }
 }

@@ -112,7 +112,16 @@ object EnergyVad {
         /** Real wait from the end of the last confirmed speech frame to the endpoint. */
         val lastSpeechToStopMs: Long = 0,
         /** Isolated above-threshold blips during trailing silence that did not reset the endpoint. */
-        val blipsIgnored: Int = 0
+        val blipsIgnored: Int = 0,
+        /** RMS of the first analysed frame (microphone start transient check). */
+        val initialRms: Double = 0.0,
+        /** Noise floor the session started from (healthy seed, never a poisoned carry-over). */
+        val noiseFloorStart: Double = 0.0,
+        /** Highest noise floor / threshold reached during the session. */
+        val noiseFloorPeak: Double = 0.0,
+        val thresholdPeak: Double = 0.0,
+        /** Milliseconds from recording start to the first confirmed speech frame; -1 if none. */
+        val firstSpeechAtMs: Long = -1
     )
 
     /**
@@ -147,9 +156,19 @@ object EnergyVad {
         private var pendingBlipSamples = 0L
         private var blipsIgnored = 0
         private var lastRms = 0.0
+        private var initialRms = -1.0
+        private var noiseFloorPeak = SEED_NOISE_FLOOR
+        private var thresholdPeak = 0.0
+        private var firstSpeechAtMs = -1L
+        private var everConfirmedSpeech = false
 
-        /** Ambient noise floor (RMS), learned from silence frames only. 0 until silence is heard. */
-        var noiseFloor: Double = 0.0
+        /**
+         * Ambient noise floor (RMS). Seeded healthy every session and learned only from genuinely
+         * quiet frames (below the base threshold): the 0.1.4 device log showed the old learner
+         * chasing the user's own voice up to noiseFloor=860 / threshold=2100, after which quiet
+         * speech counted as silence and taught the floor even higher — a poisoning loop.
+         */
+        var noiseFloor: Double = SEED_NOISE_FLOOR
             private set
 
         /** Effective RMS threshold right now: `max(base, noiseFloor * noiseFactor)`, capped. */
@@ -188,7 +207,12 @@ object EnergyVad {
                 } else {
                     0
                 },
-                blipsIgnored = blipsIgnored
+                blipsIgnored = blipsIgnored,
+                initialRms = if (initialRms < 0) 0.0 else initialRms,
+                noiseFloorStart = SEED_NOISE_FLOOR,
+                noiseFloorPeak = noiseFloorPeak,
+                thresholdPeak = thresholdPeak,
+                firstSpeechAtMs = firstSpeechAtMs
             )
 
         /**
@@ -214,6 +238,8 @@ object EnergyVad {
         private fun processFrame(rms: Double, frameLength: Int): Boolean {
             totalSamples += frameLength
             lastRms = rms
+            if (initialRms < 0) initialRms = rms
+            if (currentThreshold > thresholdPeak) thresholdPeak = currentThreshold
             if (rms >= currentThreshold) {
                 // After speech has started and a silence run is under way, an isolated loud blip
                 // (a click, a chair, AGC pumping the room noise over the threshold for a frame or
@@ -244,6 +270,10 @@ object EnergyVad {
         }
 
         private fun confirmSpeech(samples: Int) {
+            if (!everConfirmedSpeech) {
+                everConfirmedSpeech = true
+                firstSpeechAtMs = samplesToMs((totalSamples - samples).coerceAtLeast(0))
+            }
             speechSamples += samples
             silentSamplesAfterSpeech = 0
             hangoverSamplesLeft = msToSamples(hangoverMs)
@@ -257,10 +287,7 @@ object EnergyVad {
                 // decaying voice tail. The frame does count towards the endpoint silence budget.
                 hangoverSamplesLeft = (hangoverSamplesLeft - frameLength).coerceAtLeast(0)
             } else if (learnFloor) {
-                // Genuine silence: adapt the noise floor towards what the room actually sounds like.
-                // (learnFloor is false for blip frames, whose RMS is by definition loud.)
-                val alpha = noiseEmaAlpha.coerceIn(0.0, 1.0)
-                noiseFloor += alpha * (lastRms - noiseFloor)
+                learnNoiseFloor()
             }
 
             if (!hasSpeech) return false
@@ -270,6 +297,26 @@ object EnergyVad {
                 return true
             }
             return false
+        }
+
+        /**
+         * Robust floor learning. Only genuinely quiet frames teach (RMS below the base threshold —
+         * anything louder may be the user's voice and must never raise the bar against itself),
+         * the first [TRANSIENT_IGNORE_MS] of microphone start-up teaches nothing, the floor rises
+         * slowly and falls faster, it is hard-capped, and once speech has been confirmed it never
+         * rises again this session (downward-only, very slow).
+         */
+        private fun learnNoiseFloor() {
+            if (samplesToMs(totalSamples) <= TRANSIENT_IGNORE_MS) return
+            if (lastRms >= energyThreshold) return
+            val alpha = when {
+                everConfirmedSpeech -> if (lastRms < noiseFloor) POST_SPEECH_ALPHA else return
+                lastRms > noiseFloor -> noiseEmaAlpha.coerceIn(0.0, 1.0)
+                else -> FALL_ALPHA
+            }
+            noiseFloor = (noiseFloor + alpha * (lastRms - noiseFloor))
+                .coerceIn(0.0, energyThreshold * MAX_FLOOR_FRACTION)
+            if (noiseFloor > noiseFloorPeak) noiseFloorPeak = noiseFloor
         }
 
         fun reset() {
@@ -282,7 +329,12 @@ object EnergyVad {
             pendingBlipSamples = 0
             blipsIgnored = 0
             lastRms = 0.0
-            noiseFloor = 0.0
+            initialRms = -1.0
+            noiseFloor = SEED_NOISE_FLOOR
+            noiseFloorPeak = SEED_NOISE_FLOOR
+            thresholdPeak = 0.0
+            firstSpeechAtMs = -1L
+            everConfirmedSpeech = false
             endpointReason = EndpointReason.NONE
         }
 
@@ -292,14 +344,33 @@ object EnergyVad {
             if (sampleRate > 0) (samples * 1000) / sampleRate else 0
 
         companion object {
-            /** Per-20 ms-frame EMA weight; the floor settles within roughly a third of a second. */
-            const val DEFAULT_NOISE_EMA_ALPHA = 0.12
+            /** Per-20 ms-frame EMA weight for a rising floor: slow, so voice cannot poison it. */
+            const val DEFAULT_NOISE_EMA_ALPHA = 0.03
+
+            /** Per-frame weight when the room gets quieter: the floor recovers quickly. */
+            const val FALL_ALPHA = 0.12
+
+            /** Downward-only drift after speech has been confirmed. */
+            const val POST_SPEECH_ALPHA = 0.01
+
+            /** Healthy floor every session starts from (device log: quiet room floor ~56). */
+            const val SEED_NOISE_FLOOR = 60.0
+
+            /** Microphone start-up transient window that never teaches the floor. */
+            const val TRANSIENT_IGNORE_MS = 250
+
+            /** The floor itself never exceeds this fraction of the base threshold. */
+            const val MAX_FLOOR_FRACTION = 0.8
 
             /** Sustained loud audio needed to confirm resumed speech during trailing silence. */
             const val BLIP_CONFIRM_MS = 60
 
-            /** The adaptive threshold never rises above this multiple of the base threshold. */
-            const val MAX_THRESHOLD_MULTIPLE = 6.0
+            /**
+             * The adaptive threshold never rises above this multiple of the base threshold.
+             * 2x (700 at the default) still rejects a noisy room without locking quiet speech
+             * out; the old 6x cap is exactly what the poisoned 0.1.4 session hit (2100).
+             */
+            const val MAX_THRESHOLD_MULTIPLE = 2.0
         }
     }
 }
