@@ -258,7 +258,7 @@ class AudioPipelineTest {
 
     @Test fun finalBeamIsWiderThanLiveBeam() {
         assertEquals(5, TinyAsrTranscriber.FINAL_BEAM)
-        assertEquals(3, TinyAsrTranscriber.LIVE_BEAM)
+        assertEquals(4, TinyAsrTranscriber.LIVE_BEAM)
         assertTrue(TinyAsrTranscriber.FINAL_BEAM > TinyAsrTranscriber.LIVE_BEAM)
     }
 }
