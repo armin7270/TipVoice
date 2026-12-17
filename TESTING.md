@@ -1,3 +1,16 @@
+## TipVoice 0.1.3 — endpoint, warm-up, round bubble (device)
+
+1. Update to 0.1.3 (in-app update or the latest release APK).
+2. Open a chat field so Gboard and the round bubble appear; wait a second (model warm-up),
+   tap the bubble once and speak a Persian sentence with a short mid-sentence pause, then
+   go quiet. Do not tap again: text must auto-insert about 1.5 s after you stop speaking.
+3. Check the bubble stays a round brand-blue disc while recording (amber ring/wave only)
+   and the preview card is compact beside it and disappears right after insertion.
+4. Repeat in Telegram (not yet device-tested).
+5. Copy the live log and check: `warmUp pack=en-fa`, `firstLivePreviewMs=`,
+   `trailingActualMs=` near 1500, `lastSpeechToStopMs=`, `blipsIgnored=`,
+   `effects=noiseSuppressor`, `inserted=true`.
+
 ## TipVoice 0.1.2 — auto-insert after silence (device)
 
 1. Install 0.1.2, grant overlay + microphone + accessibility, download the en-fa pack.

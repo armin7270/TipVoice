@@ -1,0 +1,83 @@
+package ir.tipstopnetwork.tipvoice
+
+import ir.tipstopnetwork.tipvoice.audio.EnergyVad
+import ir.tipstopnetwork.tipvoice.text.FinalTextChoice
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 0.1.3 audit of Armin's 0.1.2 device log: the wait after the sentence stretched past the
+ * configured 1.5 s trailing silence, and the final pass shaved the live tail (62 -> 61 chars).
+ */
+class EndpointAuditTest {
+
+    private fun chunk(ms: Int, amplitude: Int): ShortArray =
+        ShortArray(ms * 16) { amplitude.toShort() }
+
+    private fun feed(detector: EnergyVad.AutoStopDetector, totalMs: Int, amplitude: Int): Boolean {
+        var stopped = false
+        var fed = 0
+        while (fed < totalMs) {
+            stopped = detector.processChunk(chunk(20, amplitude))
+            fed += 20
+        }
+        return stopped
+    }
+
+    @Test fun isolatedNoiseBlipsDoNotResetTrailingSilence() {
+        val detector = EnergyVad.AutoStopDetector(trailingSilenceMs = 1_500, minSpeechMs = 300)
+        assertFalse(feed(detector, 1_000, 2_500))
+        // 1.4 s of silence with two isolated 40 ms loud blips inside it.
+        assertFalse(feed(detector, 500, 0))
+        assertFalse(feed(detector, 40, 2_500))
+        assertFalse(feed(detector, 500, 0))
+        assertFalse(feed(detector, 40, 2_500))
+        assertFalse(feed(detector, 340, 0))
+        // Total silence budget so far: 500+40+500+40+340 = 1420 ms; 80 ms more ends it.
+        assertFalse(feed(detector, 60, 0))
+        assertTrue(feed(detector, 20, 0))
+        assertEquals(EnergyVad.EndpointReason.TRAILING_SILENCE, detector.endpointReason)
+        assertEquals(2, detector.stats.blipsIgnored)
+        // Real wait from last confirmed speech to stop is the configured endpoint, not more.
+        assertEquals(1_500L, detector.stats.lastSpeechToStopMs)
+        assertEquals(1_500L, detector.stats.trailingSilenceActualMs)
+    }
+
+    @Test fun sustainedResumedSpeechResetsTrailingSilence() {
+        val detector = EnergyVad.AutoStopDetector(trailingSilenceMs = 1_500, minSpeechMs = 300)
+        assertFalse(feed(detector, 1_000, 2_500))
+        assertFalse(feed(detector, 1_000, 0))
+        // A real resumed word (300 ms sustained) resets the silence run.
+        assertFalse(feed(detector, 300, 2_500))
+        assertEquals(0L, detector.currentSilenceMs)
+        assertFalse(feed(detector, 1_480, 0))
+        assertTrue(feed(detector, 20, 0))
+        assertEquals(1_500L, detector.stats.lastSpeechToStopMs)
+    }
+
+    @Test fun shortMidSentencePauseStillDoesNotCut() {
+        val detector = EnergyVad.AutoStopDetector(trailingSilenceMs = 1_500, minSpeechMs = 300)
+        assertFalse(feed(detector, 800, 2_500))
+        assertFalse(feed(detector, 700, 0))
+        assertFalse(feed(detector, 800, 2_500))
+        assertEquals(EnergyVad.EndpointReason.NONE, detector.endpointReason)
+        assertFalse(feed(detector, 1_480, 0))
+        assertTrue(feed(detector, 20, 0))
+    }
+
+    @Test fun finalChoiceKeepsLiveTailWhenFinalShavesIt() {
+        // 0.1.2 log shape: live 62 chars, final 61 — the tail must not be dropped.
+        val live = "سوفیا، الان دارم با نسخه جدید تایپ می‌کنم. به نظرت مشکل داره؟"
+        val final = live.dropLast(1)
+        assertEquals(live, FinalTextChoice.choose(final, live))
+    }
+
+    @Test fun finalChoicePrefersFinalWhenItDiffers() {
+        assertEquals("متن نهایی درست است.", FinalTextChoice.choose("متن نهایی درست است.", "متن زنده اشتباه است؟"))
+        assertEquals("سلام دنیا", FinalTextChoice.choose("سلام دنیا", ""))
+        assertEquals("سلام دنیا؟", FinalTextChoice.choose("", "سلام دنیا؟"))
+        assertEquals("سلام دنیا؟", FinalTextChoice.choose("سلام", "سلام دنیا؟ چطوری؟"))
+    }
+}

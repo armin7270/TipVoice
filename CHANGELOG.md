@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.3 (2026-12-17)
+
+Root-by-root audit of the 0.1.2 device log and screenshot (auto-insert confirmed working twice):
+
+- Endpoint: isolated loud blips during trailing silence no longer reset the 1.5 s silence timer; resumed speech must be sustained (60 ms) to confirm. The log now reports `trailingActualMs`, `lastSpeechToStopMs` and `blipsIgnored` instead of only cumulative silence.
+- Audio effects: automatic gain control and echo cancellation are no longer attached (AGC pumped the noise floor up on device and fought the VAD); noise suppression only. Recorder chunks are 50 ms instead of 100 ms.
+- First live preview: the model and one live session are warmed when the bubble appears next to the keyboard, once per pack per process, with no microphone or standing cost.
+- Bubble: round brand-blue disc with the ice-blue double peak in every state; recording shows an amber ring/wave instead of stretching into an amber egg. The live-preview card is compact (264 dp, 3 lines), hugs the bubble's side of the screen, and closes immediately on stop.
+- Keyboard flicker: show debounce 50 ms, hide debounce 600 ms, so a brief IME window rebuild does not flicker the bubble.
+- Final text: if the final pass shaves a short tail off the live transcript, the live tail is kept.
+
 ## 0.1.2 (2026-12-17)
 
 - Fixed insertion failing with `findFocus(FOCUS_INPUT) returned null` on device: the target field is captured while the keyboard is up and before recording, and insertion tries the focused node, then the captured node (refocused first), then an editable node from the active window tree. Clipboard is only the logged last resort, with the previous clip restored after a successful retry.

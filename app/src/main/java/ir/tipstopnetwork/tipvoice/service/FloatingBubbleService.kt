@@ -505,6 +505,13 @@ class FloatingBubbleService : Service() {
                             "sensitive=${TipVoiceAccessibilityService.isSensitiveFocused.value} autoHide=${settings.autoHideBubble}"
                     )
                 }
+                if (visible && currentState == BubbleState.IDLE) {
+                    // Bubble is up next to the keyboard: warm the model now so the first live
+                    // preview after the tap is not paying cold model/session setup.
+                    settings.activeProfile?.takeIf { it.isOnDevice && it.packId.isNotEmpty() }?.let {
+                        (application as TipVoiceApp).onDeviceEngine.warmUp(it.packId, it.languageCodes)
+                    }
+                }
                 applyAppearance(settings.bubble)
                 holdToTalk = settings.holdToTalk
                 bubbleControls = settings.bubbleControls
@@ -703,9 +710,12 @@ class FloatingBubbleService : Service() {
                 ir.tipstopnetwork.tipvoice.text.TranscriptGuard.clean(lastLiveText, settings.effectiveLanguages, settings.transcriptGuard)
             )
             val finalChars = (result as? PipelineResult.Success)?.finalText?.length ?: 0
-            if (liveCleaned.isNotBlank() && (result !is PipelineResult.Success || finalChars < liveCleaned.length / 2)) {
+            val chosen = ir.tipstopnetwork.tipvoice.text.FinalTextChoice.choose(
+                (result as? PipelineResult.Success)?.finalText.orEmpty(), liveCleaned
+            )
+            if (chosen != (result as? PipelineResult.Success)?.finalText && chosen.isNotBlank()) {
                 LiveLog.add("dictation", "final fallback to live text finalChars=$finalChars liveChars=${liveCleaned.length}")
-                result = PipelineResult.Success(liveCleaned, lastLiveText, liveCleaned, finalMs, cleanupUsedFallback = true)
+                result = PipelineResult.Success(chosen, lastLiveText, chosen, finalMs, cleanupUsedFallback = true)
             }
             LiveLog.add("metrics", "recordMs=${finalStartedAt - recordStartedAtMs} finalPassMs=$finalMs liveChars=${lastLiveText.length} result=${result.javaClass.simpleName}")
             setBubbleState(BubbleState.IDLE)
@@ -981,7 +991,7 @@ class FloatingBubbleService : Service() {
         val wm = windowManager ?: return
         val density = resources.displayMetrics.density
         val cardWidth = minOf(
-            (320 * density).toInt(),
+            (264 * density).toInt(),
             resources.displayMetrics.widthPixels - (32 * density).toInt()
         ).coerceAtLeast((160 * density).toInt())
         // Keep only the tail; maxLines + ellipsize-start shows the last lines of it.
@@ -995,20 +1005,20 @@ class FloatingBubbleService : Service() {
                 textAlignment = View.TEXT_ALIGNMENT_VIEW_START
                 gravity = Gravity.START
                 setTextColor(LIVE_PREVIEW_TEXT_COLOR)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
                 setLineSpacing(0f, 1.25f)
-                maxLines = 4
+                maxLines = 3
                 ellipsize = android.text.TextUtils.TruncateAt.START
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = 20 * density
+                    cornerRadius = 16 * density
                     setColor(LIVE_PREVIEW_BG_COLOR)
                     setStroke((1 * density).toInt(), LIVE_PREVIEW_BORDER_COLOR)
                 }
                 elevation = 12 * density
                 setPadding(
-                    (16 * density).toInt(), (12 * density).toInt(),
-                    (16 * density).toInt(), (12 * density).toInt()
+                    (12 * density).toInt(), (8 * density).toInt(),
+                    (12 * density).toInt(), (8 * density).toInt()
                 )
             }
             val params = WindowManager.LayoutParams(
@@ -1048,8 +1058,15 @@ class FloatingBubbleService : Service() {
         )
         val cardHeight = view.measuredHeight
         val screenWidth = resources.displayMetrics.widthPixels
-        params.x = (bubble.x + bubble.width / 2 - params.width / 2)
-            .coerceIn(margin, (screenWidth - params.width - margin).coerceAtLeast(margin))
+        // Hug the bubble's side of the screen instead of centring over the target text.
+        val bubbleCentreX = bubble.x + bubble.width / 2
+        params.x = if (bubbleCentreX < screenWidth / 2) {
+            (bubble.x - (8 * density).toInt())
+                .coerceIn(margin, (screenWidth - params.width - margin).coerceAtLeast(margin))
+        } else {
+            (bubble.x + bubble.width - params.width + (8 * density).toInt())
+                .coerceIn(margin, (screenWidth - params.width - margin).coerceAtLeast(margin))
+        }
         val above = bubble.y - cardHeight - gap
         params.y = if (above >= margin) above else bubble.y + bubble.height + gap
     }
@@ -1089,7 +1106,7 @@ class FloatingBubbleService : Service() {
         private const val LIVE_PREVIEW_BG_COLOR = 0xFF131C2E.toInt()
         private const val LIVE_PREVIEW_TEXT_COLOR = 0xFFE8EEF7.toInt()
         private const val LIVE_PREVIEW_BORDER_COLOR = 0x402196F3
-        private const val LIVE_PREVIEW_MAX_CHARS = 280
+        private const val LIVE_PREVIEW_MAX_CHARS = 180
         const val ACTION_STOP = "ir.tipstopnetwork.tipvoice.action.STOP_BUBBLE"
         const val ACTION_NEXT_PROFILE = "ir.tipstopnetwork.tipvoice.action.NEXT_PROFILE"
 

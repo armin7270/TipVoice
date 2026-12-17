@@ -212,4 +212,28 @@ class BubbleVisibilityTest {
         assertTrue(debounce.applyDue(550))
         assertFalse(debounce.visible)
     }
+
+    @Test
+    fun briefKeyboardFlickerDoesNotHideBubble() {
+        // 0.1.2 device log: keyboardVisible flipped false/true within the same second.
+        val debounce = KeyboardVisibilityDebounce()
+        debounce.observe(true, nowMs = 0)
+        assertTrue(debounce.applyDue(50))
+        assertTrue(debounce.visible)
+
+        // IME vanishes for 300 ms (window rebuild) and returns: bubble must stay.
+        debounce.observe(false, nowMs = 1_000)
+        assertFalse(debounce.applyDue(1_300))
+        assertTrue(debounce.visible)
+        debounce.observe(true, nowMs = 1_300)
+        assertTrue(debounce.applyDue(1_350))
+        assertTrue(debounce.visible)
+
+        // A real dismissal still hides after the grace period.
+        debounce.observe(false, nowMs = 2_000)
+        assertFalse(debounce.applyDue(2_599))
+        assertTrue(debounce.visible)
+        assertTrue(debounce.applyDue(2_600))
+        assertFalse(debounce.visible)
+    }
 }

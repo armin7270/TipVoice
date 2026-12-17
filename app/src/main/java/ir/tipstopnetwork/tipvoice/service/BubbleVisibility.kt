@@ -12,6 +12,16 @@ object BubbleVisibility {
     /** Coalesce window-change bursts (IME animation, rotation, app switch). */
     const val DEBOUNCE_MS = 150L
 
+    /** Show quickly when the keyboard arrives; the user is about to dictate. */
+    const val SHOW_DEBOUNCE_MS = 50L
+
+    /**
+     * Hide slowly: the 0.1.2 device log showed keyboardVisible flipping false/true within the
+     * same second mid-dictation (IME window rebuild). A brief disappearance must not flicker
+     * the bubble; a real keyboard dismissal still hides it after this grace period.
+     */
+    const val HIDE_DEBOUNCE_MS = 600L
+
     /**
      * Used only when [getWindows] is truly unavailable and an input-focused
      * node exists. A shorter app window alone is not enough.
@@ -99,8 +109,11 @@ object BubbleVisibility {
  * do not hide the bubble, while a lasting hide after an app switch still wins.
  */
 class KeyboardVisibilityDebounce(
-    private val debounceMs: Long = BubbleVisibility.DEBOUNCE_MS,
+    private val showDebounceMs: Long = BubbleVisibility.SHOW_DEBOUNCE_MS,
+    private val hideDebounceMs: Long = BubbleVisibility.HIDE_DEBOUNCE_MS,
 ) {
+    /** Single-delay constructor kept for existing callers/tests. */
+    constructor(debounceMs: Long) : this(debounceMs, debounceMs)
     var visible: Boolean = false
         private set
 
@@ -110,7 +123,7 @@ class KeyboardVisibilityDebounce(
     /** Record an observation and return the timestamp at which it should be applied. */
     fun observe(keyboardVisible: Boolean, nowMs: Long): Long {
         pending = keyboardVisible
-        applyAtMs = nowMs + debounceMs
+        applyAtMs = nowMs + if (keyboardVisible) showDebounceMs else hideDebounceMs
         return applyAtMs
     }
 

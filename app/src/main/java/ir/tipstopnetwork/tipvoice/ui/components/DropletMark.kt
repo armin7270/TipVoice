@@ -15,11 +15,11 @@ import androidx.compose.ui.unit.dp
 import ir.tipstopnetwork.tipvoice.service.BubbleView
 
 /**
- * Compose version of the floating droplet (same silhouette, brand-blue glass and seven white bars as
+ * Compose version of the floating bubble (same round disc, brand-blue glass and seven white bars as
  * `BubbleView`), used for live previews inside the app. Never a square: it is only the droplet.
  *
- * @param scale 1f is the default overlay size (46 x 56 dp)
- * @param dot 0f full droplet with bars .. 1f small bar-less dot (the "shrunk when idle" look)
+ * @param scale 1f is the default overlay size (56 x 56 dp)
+ * @param dot 0f full disc with bars .. 1f small bar-less dot (the "shrunk when idle" look)
  */
 @Composable
 fun DropletMark(
@@ -38,21 +38,15 @@ fun DropletMark(
         val dw = w * density * scale * dotK
         val dh = h * density * scale * dotK
         val path = Path().apply {
-            // Same cubic outline as BubbleView.buildDrop, in a 100 x 100 box.
-            moveTo(50f, 2f)
-            cubicTo(74f, 2f, 92f, 38f, 92f, 62f)
-            cubicTo(92f, 82f, 76f, 94f, 60f, 98f)
-            cubicTo(56f, 99f, 52f, 99f, 48f, 97f)
-            cubicTo(26f, 92f, 8f, 80f, 8f, 62f)
-            cubicTo(8f, 38f, 26f, 2f, 50f, 2f)
-            close()
+            // Same round disc as BubbleView.buildDrop, in a 100 x 100 box.
+            addOval(androidx.compose.ui.geometry.Rect(2f, 2f, 98f, 98f))
         }
         // Brand-blue gradient #2196F3 -> #0B2A5B, icy #38BDF8 ring.
         val top = Color(0xFF2196F3)
         val bottom = Color(0xFF0B2A5B)
         withTransform({
             translate(cx, cy)
-            scale(dw / 84f, dh / 96f, pivot = Offset.Zero)
+            scale(dw / 96f, dh / 96f, pivot = Offset.Zero)
             translate(-50f, -50f)
         }) {
             drawPath(path, Brush.verticalGradient(listOf(top, bottom), startY = 2f, endY = 98f), alpha = alpha)
@@ -63,15 +57,15 @@ fun DropletMark(
                     startY = 2f, endY = 98f
                 ),
                 alpha = alpha,
-                style = Stroke(width = 1.2f * 84f / dw * density)
+                style = Stroke(width = 1.2f * 96f / dw * density)
             )
         }
         val barAlpha = alpha * (1f - dot)
         if (barAlpha > 0.01f) {
             val bw = dw * 0.064f
             val gap = dw * 0.115f
-            val maxH = dh * 0.52f
-            val midY = cy + dh * 0.04f
+            val maxH = dh * 0.34f
+            val midY = cy + dh * 0.16f
             val n = barLevels.size
             for (i in 0 until n) {
                 val x = cx + (i - (n - 1) / 2f) * gap

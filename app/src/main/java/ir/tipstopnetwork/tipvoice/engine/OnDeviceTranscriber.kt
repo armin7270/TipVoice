@@ -89,6 +89,7 @@ class TinyAsrTranscriber(
     private var livePreview = LivePreview()
     private var liveOnPreview: ((String) -> Unit)? = null
     private val liveQueuedPushes = AtomicInteger(0)
+    private val warmedPacks = HashSet<String>()
 
     // Partial-latency accounting for the live session (executor thread only); logged in aggregate so
     // the 100 ms push cadence does not flood the log. Counts and durations only, never text.
@@ -128,6 +129,39 @@ class TinyAsrTranscriber(
                 SttResult.Error(e.message ?: "On-device transcription failed.")
             }
         }
+
+    /**
+     * Warms [packId] up before the user taps the bubble: loads the model handle and creates/frees
+     * one live session so native code pages and model weights are resident. Called when the bubble
+     * becomes visible next to the keyboard (the user is about to dictate), once per pack per
+     * process — no microphone, no recurring work, so no standing battery cost. The 0.1.2 device
+     * log showed firstLivePreviewMs of 1019/1218 ms, part of which was this cold setup racing
+     * the first audio chunks. Best-effort and silent on failure, like [startLive].
+     */
+    fun warmUp(packId: String, languages: Set<String>) {
+        executor.execute {
+            if (packId in warmedPacks || liveSession != 0L) return@execute
+            try {
+                val pack = ModelPacks.find(packId) ?: return@execute
+                if (!TinyAsrNative.isAvailable || !store.isInstalled(pack)) return@execute
+                val started = System.currentTimeMillis()
+                val handle = handleFor(pack)
+                val modelCodes = languages.mapNotNull { pack.modelCode(it) }
+                val session = TinyAsrNative.nativeSessionNew(
+                    handle,
+                    modelCodes.joinToString(",").ifEmpty { null },
+                    modelCodes.firstOrNull(),
+                    LIVE_BEAM,
+                    false,
+                )
+                if (session != 0L) TinyAsrNative.nativeSessionFree(session)
+                warmedPacks.add(packId)
+                LiveLog.add("asr", "warmUp pack=$packId warmMs=${System.currentTimeMillis() - started}")
+            } catch (e: Throwable) {
+                // Warm-up only; the real session start will surface any real failure.
+            }
+        }
+    }
 
     /**
      * Starts a live-preview session for [packId] on the ASR thread; [onPreview] is called there with the full
@@ -277,6 +311,7 @@ class TinyAsrTranscriber(
         closeLiveLocked()
         loaded.values.forEach { TinyAsrNative.nativeFree(it) }
         loaded.clear()
+        warmedPacks.clear()
     }
 
     companion object {

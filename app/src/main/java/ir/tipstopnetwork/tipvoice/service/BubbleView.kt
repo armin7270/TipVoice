@@ -28,12 +28,15 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * The floating bubble: just the droplet from the app icon (no card behind it) with live waveform
- * bars inside. Drawn by hand so every state animates smoothly. Pure presentation: the service owns
- * all behavior (drag, tap, long-press).
+ * The floating bubble: a round brand-blue disc (no card behind it) with the ice-blue double
+ * peak and live waveform bars inside. Drawn by hand so every state animates smoothly. Pure
+ * presentation: the service owns all behavior (drag, tap, long-press).
  *
- * Visual states: idle (calm bars), recording (bars follow the mic level, rings ripple out),
- * processing (shimmering wave across the bars), and short-lived done / error flashes.
+ * Visual states: idle (calm bars), recording (disc stays brand blue; an amber ring/wave and
+ * the bars follow the mic level), processing (shimmering wave across the bars), and
+ * short-lived done / error flashes. The 0.1.2 device screenshot showed the old droplet
+ * silhouette stretched into an amber egg while recording, so the shape no longer changes
+ * with state — only the ring and bars do.
  */
 class BubbleView(context: Context) : View(context) {
 
@@ -199,7 +202,7 @@ class BubbleView(context: Context) : View(context) {
         }
         val tintTarget = when (next) {
             Visual.DONE, Visual.ERROR -> 1f
-            Visual.RECORDING -> 0.85f
+            Visual.RECORDING -> 0.22f
             Visual.PROCESSING -> 0.55f
             Visual.IDLE -> 0f
         }
@@ -242,7 +245,7 @@ class BubbleView(context: Context) : View(context) {
         }
         colorMix = when (next) {
             Visual.DONE, Visual.ERROR -> 1f
-            Visual.RECORDING -> 0.85f
+            Visual.RECORDING -> 0.22f
             Visual.PROCESSING -> 0.55f
             Visual.IDLE -> 0f
         }
@@ -333,7 +336,7 @@ class BubbleView(context: Context) : View(context) {
 
         // Ripple rings that follow the droplet silhouette (recording)
         if (ringAlpha > 0.01f) {
-            val ringColor = BRAND_GLOW
+            val ringColor = if (visual == Visual.RECORDING) RECORDING_AMBER else BRAND_GLOW
             for (k in 1..2) {
                 val grow = 1f + (ringMax * (0.35f + level) * k * 0.55f) / dropW
                 m.setScale(grow, grow)
@@ -364,6 +367,20 @@ class BubbleView(context: Context) : View(context) {
         canvas.drawOval(rect, shine)
         canvas.restore()
 
+        // Ice-blue double peak (the one TipsTopNetwork logo mark), small, above the bars.
+        if (dot < 0.5f) {
+            val u = dropW / 100f
+            val peakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = ColorUtils.setAlphaComponent(0xFFC9EFFF.toInt(), (255 * (1f - dot)).toInt().coerceIn(0, 255))
+            }
+            work.reset()
+            // Small peak (left) and big peak (right), unit box centred on origin.
+            work.moveTo(-22f * u, -16f * u); work.lineTo(-10f * u, -34f * u); work.lineTo(0f, -16f * u); work.close()
+            work.moveTo(-4f * u, -16f * u); work.lineTo(12f * u, -42f * u); work.lineTo(26f * u, -16f * u); work.close()
+            canvas.drawPath(work, peakPaint)
+        }
+
         // Waveform bars
         val barsAlpha = ((1f - checkProgress) * (1f - crossProgress) * (1f - dot)).coerceIn(0f, 1f)
         if (barsAlpha > 0.01f) {
@@ -371,8 +388,8 @@ class BubbleView(context: Context) : View(context) {
             barPaint.color = ColorUtils.setAlphaComponent(Color.WHITE, (255 * barsAlpha * shimmer).toInt().coerceIn(0, 255))
             val bw = dropW * 0.064f
             val gap = dropW * 0.115f
-            val maxH = dropH * 0.52f
-            val midY = dropH * 0.04f
+            val maxH = dropH * 0.34f
+            val midY = dropH * 0.16f
             val n = bars.size
             for (i in 0 until n) {
                 val x = (i - (n - 1) / 2f) * gap
@@ -407,7 +424,7 @@ class BubbleView(context: Context) : View(context) {
     }
 
     companion object {
-        const val DROP_W_DP = 46f
+        const val DROP_W_DP = 56f
         const val DROP_H_DP = 56f
         const val PAD_DP = 9f
         const val WINDOW_W_DP = DROP_W_DP + 2 * PAD_DP
@@ -416,24 +433,16 @@ class BubbleView(context: Context) : View(context) {
         /** Icy glow / ring color of the TipsTopNetwork double peak. */
         private const val BRAND_GLOW = 0xFF38BDF8.toInt()
 
+        /** Brand connecting/recording amber, used for the ring only — never the whole disc. */
+        private const val RECORDING_AMBER = 0xFFF59E0B.toInt()
+
         /** Relative heights of the 7 bars, same pattern as the app icon. */
         val BAR_BASE = floatArrayOf(0.25f, 0.43f, 0.68f, 1f, 0.68f, 0.43f, 0.25f)
 
-        /** Droplet silhouette (unit box 100 x 100 from the icon art), centered on the origin. */
+        /** Round disc silhouette centered on the origin; same shape in every state. */
         fun buildDrop(out: Path, w: Float, h: Float) {
-            val p = Path()
-            p.moveTo(50f, 2f)
-            p.cubicTo(74f, 2f, 92f, 38f, 92f, 62f)
-            p.cubicTo(92f, 82f, 76f, 94f, 60f, 98f)
-            p.cubicTo(56f, 99f, 52f, 99f, 48f, 97f)
-            p.cubicTo(26f, 92f, 8f, 80f, 8f, 62f)
-            p.cubicTo(8f, 38f, 26f, 2f, 50f, 2f)
-            p.close()
-            val mx = Matrix()
-            mx.postTranslate(-50f, -50f)
-            mx.postScale(w / 84f, h / 96f)
             out.reset()
-            out.addPath(p, mx)
+            out.addCircle(0f, 0f, minOf(w, h) / 2f, Path.Direction.CW)
         }
     }
 }

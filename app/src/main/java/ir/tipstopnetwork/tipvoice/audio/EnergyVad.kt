@@ -106,7 +106,13 @@ object EnergyVad {
         val silenceMs: Long,
         val noiseFloor: Double,
         val threshold: Double,
-        val endpointReason: EndpointReason
+        val endpointReason: EndpointReason,
+        /** Continuous silence run that ended the recording (not cumulative silence). */
+        val trailingSilenceActualMs: Long = 0,
+        /** Real wait from the end of the last confirmed speech frame to the endpoint. */
+        val lastSpeechToStopMs: Long = 0,
+        /** Isolated above-threshold blips during trailing silence that did not reset the endpoint. */
+        val blipsIgnored: Int = 0
     )
 
     /**
@@ -136,6 +142,11 @@ object EnergyVad {
         private var silenceSamples = 0L
         private var silentSamplesAfterSpeech = 0L
         private var hangoverSamplesLeft = 0L
+        private var totalSamples = 0L
+        private var lastSpeechEndSample = 0L
+        private var pendingBlipSamples = 0L
+        private var blipsIgnored = 0
+        private var lastRms = 0.0
 
         /** Ambient noise floor (RMS), learned from silence frames only. 0 until silence is heard. */
         var noiseFloor: Double = 0.0
@@ -170,7 +181,14 @@ object EnergyVad {
                 silenceMs = silenceMs,
                 noiseFloor = noiseFloor,
                 threshold = currentThreshold,
-                endpointReason = endpointReason
+                endpointReason = endpointReason,
+                trailingSilenceActualMs = currentSilenceMs,
+                lastSpeechToStopMs = if (lastSpeechEndSample > 0) {
+                    samplesToMs((totalSamples - lastSpeechEndSample).coerceAtLeast(0))
+                } else {
+                    0
+                },
+                blipsIgnored = blipsIgnored
             )
 
         /**
@@ -194,22 +212,55 @@ object EnergyVad {
 
         /** One frame; returns `true` exactly when this frame completes the endpoint silence. */
         private fun processFrame(rms: Double, frameLength: Int): Boolean {
+            totalSamples += frameLength
+            lastRms = rms
             if (rms >= currentThreshold) {
-                speechSamples += frameLength
-                silentSamplesAfterSpeech = 0
-                hangoverSamplesLeft = msToSamples(hangoverMs)
-                return false
+                // After speech has started and a silence run is under way, an isolated loud blip
+                // (a click, a chair, AGC pumping the room noise over the threshold for a frame or
+                // two) must not reset the endpoint timer: 0.1.2 device logs showed the wait after
+                // the sentence stretching well past the configured trailing silence. Speech that
+                // really resumes is sustained, so require a short run of loud frames to confirm
+                // it; until then the blip frames count towards the silence budget. Continuous
+                // speech (no silence run) and the first speech are confirmed immediately.
+                val needsConfirm = hasSpeech && silentSamplesAfterSpeech > 0
+                if (!needsConfirm) {
+                    confirmSpeech(frameLength)
+                    return false
+                }
+                pendingBlipSamples += frameLength
+                if (pendingBlipSamples >= msToSamples(BLIP_CONFIRM_MS)) {
+                    confirmSpeech(pendingBlipSamples.toInt())
+                    pendingBlipSamples = 0
+                    return false
+                }
+                return countSilenceFrame(frameLength, learnFloor = false)
             }
 
+            if (pendingBlipSamples > 0) {
+                blipsIgnored++
+                pendingBlipSamples = 0
+            }
+            return countSilenceFrame(frameLength, learnFloor = true)
+        }
+
+        private fun confirmSpeech(samples: Int) {
+            speechSamples += samples
+            silentSamplesAfterSpeech = 0
+            hangoverSamplesLeft = msToSamples(hangoverMs)
+            lastSpeechEndSample = totalSamples
+        }
+
+        private fun countSilenceFrame(frameLength: Int, learnFloor: Boolean): Boolean {
             silenceSamples += frameLength
             if (hangoverSamplesLeft > 0) {
                 // Word tail / short dip: still "in speech", and the floor must not learn from a
                 // decaying voice tail. The frame does count towards the endpoint silence budget.
                 hangoverSamplesLeft = (hangoverSamplesLeft - frameLength).coerceAtLeast(0)
-            } else {
+            } else if (learnFloor) {
                 // Genuine silence: adapt the noise floor towards what the room actually sounds like.
+                // (learnFloor is false for blip frames, whose RMS is by definition loud.)
                 val alpha = noiseEmaAlpha.coerceIn(0.0, 1.0)
-                noiseFloor += alpha * (rms - noiseFloor)
+                noiseFloor += alpha * (lastRms - noiseFloor)
             }
 
             if (!hasSpeech) return false
@@ -226,6 +277,11 @@ object EnergyVad {
             silenceSamples = 0
             silentSamplesAfterSpeech = 0
             hangoverSamplesLeft = 0
+            totalSamples = 0
+            lastSpeechEndSample = 0
+            pendingBlipSamples = 0
+            blipsIgnored = 0
+            lastRms = 0.0
             noiseFloor = 0.0
             endpointReason = EndpointReason.NONE
         }
@@ -238,6 +294,9 @@ object EnergyVad {
         companion object {
             /** Per-20 ms-frame EMA weight; the floor settles within roughly a third of a second. */
             const val DEFAULT_NOISE_EMA_ALPHA = 0.12
+
+            /** Sustained loud audio needed to confirm resumed speech during trailing silence. */
+            const val BLIP_CONFIRM_MS = 60
 
             /** The adaptive threshold never rises above this multiple of the base threshold. */
             const val MAX_THRESHOLD_MULTIPLE = 6.0

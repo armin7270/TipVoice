@@ -4,9 +4,7 @@ import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
-import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AudioEffect
-import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
 import ir.tipstopnetwork.tipvoice.data.LiveLog
 import kotlinx.coroutines.CoroutineScope
@@ -19,9 +17,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * Microphone capture for dictation: mono 16 kHz PCM, optional energy-VAD auto-stop, optional live tap.
  *
- * Platform voice effects (noise suppression, automatic gain, echo cancellation) are attached to the
- * recorder's audio session when the device offers them — the same front-end treatment voice-message
- * recorders get — and are always released with the recorder, on every path (manual stop, auto-stop
+ * Only platform noise suppression is attached to the recorder's audio session when the device offers
+ * it, and it is always released with the recorder, on every path (manual stop, auto-stop
  * followed by [stopAndGetPcm], start failure, read failure). A read failure mid-recording (microphone
  * taken away, HAL error) is reported through `onError` after cleanup, never swallowed silently, so the
  * caller can reset its UI instead of waiting on a dead recording.
@@ -116,7 +113,8 @@ class AudioRecorder {
         }
 
         recordJob = scope.launch(Dispatchers.IO) {
-            val chunk = ShortArray(1600)
+            // 50 ms chunks: halves the live-preview feed latency versus 100 ms chunks.
+            val chunk = ShortArray(800)
             var autoStopTriggered = false
             try {
                 while (isActive && isRecordingFlag.get()) {
@@ -247,13 +245,14 @@ class AudioRecorder {
             }
         }
 
+        // Noise suppression only. Automatic gain control is deliberately NOT attached: on the
+        // 0.1.2 device log it pumped the room noise floor up (noiseFloor~117 against a 350
+        // threshold), which both fights the adaptive VAD threshold and can push noise blips
+        // over it, resetting the silence endpoint and making the user wait after the sentence.
+        // Echo cancellation is for speakerphone playback, which dictation never does.
+        // VOICE_RECOGNITION already gets the platform's recognition front-end, and the user's
+        // own gain setting (AudioTuning) covers quiet speakers without pumping silence.
         attach("noiseSuppressor", NoiseSuppressor::isAvailable) { NoiseSuppressor.create(sessionId) }
-        attach("automaticGainControl", AutomaticGainControl::isAvailable) {
-            AutomaticGainControl.create(sessionId)
-        }
-        attach("acousticEchoCanceler", AcousticEchoCanceler::isAvailable) {
-            AcousticEchoCanceler.create(sessionId)
-        }
 
         LiveLog.add(
             "audio",
@@ -272,6 +271,8 @@ class AudioRecorder {
             "endpoint=${s.endpointReason.name.lowercase()} autoStop=$endpoint " +
                 "trailingSilenceMs=$vadTrailingSilenceMs " +
                 "speechMs=${s.speechMs} silenceMs=${s.silenceMs} " +
+                "trailingActualMs=${s.trailingSilenceActualMs} " +
+                "lastSpeechToStopMs=${s.lastSpeechToStopMs} blipsIgnored=${s.blipsIgnored} " +
                 "noiseFloor=${s.noiseFloor.toInt()} threshold=${s.threshold.toInt()}"
         )
     }
