@@ -59,7 +59,7 @@ class LivePreview {
 
     /** Word counts for diagnostics; safe to log (never the words themselves). */
     val nativeCommittedWordCount: Int get() = committed.size
-    val committedWordCount: Int get() = committed.size + stableWordCount
+    val committedWordCount: Int get() = committed.size + minOf(stableWordCount, partial.size)
     val partialWordCount: Int get() = (partial.size - stableWordCount).coerceAtLeast(0)
 
     /**
@@ -121,7 +121,16 @@ class LivePreview {
         if (!settledInBatch && isSevereRegression(partial, candidate)) return
         previousPartial = partial
         partial = candidate
-        stableWordCount = stablePrefixLength(previousPartial, candidate)
+        // Monotonic, rate-limited stability (0.1.6 device log: stableWords fell 8 -> 1 when a
+        // re-decode revised an early word, then jumped to 13). The stable head never retreats
+        // within a partial and grows by at most a few words per re-decode, so the card colour
+        // boundary glides instead of flickering or leaping. A native commit/replace still
+        // resets it, because those words move into committed.
+        val agreed = stablePrefixLength(previousPartial, candidate)
+        stableWordCount = maxOf(
+            stableWordCount,
+            minOf(agreed, stableWordCount + MAX_STABLE_GROWTH_WORDS),
+        )
     }
 
     /**
@@ -196,5 +205,8 @@ class LivePreview {
 
         /** Tail words of a partial that are never shown as stable; re-decodes revise these. */
         const val UNSTABLE_TAIL_WORDS = 3
+
+        /** Most words the stable head may advance per re-decode (no 1 -> 13 leaps on the card). */
+        const val MAX_STABLE_GROWTH_WORDS = 4
     }
 }

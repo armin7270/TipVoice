@@ -10,6 +10,7 @@ import kotlinx.serialization.json.Json
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Speech-to-text that runs on the phone with a downloaded pack. */
@@ -137,10 +138,22 @@ class TinyAsrTranscriber(
     private val pendingChunks = ArrayDeque<FloatArray>()
     private var pendingSamples = 0
     private var drainScheduled = false
+    private var batchTimerScheduled = false
+
+    /**
+     * Batches live audio before each native push. Pushing every 50 ms recorder chunk made the
+     * native re-decode run ~20x/s; as the open segment grew each push cost more, the queue
+     * peaked at 13 chunks and 55 chunks coalesced (0.1.6 device log), and finish then had to
+     * drain the backlog. Accumulating ~200 ms per push cuts re-decodes ~4x while the card
+     * still updates 5x/s; the first push goes immediately so the first preview stays fast.
+     */
+    private val batchScheduler = Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "tipvoice-asr-batch").apply { isDaemon = true }
+    }
 
     // Partial-latency accounting for the live session (executor thread only); logged in aggregate so
     // the 100 ms push cadence does not flood the log. Counts and durations only, never text.
-    private var livePushCount = 0
+    @Volatile private var livePushCount = 0
     private var livePushTotalMs = 0L
     private var livePushMaxMs = 0L
 
@@ -320,7 +333,8 @@ class TinyAsrTranscriber(
      */
     fun pushLive(pcm: FloatArray) {
         if (pcm.isEmpty()) return
-        var schedule = false
+        var scheduleNow = false
+        var scheduleBatch = false
         synchronized(pendingLock) {
             pendingChunks.addLast(pcm)
             pendingSamples += pcm.size
@@ -331,12 +345,28 @@ class TinyAsrTranscriber(
             }
             liveQueuedPushes.set(pendingChunks.size)
             if (pendingChunks.size > liveQueuedPeak.get()) liveQueuedPeak.set(pendingChunks.size)
-            if (!drainScheduled) {
+            // First push immediately (fast first preview); afterwards one native push per
+            // ~200 ms batch instead of one per 50 ms chunk.
+            val ready = livePushCount == 0 || pendingSamples >= MIN_LIVE_PUSH_SAMPLES
+            if (ready && !drainScheduled) {
                 drainScheduled = true
-                schedule = true
+                scheduleNow = true
+            } else if (!ready && !batchTimerScheduled) {
+                batchTimerScheduled = true
+                scheduleBatch = true
             }
         }
-        if (schedule) executor.execute { drainPendingLive() }
+        if (scheduleNow) executor.execute { drainPendingLive() }
+        if (scheduleBatch) {
+            batchScheduler.schedule(
+                {
+                    synchronized(pendingLock) { batchTimerScheduled = false }
+                    executor.execute { drainPendingLive() }
+                },
+                LIVE_PUSH_BATCH_MS,
+                TimeUnit.MILLISECONDS,
+            )
+        }
     }
 
     /**
@@ -400,9 +430,10 @@ class TinyAsrTranscriber(
         } catch (e: Throwable) {
             closeLiveLocked()
         }
-        // More audio may have arrived while this push ran; drain again immediately.
+        // More audio may have arrived while this push ran; drain again immediately only
+        // when a full batch is waiting, otherwise the batch timer (or finish) collects it.
         val more = synchronized(pendingLock) {
-            if (pendingChunks.isNotEmpty() && !drainScheduled) {
+            if (pendingSamples >= MIN_LIVE_PUSH_SAMPLES && !drainScheduled) {
                 drainScheduled = true
                 true
             } else {
@@ -428,11 +459,13 @@ class TinyAsrTranscriber(
         val packId = livePackId ?: return@withContext null
         val languages = liveLanguages
         try {
+            val drainStarted = System.currentTimeMillis()
             while (drainPendingLive()) {
                 // Drain until the pending buffer is empty; each call merges what queued.
                 val empty = synchronized(pendingLock) { pendingChunks.isEmpty() }
                 if (empty) break
             }
+            val drainMs = System.currentTimeMillis() - drainStarted
             if (liveSession == 0L) return@withContext null
             val liveCharsBefore = livePreview.text.length
             val finishStarted = System.currentTimeMillis()
@@ -452,7 +485,7 @@ class TinyAsrTranscriber(
             LiveLog.add(
                 "asr",
                 "final source=live-finish reason=incremental-commits beam=$LIVE_BEAM " +
-                    "finishMs=$finishMs audioMs=${result.audioMs} pushes=$livePushCount " +
+                    "drainMs=$drainMs finishMs=$finishMs audioMs=${result.audioMs} pushes=$livePushCount " +
                     "queuedPeak=${liveQueuedPeak.get()} coalesced=$liveCoalescedChunks " +
                     "liveCharsBeforeFinish=$liveCharsBefore finalChars=${text.length} " +
                     "committedWords=${result.committedWords}"
@@ -551,6 +584,12 @@ class TinyAsrTranscriber(
 
         /** Pending live audio cap (1 s at 16 kHz); older chunks drop instead of lagging behind the voice. */
         const val MAX_PENDING_SAMPLES = 16_000
+
+        /** Audio accumulated before one native live push (200 ms at 16 kHz). */
+        const val MIN_LIVE_PUSH_SAMPLES = 3_200
+
+        /** Batch timer for a partial batch; finish always drains immediately regardless. */
+        const val LIVE_PUSH_BATCH_MS = 200L
 
         /** Log aggregated partial latency every this many pushes. */
         const val LIVE_LOG_EVERY_PUSHES = 20

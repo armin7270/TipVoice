@@ -1103,35 +1103,34 @@ fun SettingsScreen(
                                 scope.launch {
                                     runCatching {
                                         ir.tipstopnetwork.tipvoice.update.AppUpdater.downloadAndInstall(context, info) { pct ->
-                                            updateStatus = "در حال دانلود… $pct٪"
+                                            updateStatus = t("در حال دانلود… $pct٪", "Downloading… $pct%")
                                         }
-                                    }.onSuccess { updateStatus = "نصب‌کننده سیستم باز شد." }
-                                        .onFailure { updateStatus = "خطا: ${it.message}" }
+                                    }.onSuccess { LiveLog.add("update", "download result=installer-opened source=manual"); updateStatus = t("نصب‌کننده سیستم باز شد.", "System installer opened.") }
+                                        .onFailure { LiveLog.add("update", "download result=failed error=${it.javaClass.simpleName} source=manual"); updateStatus = t("خطا: ${it.message}", "Error: ${it.message}") }
                                     updateBusy = false
                                 }
                             },
                             enabled = !updateBusy,
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("دانلود و نصب ${info.versionName}") }
+                        ) { Text(t("دانلود و نصب ${info.versionName}", "Download and install ${info.versionName}")) }
                     } else {
                         OutlinedButton(
                             onClick = {
                                 updateBusy = true
-                                updateStatus = "در حال بررسی…"
+                                updateStatus = t("در حال بررسی…", "Checking…"); LiveLog.add("update", "manual-check start")
                                 scope.launch {
                                     runCatching { ir.tipstopnetwork.tipvoice.update.AppUpdater.check() }
                                         .onSuccess {
                                             updateInfo = it
-                                            updateStatus = if (it.isNewer) "نسخه ${it.versionName} آماده است."
-                                                else "همین نسخه، تازه‌ترین است."
+                                            LiveLog.add("update", if (it.isNewer) "manual-check result=available version=${it.versionName} code=${it.versionCode}" else "manual-check result=up-to-date version=${it.versionName} code=${it.versionCode}"); updateStatus = if (it.isNewer) t("نسخه ${it.versionName} آماده است.", "Version ${it.versionName} is ready.") else t("همین نسخه، تازه‌ترین است.", "This version is the latest.")
                                         }
-                                        .onFailure { updateStatus = "بررسی ناموفق: ${it.message}" }
+                                        .onFailure { LiveLog.add("update", "manual-check result=failed error=${it.javaClass.simpleName}"); updateStatus = t("بررسی ناموفق: ${it.message}", "Check failed: ${it.message}") }
                                     updateBusy = false
                                 }
                             },
                             enabled = !updateBusy,
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("بررسی به‌روزرسانی") }
+                        ) { Text(t("بررسی به‌روزرسانی", "Check for updates")) }
                     }
                 }
             }

@@ -211,6 +211,29 @@ class LivePreviewTest {
         assertEquals(0, preview.stableWordCount)
     }
 
+    @Test fun stableHeadNeverRetreatsOrLeaps() {
+        // 0.1.6 device log: stableWords went 8 -> 1 -> 13 across re-decodes.
+        val preview = LivePreview()
+        fun partial(vararg words: String): String {
+            val json = words.joinToString(",") { """{"text":"$it"}""" }
+            return preview.apply("""[{"type":"partial","open":[$json],"tail":[]}]""")
+        }
+        val head = arrayOf("یک", "دو", "سه", "چهار", "پنج", "شش", "هفت", "هشت", "نه", "ده", "یازده", "دوازده")
+        partial(*head)
+        assertEquals(0, preview.stableWordCount)
+        partial(*head, "سیزده")
+        // Agreed head is long, but growth is rate-limited instead of leaping.
+        assertEquals(4, preview.stableWordCount)
+        partial(*head, "سیزده", "چهارده")
+        assertEquals(8, preview.stableWordCount)
+        // A re-decode revising an early word must not pull the stable head back to ~1.
+        partial("یک", "دو", "سه", "تغییر", "پنج", "شش", "هفت", "هشت", "نه", "ده", "یازده", "دوازده", "سیزده", "چهارده", "پانزده")
+        assertEquals(8, preview.stableWordCount)
+        // And it resumes gliding forward from there, a few words at a time.
+        partial("یک", "دو", "سه", "تغییر", "پنج", "شش", "هفت", "هشت", "نه", "ده", "یازده", "دوازده", "سیزده", "چهارده", "پانزده", "شانزده")
+        assertEquals(12, preview.stableWordCount)
+    }
+
     @Test fun resetClearsEverything() {
         val preview = LivePreview()
         preview.apply("""[{"type":"commit","words":[{"text":"سلام"}]},{"type":"partial","open":[{"text":"دنیا"}],"tail":[]}]""")

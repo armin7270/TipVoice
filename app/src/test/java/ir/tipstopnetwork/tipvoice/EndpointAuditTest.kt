@@ -86,6 +86,25 @@ class EndpointAuditTest {
         assertEquals(1_500L, detector.stats.trailingSilenceActualMs)
     }
 
+    @Test fun shortEnergyDipsAreNotSpeechResumes() {
+        // 0.1.6 device log: speechResumes=36 in one sentence — every inside-word dip counted.
+        val detector = EnergyVad.AutoStopDetector(trailingSilenceMs = 1_500, minSpeechMs = 300)
+        assertFalse(feed(detector, 1_000, 2_500))
+        repeat(10) {
+            assertFalse(feed(detector, 100, 0)) // short dip, inside the hangover
+            assertFalse(feed(detector, 200, 2_500))
+        }
+        assertEquals(0, detector.stats.speechResumes)
+        // A real pause longer than the hangover, then speech: exactly one resume.
+        assertFalse(feed(detector, 800, 0))
+        assertFalse(feed(detector, 600, 2_500))
+        assertEquals(1, detector.stats.speechResumes)
+        // Endpoint behaviour unchanged.
+        assertFalse(feed(detector, 1_480, 0))
+        assertTrue(feed(detector, 20, 0))
+        assertEquals(1_500L, detector.stats.lastSpeechToStopMs)
+    }
+
     @Test fun finalChoiceKeepsLiveTailWhenFinalShavesIt() {
         // 0.1.2 log shape: live 62 chars, final 61 — the tail must not be dropped.
         val live = "سوفیا، الان دارم با نسخه جدید تایپ می‌کنم. به نظرت مشکل داره؟"

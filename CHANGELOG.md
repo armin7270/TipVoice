@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.1.7 (2026-12-18)
+
+From Armin's 0.1.6 device log (branches 1 bubble, 3 voice/live text, 4 brand design,
+6 release/update). Healthy behaviour stays: first preview 847 ms, live and final both
+144 chars, blipsIgnored=0, insertMs=58, bubble collects when the keyboard closes.
+
+- Stable head monotonic: stableWords fell 8 -> 1 -> 13 across re-decodes. It now never
+  retreats within a partial and grows by at most 4 words per re-decode, so the preview
+  card boundary glides instead of flickering or leaping. Native commits still win.
+- Live queue batched: queuedPeak=13, coalesced=55, maxMs=678 from pushing every 50 ms
+  chunk. Audio now accumulates ~200 ms per native push (first push immediate, so the
+  first preview stays fast), cutting re-decodes ~4x; finish drains a far smaller backlog
+  and logs drainMs next to finishMs (0.1.6: finishMs=763, finalPassMs=1264).
+- speechResumes counted 36 inside-word energy dips in one sentence; only a resume after
+  a pause longer than the hangover counts now. Endpoint and threshold unchanged, quiet
+  speech still confirms on a sustained 60 ms resume.
+- Automatic update check on open (Armin's request, like TipsTopNetwork Android/Windows):
+  throttled to once per 6 hours, announced in Persian/English with the new version,
+  download/install only on his tap with progress and error shown, SHA-256 verified as
+  before, "Later" dismisses. Manual check in Settings stays and is now bilingual.
+  Update events log without user text.
+- Brand palette: dark background #10233F / surface #1B3153 / surfaceHigh #213A5F
+  (Armin's approved lighter dark palette, 2026-12-18) in theme tokens, night window
+  background and the live-preview card.
+
 ## 0.1.6 (2026-12-18)
 
 Full audit of Armin's 0.1.5 device log (branches 1 bubble + 3 voice/live text). What was

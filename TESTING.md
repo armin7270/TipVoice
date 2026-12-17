@@ -1,3 +1,19 @@
+## TipVoice 0.1.7 — monotonic stable head, batched live queue, auto update check (device)
+
+1. Update to 0.1.7 (in-app update or the latest release APK); confirm version 0.1.7.
+2. Open the app: no update dialog should appear (this is the latest). Close and reopen
+   it a few times: still no dialog and no repeated checks — copy the log and check
+   `auto-check result=up-to-date` once, then `auto-check skipped reason=throttle`.
+   The manual «بررسی به‌روزرسانی» button in Settings must still check immediately.
+3. Open a chat field, tap the bubble, dictate a Persian sentence with a short pause,
+   then go silent. The preview card's solid head must only grow, never shrink back or
+   leap; text inserts by itself. Copy the log: `stableWords=` only rises,
+   `queuedPeak=` stays small, `drainMs=`/`finishMs=`/`finalPassMs=`, `speechResumes=`
+   is a small number, `insertMs=` stays low.
+4. Dictate one long sentence (20+ s) with natural pauses; watch the stable head glide.
+5. Telegram Saved Messages and Firefox address field, as in the 0.1.6 steps below;
+   copy both logs. Branches 3 and 4 are not complete until these pass on device.
+
 ## TipVoice 0.1.6 — incremental final pass, stable live commit, focus grace (device)
 
 1. Update to 0.1.6 (in-app update or the latest release APK); confirm version 0.1.6.

@@ -1318,7 +1318,7 @@ class FloatingBubbleService : Service() {
         private const val DISMISS_BOTTOM_MARGIN_DP = 56f
         private const val DISMISS_DROP_RADIUS_DP = 72f
         // TipsTopNetwork brand tokens for the live-preview card (dark surface / primary text / accent border).
-        private const val LIVE_PREVIEW_BG_COLOR = 0xE6131C2E.toInt()
+        private const val LIVE_PREVIEW_BG_COLOR = 0xE61B3153.toInt()
         private const val LIVE_PREVIEW_TEXT_COLOR = 0xFFE8EEF7.toInt()
         private const val LIVE_PREVIEW_TAIL_COLOR = 0xFF8CA3BF.toInt()
         private const val LIVE_PREVIEW_BORDER_COLOR = 0x402196F3

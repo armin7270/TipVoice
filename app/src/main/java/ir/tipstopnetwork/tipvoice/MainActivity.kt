@@ -25,6 +25,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import ir.tipstopnetwork.tipvoice.ui.theme.HdMotion
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -146,6 +148,158 @@ class MainActivity : ComponentActivity() {
                     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
                 }
                 BackHandler(enabled = !showOnboarding && route != Route.HOME) { route = Route.HOME }
+
+                // Automatic update check on open (Armin's request, like the TipsTopNetwork
+                // Android/Windows apps): throttled, announced in-app, and never installed
+                // without his tap. The manual check in Settings always runs.
+                var autoUpdateInfo by remember {
+                    mutableStateOf<ir.tipstopnetwork.tipvoice.update.UpdateInfo?>(null)
+                }
+                var autoUpdateDismissed by remember { mutableStateOf(false) }
+                var autoUpdateBusy by remember { mutableStateOf(false) }
+                var autoUpdateProgress by remember { mutableStateOf<Int?>(null) }
+                var autoUpdateError by remember { mutableStateOf<String?>(null) }
+                androidx.compose.runtime.LaunchedEffect(settings.onboardingCompleted) {
+                    if (!settings.onboardingCompleted) return@LaunchedEffect
+                    val now = System.currentTimeMillis()
+                    val last = ir.tipstopnetwork.tipvoice.update.AppUpdater
+                        .lastAutoCheckMs(this@MainActivity)
+                    if (!ir.tipstopnetwork.tipvoice.update.AppUpdater.shouldAutoCheck(last, now)) {
+                        ir.tipstopnetwork.tipvoice.data.LiveLog.add(
+                            "update", "auto-check skipped reason=throttle"
+                        )
+                        return@LaunchedEffect
+                    }
+                    ir.tipstopnetwork.tipvoice.update.AppUpdater.recordAutoCheck(this@MainActivity, now)
+                    ir.tipstopnetwork.tipvoice.data.LiveLog.add("update", "auto-check start")
+                    runCatching { ir.tipstopnetwork.tipvoice.update.AppUpdater.check() }
+                        .onSuccess { info ->
+                            ir.tipstopnetwork.tipvoice.data.LiveLog.add(
+                                "update",
+                                if (info.isNewer) {
+                                    "auto-check result=available version=${info.versionName} code=${info.versionCode}"
+                                } else {
+                                    "auto-check result=up-to-date version=${info.versionName} code=${info.versionCode}"
+                                }
+                            )
+                            if (info.isNewer) autoUpdateInfo = info
+                        }
+                        .onFailure { e ->
+                            ir.tipstopnetwork.tipvoice.data.LiveLog.add(
+                                "update", "auto-check result=failed error=${e.javaClass.simpleName}"
+                            )
+                        }
+                }
+                val pendingUpdate = autoUpdateInfo
+                if (pendingUpdate != null && !autoUpdateDismissed) {
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { if (!autoUpdateBusy) autoUpdateDismissed = true },
+                        title = {
+                            androidx.compose.material3.Text(
+                                ir.tipstopnetwork.tipvoice.ui.t(
+                                    "نسخه تازه TipVoice آماده است",
+                                    "A new TipVoice version is ready"
+                                )
+                            )
+                        },
+                        text = {
+                            androidx.compose.foundation.layout.Column {
+                                androidx.compose.material3.Text(
+                                    ir.tipstopnetwork.tipvoice.ui.t(
+                                        "نسخه ${pendingUpdate.versionName} منتشر شده. دانلود و نصب فقط با تأیید خودت انجام می‌شود و فایل پیش از نصب با SHA-256 بررسی می‌شود.",
+                                        "Version ${pendingUpdate.versionName} is out. Download and install happen only with your confirmation, and the file is SHA-256 verified first."
+                                    )
+                                )
+                                val pct = autoUpdateProgress
+                                if (autoUpdateBusy && pct != null) {
+                                    androidx.compose.foundation.layout.Spacer(
+                                        androidx.compose.ui.Modifier.height(12.dp)
+                                    )
+                                    androidx.compose.material3.LinearProgressIndicator(
+                                        progress = { pct / 100f },
+                                        modifier = androidx.compose.ui.Modifier.fillMaxWidth()
+                                    )
+                                    androidx.compose.material3.Text(
+                                        ir.tipstopnetwork.tipvoice.ui.t(
+                                            "در حال دانلود… $pct٪",
+                                            "Downloading… $pct%"
+                                        )
+                                    )
+                                }
+                                autoUpdateError?.let { err ->
+                                    androidx.compose.foundation.layout.Spacer(
+                                        androidx.compose.ui.Modifier.height(8.dp)
+                                    )
+                                    androidx.compose.material3.Text(
+                                        ir.tipstopnetwork.tipvoice.ui.t(
+                                            "دانلود نشد: $err",
+                                            "Download failed: $err"
+                                        ),
+                                        color = androidx.compose.material3.MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            androidx.compose.material3.Button(
+                                enabled = !autoUpdateBusy,
+                                onClick = {
+                                    autoUpdateBusy = true
+                                    autoUpdateError = null
+                                    autoUpdateProgress = 0
+                                    ir.tipstopnetwork.tipvoice.data.LiveLog.add(
+                                        "update",
+                                        "download start version=${pendingUpdate.versionName} source=auto-check"
+                                    )
+                                    scope.launch {
+                                        runCatching {
+                                            ir.tipstopnetwork.tipvoice.update.AppUpdater
+                                                .downloadAndInstall(this@MainActivity, pendingUpdate) { p ->
+                                                    autoUpdateProgress = p
+                                                }
+                                        }.onSuccess {
+                                            ir.tipstopnetwork.tipvoice.data.LiveLog.add(
+                                                "update", "download result=installer-opened"
+                                            )
+                                            autoUpdateDismissed = true
+                                        }.onFailure { e ->
+                                            ir.tipstopnetwork.tipvoice.data.LiveLog.add(
+                                                "update",
+                                                "download result=failed error=${e.javaClass.simpleName}"
+                                            )
+                                            autoUpdateError = e.message ?: e.javaClass.simpleName
+                                        }
+                                        autoUpdateBusy = false
+                                        autoUpdateProgress = null
+                                    }
+                                }
+                            ) {
+                                androidx.compose.material3.Text(
+                                    ir.tipstopnetwork.tipvoice.ui.t(
+                                        "دانلود و نصب ${pendingUpdate.versionName}",
+                                        "Download and install ${pendingUpdate.versionName}"
+                                    )
+                                )
+                            }
+                        },
+                        dismissButton = {
+                            androidx.compose.material3.TextButton(
+                                enabled = !autoUpdateBusy,
+                                onClick = {
+                                    ir.tipstopnetwork.tipvoice.data.LiveLog.add(
+                                        "update",
+                                        "auto-check dismissed version=${pendingUpdate.versionName}"
+                                    )
+                                    autoUpdateDismissed = true
+                                }
+                            ) {
+                                androidx.compose.material3.Text(
+                                    ir.tipstopnetwork.tipvoice.ui.t("بعداً", "Later")
+                                )
+                            }
+                        }
+                    )
+                }
 
                 AnimatedContent(
                     targetState = if (showOnboarding) null else route,

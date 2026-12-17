@@ -29,6 +29,25 @@ object AppUpdater {
     const val LATEST_APK_URL =
         "https://github.com/armin7270/TipVoice/releases/download/latest/app-release.apk"
 
+    /** Automatic on-open checks run at most this often; the manual button always checks. */
+    const val AUTO_CHECK_INTERVAL_MS = 6L * 60 * 60 * 1000
+
+    private const val PREFS = "update_check"
+    private const val KEY_LAST_AUTO_CHECK_MS = "last_auto_check_ms"
+
+    /** Pure throttle decision for the automatic on-open check (unit-tested). */
+    fun shouldAutoCheck(lastCheckMs: Long, nowMs: Long): Boolean =
+        lastCheckMs <= 0L || nowMs - lastCheckMs >= AUTO_CHECK_INTERVAL_MS
+
+    fun lastAutoCheckMs(context: Context): Long =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getLong(KEY_LAST_AUTO_CHECK_MS, 0L)
+
+    fun recordAutoCheck(context: Context, nowMs: Long) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putLong(KEY_LAST_AUTO_CHECK_MS, nowMs).apply()
+    }
+
     /** Fetches and parses version.json. Throws on network or format errors. */
     suspend fun check(): UpdateInfo = withContext(Dispatchers.IO) {
         val text = fetchText(VERSION_JSON_URL)

@@ -270,7 +270,12 @@ object EnergyVad {
                     // Speech really resumed: earlier blips belonged to a mid-sentence pause,
                     // not the trailing silence, so the blip counters restart for the next run.
                     // (0.1.5 log blipsIgnored=7/3 counted every pause of the whole take.)
-                    speechResumes++
+                    // Count a resume only after a real pause longer than the hangover: short
+                    // inside-word energy dips are bridged by the hangover and are not resumes
+                    // (0.1.6 device log counted 36 of them in one sentence). Endpoint and
+                    // threshold behaviour are unchanged, so quiet speech is not lost.
+                    val pauseSamples = silentSamplesAfterSpeech - pendingBlipSamples
+                    if (pauseSamples > msToSamples(hangoverMs)) speechResumes++
                     blipsIgnored = 0
                     blipSamples = 0
                     blipPeakRms = 0.0

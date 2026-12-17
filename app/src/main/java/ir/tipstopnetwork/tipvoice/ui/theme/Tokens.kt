@@ -44,9 +44,9 @@ class HdColors(
     companion object {
         val Dark = HdColors(
             isDark = true,
-            background = Color(0xFF0B1220),
-            surface = Color(0xFF131C2E),
-            surfaceHigh = Color(0xFF1B2740),
+            background = Color(0xFF10233F),
+            surface = Color(0xFF1B3153),
+            surfaceHigh = Color(0xFF213A5F),
             textPrimary = Color(0xFFE8EEF7),
             textSecondary = Color(0xFF8CA3BF),
             textTertiary = Color(0xFF5F7794),
@@ -55,10 +55,10 @@ class HdColors(
             onAccent = Color(0xFFFFFFFF),
             danger = Color(0xFFFF3344),
             success = Color(0xFF22C55E),
-            glassFill = Color(0xCC131C2E),
+            glassFill = Color(0xCC1B3153),
             glassBorderTop = Color(0x4038BDF8),
             glassBorderBottom = Color(0x1438BDF8),
-            chrome = Color(0xF0131C2E),
+            chrome = Color(0xF01B3153),
             shadow = Color(0xFF071A3A),
             connecting = Color(0xFFF59E0B),
         )
