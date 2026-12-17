@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package ir.tipstopnetwork.tipvoice.engine
 
+import ir.tipstopnetwork.tipvoice.data.LiveLog
 import ir.tipstopnetwork.tipvoice.network.SttResult
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
@@ -89,6 +90,12 @@ class TinyAsrTranscriber(
     private var liveOnPreview: ((String) -> Unit)? = null
     private val liveQueuedPushes = AtomicInteger(0)
 
+    // Partial-latency accounting for the live session (executor thread only); logged in aggregate so
+    // the 100 ms push cadence does not flood the log. Counts and durations only, never text.
+    private var livePushCount = 0
+    private var livePushTotalMs = 0L
+    private var livePushMaxMs = 0L
+
     override suspend fun transcribe(wav: ByteArray, packId: String, languages: Set<String>): SttResult =
         withContext(dispatcher) {
             val started = System.currentTimeMillis()
@@ -103,8 +110,18 @@ class TinyAsrTranscriber(
             try {
                 val handle = handleFor(pack)
                 val modelCodes = languages.mapNotNull { pack.modelCode(it) }.joinToString(",").ifEmpty { null }
-                val raw = TinyAsrNative.nativeTranscribe(handle, AsrText.wavToFloats(wav), modelCodes, 0)
+                val pcm = AsrText.wavToFloats(wav)
+                // Final pass over the whole recording: wider beam than the live preview for accuracy.
+                // (Native beam semantics, tinyasr.h: 0 = default width 4, 1 = greedy.)
+                val decodeStarted = System.currentTimeMillis()
+                val raw = TinyAsrNative.nativeTranscribe(handle, pcm, modelCodes, FINAL_BEAM)
+                val decodeMs = System.currentTimeMillis() - decodeStarted
                 val (lang, text) = AsrText.parse(raw)
+                LiveLog.add(
+                    "asr",
+                    "final beam=$FINAL_BEAM audioMs=${pcm.size * 1000 / 16_000} " +
+                        "decodeMs=$decodeMs chars=${text.length}"
+                )
                 val appCode = lang?.let { m -> pack.languages.firstOrNull { it.modelCode.equals(m, true) }?.code ?: m.substringBefore('-') }
                 SttResult.Success(text = text, latencyMs = System.currentTimeMillis() - started, detectedLanguage = appCode)
             } catch (e: Exception) {
@@ -128,11 +145,13 @@ class TinyAsrTranscriber(
                 if (!TinyAsrNative.isAvailable || !store.isInstalled(pack)) return@execute
                 val handle = handleFor(pack)
                 val modelCodes = languages.mapNotNull { pack.modelCode(it) }
+                // Live preview: narrower beam than the final pass so partials stay close to real time;
+                // the inserted text still comes from the wide-beam whole-recording pass.
                 val session = TinyAsrNative.nativeSessionNew(
                     handle,
                     modelCodes.joinToString(",").ifEmpty { null },
                     modelCodes.firstOrNull(),
-                    0,
+                    LIVE_BEAM,
                     false,
                 )
                 if (session == 0L) return@execute
@@ -140,6 +159,10 @@ class TinyAsrTranscriber(
                 livePackId = pack.id
                 livePreview = LivePreview()
                 liveOnPreview = onPreview
+                livePushCount = 0
+                livePushTotalMs = 0
+                livePushMaxMs = 0
+                LiveLog.add("asr", "live session started beam=$LIVE_BEAM")
             } catch (e: Throwable) {
                 closeLiveLocked()
             }
@@ -162,7 +185,21 @@ class TinyAsrTranscriber(
             val session = liveSession
             if (session == 0L) return@execute
             try {
+                val pushStarted = System.currentTimeMillis()
                 val events = TinyAsrNative.nativeSessionPush(session, pcm) ?: return@execute
+                val pushMs = System.currentTimeMillis() - pushStarted
+                livePushCount++
+                livePushTotalMs += pushMs
+                if (pushMs > livePushMaxMs) livePushMaxMs = pushMs
+                if (livePushCount % LIVE_LOG_EVERY_PUSHES == 0) {
+                    LiveLog.add(
+                        "asr",
+                        "live partial pushes=$livePushCount avgMs=${livePushTotalMs / livePushCount} " +
+                            "maxMs=$livePushMaxMs queued=${liveQueuedPushes.get()} " +
+                            "committedWords=${livePreview.committedWordCount} " +
+                            "partialWords=${livePreview.partialWordCount}"
+                    )
+                }
                 val before = livePreview.text
                 val text = livePreview.apply(events)
                 if (text != before) liveOnPreview?.invoke(text)
@@ -182,7 +219,13 @@ class TinyAsrTranscriber(
             val session = liveSession
             if (session != 0L) {
                 try {
+                    val finishStarted = System.currentTimeMillis()
                     val events = TinyAsrNative.nativeSessionFinish(session)
+                    LiveLog.add(
+                        "asr",
+                        "live finish beam=$LIVE_BEAM durationMs=${System.currentTimeMillis() - finishStarted} " +
+                            "pushes=$livePushCount"
+                    )
                     if (events != null) {
                         val before = livePreview.text
                         val text = livePreview.apply(events)
@@ -236,8 +279,17 @@ class TinyAsrTranscriber(
         loaded.clear()
     }
 
-    private companion object {
+    companion object {
+        /** Beam width of the final whole-recording pass (native default is 4; wider = more accurate). */
+        const val FINAL_BEAM = 5
+
+        /** Beam width of live-preview re-decodes (narrower = partials closer to real time). */
+        const val LIVE_BEAM = 3
+
         /** ~6 s of 100 ms chunks; beyond this the preview drops audio instead of growing the queue. */
         const val MAX_QUEUED_LIVE_PUSHES = 60
+
+        /** Log aggregated partial latency every this many pushes (~2 s of audio). */
+        const val LIVE_LOG_EVERY_PUSHES = 20
     }
 }

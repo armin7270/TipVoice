@@ -81,6 +81,111 @@ class LivePreviewTest {
         assertEquals("سلام", preview.apply("[]"))
     }
 
+    @Test fun commitOverlapTailHeadIsNotDuplicated() {
+        val preview = LivePreview()
+        preview.apply("""[{"type":"commit","words":[{"text":"سلام"},{"text":"دنیا"},{"text":"امروز"}]}]""")
+        // The next segment's re-decode re-emits the shared word; only the new words are appended.
+        assertEquals(
+            "سلام دنیا امروز هوا خوبه",
+            preview.apply(
+                """[{"type":"commit","words":[{"text":"امروز"},{"text":"هوا"},{"text":"خوبه"}]}]"""
+            )
+        )
+        // Multi-word overlap, and punctuation differences do not defeat the match.
+        assertEquals(
+            "سلام دنیا امروز هوا خوبه فردا می‌بینمت",
+            preview.apply(
+                """[{"type":"commit","words":[{"text":"خوبه."},{"text":"فردا"},{"text":"می‌بینمت"}]}]"""
+            )
+        )
+    }
+
+    @Test fun fullyDuplicateCommitAddsNothing() {
+        val preview = LivePreview()
+        preview.apply("""[{"type":"commit","words":[{"text":"سلام"},{"text":"دنیا"}]}]""")
+        assertEquals(
+            "سلام دنیا",
+            preview.apply("""[{"type":"commit","words":[{"text":"سلام"},{"text":"دنیا"}]}]""")
+        )
+        assertEquals(
+            "سلام دنیا امروز",
+            preview.apply("""[{"type":"partial","open":[{"text":"امروز"}],"tail":[]}]""")
+        )
+    }
+
+    @Test fun partialRepeatingCommittedTailIsStripped() {
+        val preview = LivePreview()
+        preview.apply("""[{"type":"commit","words":[{"text":"سلام"},{"text":"دنیا"}]}]""")
+        assertEquals(
+            "سلام دنیا امروز",
+            preview.apply(
+                """[{"type":"partial","open":[{"text":"دنیا"},{"text":"امروز"}],"tail":[]}]"""
+            )
+        )
+    }
+
+    @Test fun commitAbsorbsStandingPartialWithoutDuplication() {
+        val preview = LivePreview()
+        preview.apply(
+            """[{"type":"partial","open":[{"text":"سلام"},{"text":"دنیا"},{"text":"امروز"}],"tail":[]}]"""
+        )
+        // Commit arrives without a fresh partial in the same batch: the absorbed words must
+        // not stay behind in the partial and show twice.
+        assertEquals(
+            "سلام دنیا امروز",
+            preview.apply("""[{"type":"commit","words":[{"text":"سلام"},{"text":"دنیا"}]}]""")
+        )
+    }
+
+    @Test fun severePartialRegressionWithoutCommitIsIgnored() {
+        val preview = LivePreview()
+        val full = preview.apply(
+            """[{"type":"partial","open":[{"text":"سلام"},{"text":"دنیا"},{"text":"امروز"},
+                {"text":"هوا"},{"text":"خوبه"}],"tail":[]}]"""
+        )
+        assertEquals("سلام دنیا امروز هوا خوبه", full)
+        // A re-decode hiccup collapsing the partial to one word must not wreck the display.
+        assertEquals(full, preview.apply("""[{"type":"partial","open":[{"text":"سلام"}],"tail":[]}]"""))
+        assertEquals(full, preview.apply("""[{"type":"partial","open":[],"tail":[]}]"""))
+        // A same-length correction is normal churn and is accepted.
+        assertEquals(
+            "سلام دنیا امروز هوا عالیه",
+            preview.apply(
+                """[{"type":"partial","open":[{"text":"سلام"},{"text":"دنیا"},{"text":"امروز"},
+                    {"text":"هوا"},{"text":"عالیه"}],"tail":[]}]"""
+            )
+        )
+    }
+
+    @Test fun partialShrinkAfterFreshCommitIsAllowed() {
+        val preview = LivePreview()
+        preview.apply(
+            """[{"type":"partial","open":[{"text":"سلام"},{"text":"دنیا"},{"text":"امروز"},
+                {"text":"هوا"},{"text":"خوبه"}],"tail":[]}]"""
+        )
+        // The words moved into committed, so the tiny new partial is legitimate.
+        assertEquals(
+            "سلام دنیا امروز هوا خوبه. فردا",
+            preview.apply(
+                """[{"type":"commit","words":[{"text":"سلام"},{"text":"دنیا"},{"text":"امروز"},
+                    {"text":"هوا"},{"text":"خوبه."}]},
+                    {"type":"partial","open":[{"text":"فردا"}],"tail":[]}]"""
+            )
+        )
+    }
+
+    @Test fun committedSurvivesPartialChurn() {
+        val preview = LivePreview()
+        preview.apply("""[{"type":"commit","words":[{"text":"سلام"},{"text":"دنیا"}]}]""")
+        assertEquals("سلام دنیا", preview.apply("""[{"type":"partial","open":[],"tail":[]}]"""))
+        assertEquals(
+            "سلام دنیا خداحافظ",
+            preview.apply("""[{"type":"partial","open":[{"text":"خداحافظ"}],"tail":[]}]""")
+        )
+        assertEquals(2, preview.committedWordCount)
+        assertEquals(1, preview.partialWordCount)
+    }
+
     @Test fun resetClearsEverything() {
         val preview = LivePreview()
         preview.apply("""[{"type":"commit","words":[{"text":"سلام"}]},{"type":"partial","open":[{"text":"دنیا"}],"tail":[]}]""")

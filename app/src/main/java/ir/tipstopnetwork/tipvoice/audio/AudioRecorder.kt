@@ -4,6 +4,11 @@ import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.AudioEffect
+import android.media.audiofx.AutomaticGainControl
+import android.media.audiofx.NoiseSuppressor
+import ir.tipstopnetwork.tipvoice.data.LiveLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -11,11 +16,24 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 
+/**
+ * Microphone capture for dictation: mono 16 kHz PCM, optional energy-VAD auto-stop, optional live tap.
+ *
+ * Platform voice effects (noise suppression, automatic gain, echo cancellation) are attached to the
+ * recorder's audio session when the device offers them — the same front-end treatment voice-message
+ * recorders get — and are always released with the recorder, on every path (manual stop, auto-stop
+ * followed by [stopAndGetPcm], start failure, read failure). A read failure mid-recording (microphone
+ * taken away, HAL error) is reported through `onError` after cleanup, never swallowed silently, so the
+ * caller can reset its UI instead of waiting on a dead recording.
+ */
 class AudioRecorder {
 
     private val isRecordingFlag = AtomicBoolean(false)
     private var audioRecord: AudioRecord? = null
     private var recordJob: Job? = null
+    private var audioEffects: List<AudioEffect> = emptyList()
+    private var vadDetector: EnergyVad.AutoStopDetector? = null
+    private var vadStatsLogged = false
     private val pcmBuffer = ArrayList<Short>()
     private val bufferLock = Any()
 
@@ -32,6 +50,9 @@ class AudioRecorder {
      * @param onChunk optional live tap: called on the recording thread with each chunk after gain, as a fresh
      * mono 16 kHz float array in [-1, 1] (ownership passes to the callback). For the live preview only; the
      * recorded PCM returned by [stopAndGetPcm] is unchanged. A throwing callback never stops the recording.
+     * @param trailingSilenceMs endpoint silence for the VAD auto-stop (see [EnergyVad.AutoStopDetector]).
+     * @param onError called (on the recording thread for mid-recording failures) when the microphone
+     * cannot be opened/started or a read fails; the recorder is already cleaned up by then.
      */
     fun start(
         scope: CoroutineScope,
@@ -39,7 +60,8 @@ class AudioRecorder {
         tuning: AudioTuning = AudioTuning(),
         onAutoStop: () -> Unit,
         onError: (String) -> Unit,
-        onChunk: ((FloatArray) -> Unit)? = null
+        onChunk: ((FloatArray) -> Unit)? = null,
+        trailingSilenceMs: Int = EnergyVad.DEFAULT_TRAILING_SILENCE_MS
     ): Boolean {
         if (!isRecordingFlag.compareAndSet(false, true)) return false
 
@@ -68,14 +90,25 @@ class AudioRecorder {
         }
 
         audioRecord = recorder
-        val vadDetector = if (vadAutoStop) EnergyVad.AutoStopDetector(energyThreshold = tuning.energyThreshold) else null
+        audioEffects = attachAudioEffects(recorder.audioSessionId)
+        val detector = if (vadAutoStop) {
+            EnergyVad.AutoStopDetector(
+                energyThreshold = tuning.energyThreshold,
+                trailingSilenceMs = trailingSilenceMs
+            )
+        } else {
+            null
+        }
+        vadDetector = detector
+        vadStatsLogged = false
 
         try {
             recorder.startRecording()
         } catch (e: Exception) {
-            recorder.release()
-            audioRecord = null
+            releaseRecorderAndEffects()
+            vadDetector = null
             isRecordingFlag.set(false)
+            LiveLog.add("audio", "recorder start failed error=${e.javaClass.simpleName}")
             onError("Failed to start recording: ${e.message ?: "unknown error"}")
             return false
         }
@@ -83,29 +116,49 @@ class AudioRecorder {
         recordJob = scope.launch(Dispatchers.IO) {
             val chunk = ShortArray(1600)
             var autoStopTriggered = false
-            while (isActive && isRecordingFlag.get()) {
-                val readCount = recorder.read(chunk, 0, chunk.size)
-                if (readCount > 0) {
-                    tuning.applyGain(chunk, readCount)
-                    level = chunkLevel(chunk, readCount)
-                    synchronized(bufferLock) {
-                        for (i in 0 until readCount) {
-                            pcmBuffer.add(chunk[i])
+            try {
+                while (isActive && isRecordingFlag.get()) {
+                    val readCount = recorder.read(chunk, 0, chunk.size)
+                    when {
+                        readCount > 0 -> {
+                            tuning.applyGain(chunk, readCount)
+                            level = chunkLevel(chunk, readCount)
+                            synchronized(bufferLock) {
+                                for (i in 0 until readCount) {
+                                    pcmBuffer.add(chunk[i])
+                                }
+                            }
+                            if (onChunk != null) {
+                                val floats = FloatArray(readCount) { chunk[it] / 32768f }
+                                runCatching { onChunk(floats) }
+                            }
+                            if (detector != null && !autoStopTriggered) {
+                                if (detector.processChunk(chunk, readCount)) {
+                                    autoStopTriggered = true
+                                    logVadStats(detector, endpoint = true)
+                                    onAutoStop()
+                                    break
+                                }
+                            }
                         }
-                    }
-                    if (onChunk != null) {
-                        val floats = FloatArray(readCount) { chunk[it] / 32768f }
-                        runCatching { onChunk(floats) }
-                    }
-                    if (vadDetector != null && !autoStopTriggered) {
-                        if (vadDetector.processChunk(chunk, readCount)) {
-                            autoStopTriggered = true
-                            onAutoStop()
+                        readCount == 0 -> {
+                            // Blocking reads should not spin; yield the thread briefly if one does.
+                            Thread.sleep(5)
+                        }
+                        else -> {
+                            // Negative: ERROR_INVALID_OPERATION / ERROR_BAD_VALUE / ERROR_DEAD_OBJECT…
+                            // A manual stop flips the flag first, so only report a genuine failure.
+                            if (isRecordingFlag.get()) {
+                                failRecording(onError, "Microphone read failed (code $readCount). Recording stopped.")
+                            }
                             break
                         }
                     }
-                } else if (readCount < 0) {
-                    break
+                }
+            } catch (e: Exception) {
+                if (isRecordingFlag.get() && isActive) {
+                    LiveLog.add("audio", "recorder read exception error=${e.javaClass.simpleName}")
+                    failRecording(onError, "Microphone read failed: ${e.message ?: "unknown error"}")
                 }
             }
         }
@@ -115,17 +168,16 @@ class AudioRecorder {
     fun stopAndGetPcm(): ShortArray {
         if (!isRecordingFlag.compareAndSet(true, false)) return ShortArray(0)
 
+        vadDetector?.let { logVadStats(it, endpoint = false) }
+        vadDetector = null
+
         try {
             audioRecord?.stop()
         } catch (_: Exception) {
         }
         recordJob?.cancel()
         recordJob = null
-        try {
-            audioRecord?.release()
-        } catch (_: Exception) {
-        }
-        audioRecord = null
+        releaseRecorderAndEffects()
 
         level = 0f
         return synchronized(bufferLock) {
@@ -133,6 +185,92 @@ class AudioRecorder {
             pcmBuffer.clear()
             arr
         }
+    }
+
+    /**
+     * Mid-recording failure: claim the stop (so a racing [stopAndGetPcm] does not double-release),
+     * free the recorder/effects, then tell the caller. The buffered PCM is dropped with the failure;
+     * the caller resets to idle from `onError`.
+     */
+    private fun failRecording(onError: (String) -> Unit, message: String) {
+        if (!isRecordingFlag.compareAndSet(true, false)) return
+        vadDetector?.let { logVadStats(it, endpoint = false) }
+        vadDetector = null
+        try {
+            audioRecord?.stop()
+        } catch (_: Exception) {
+        }
+        releaseRecorderAndEffects()
+        level = 0f
+        synchronized(bufferLock) { pcmBuffer.clear() }
+        LiveLog.add("audio", "recording failed; microphone released")
+        onError(message)
+    }
+
+    /** Releases effects before the recorder they are attached to; safe to call twice. */
+    private fun releaseRecorderAndEffects() {
+        val effects = audioEffects
+        audioEffects = emptyList()
+        for (effect in effects) {
+            runCatching { effect.setEnabled(false) }
+            runCatching { effect.release() }
+        }
+        try {
+            audioRecord?.release()
+        } catch (_: Exception) {
+        }
+        audioRecord = null
+    }
+
+    /**
+     * Attaches the platform voice effects the device offers to [sessionId], enabling each one.
+     * Anything unavailable, uncreatable or refusing to enable is skipped (and released), never fatal:
+     * dictation must still work on devices without a DSP front-end. Logs effect names only.
+     */
+    private fun attachAudioEffects(sessionId: Int): List<AudioEffect> {
+        val attached = ArrayList<AudioEffect>(3)
+        val activeNames = ArrayList<String>(3)
+
+        fun <T : AudioEffect> attach(name: String, isAvailable: () -> Boolean, create: () -> T?) {
+            if (!runCatching { isAvailable() }.getOrDefault(false)) return
+            val effect = runCatching { create() }.getOrNull() ?: return
+            val enabled = runCatching {
+                effect.setEnabled(true) == AudioEffect.SUCCESS && effect.enabled
+            }.getOrDefault(false)
+            if (enabled) {
+                attached.add(effect)
+                activeNames.add(name)
+            } else {
+                runCatching { effect.release() }
+            }
+        }
+
+        attach("noiseSuppressor", NoiseSuppressor::isAvailable) { NoiseSuppressor.create(sessionId) }
+        attach("automaticGainControl", AutomaticGainControl::isAvailable) {
+            AutomaticGainControl.create(sessionId)
+        }
+        attach("acousticEchoCanceler", AcousticEchoCanceler::isAvailable) {
+            AcousticEchoCanceler.create(sessionId)
+        }
+
+        LiveLog.add(
+            "audio",
+            "effects=${if (activeNames.isEmpty()) "none" else activeNames.joinToString(",")}"
+        )
+        return attached
+    }
+
+    /** VAD counters/levels only — never any dictated content. Logged once per recording. */
+    private fun logVadStats(detector: EnergyVad.AutoStopDetector, endpoint: Boolean) {
+        if (vadStatsLogged) return
+        vadStatsLogged = true
+        val s = detector.stats
+        LiveLog.add(
+            "vad",
+            "endpoint=${s.endpointReason.name.lowercase()} autoStop=$endpoint " +
+                "speechMs=${s.speechMs} silenceMs=${s.silenceMs} " +
+                "noiseFloor=${s.noiseFloor.toInt()} threshold=${s.threshold.toInt()}"
+        )
     }
 
     private fun chunkLevel(chunk: ShortArray, count: Int): Float {

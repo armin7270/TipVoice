@@ -4,7 +4,9 @@ package ir.tipstopnetwork.tipvoice.audio
  * Prevents Whisper hallucinations on silence (SPEC.md "Silence guard"):
  * - Never sends audio unless VAD detects speech above [energyThreshold].
  * - Requires at least [minSpeechDurationMs] (~300 ms) of detected speech.
- * - Trims leading and trailing silence while preserving short padding.
+ * - Trims leading and trailing silence, but keeps a generous pre-roll before the first speech frame and
+ *   a hangover tail after the last one, so a soft word onset or a fading word ending is never clipped
+ *   by the cut (the recorder keeps the whole take; this trim is where the pre-roll is preserved).
  */
 data class VadEvaluation(
     val hasSpeech: Boolean,
@@ -14,14 +16,20 @@ data class VadEvaluation(
 
 object SilenceGuard {
     const val MIN_SPEECH_DURATION_MS = 300
-    const val DEFAULT_PADDING_MS = 200
+
+    /** Pre-roll kept before the first speech frame (and the base tail after the last one). */
+    const val DEFAULT_PADDING_MS = EnergyVad.DEFAULT_PADDING_MS
+
+    /** Extra tail kept after the last speech frame, on top of [DEFAULT_PADDING_MS]. */
+    const val DEFAULT_HANGOVER_MS = EnergyVad.DEFAULT_HANGOVER_MS
 
     fun evaluate(
         samples: ShortArray,
         sampleRate: Int = WavEncoder.DEFAULT_SAMPLE_RATE,
         energyThreshold: Double = EnergyVad.DEFAULT_ENERGY_THRESHOLD,
         minSpeechDurationMs: Int = MIN_SPEECH_DURATION_MS,
-        paddingMs: Int = DEFAULT_PADDING_MS
+        paddingMs: Int = DEFAULT_PADDING_MS,
+        hangoverMs: Int = DEFAULT_HANGOVER_MS
     ): VadEvaluation {
         if (samples.isEmpty()) {
             return VadEvaluation(hasSpeech = false, speechDurationMs = 0, trimmedSamples = ShortArray(0))
@@ -54,9 +62,11 @@ object SilenceGuard {
             )
         }
 
-        val paddingSamples = (sampleRate * paddingMs) / 1_000
-        val startSample = (firstSpeechFrame * frameSize - paddingSamples).coerceAtLeast(0)
-        val endSample = (((lastSpeechFrame + 1) * frameSize) + paddingSamples).coerceAtMost(samples.size)
+        val preRollSamples = (sampleRate * paddingMs.coerceAtLeast(0)) / 1_000
+        val tailSamples =
+            (sampleRate * (paddingMs.coerceAtLeast(0) + hangoverMs.coerceAtLeast(0))) / 1_000
+        val startSample = (firstSpeechFrame * frameSize - preRollSamples).coerceAtLeast(0)
+        val endSample = (((lastSpeechFrame + 1) * frameSize) + tailSamples).coerceAtMost(samples.size)
 
         return VadEvaluation(
             hasSpeech = true,

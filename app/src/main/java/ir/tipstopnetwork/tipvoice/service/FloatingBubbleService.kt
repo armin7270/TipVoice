@@ -91,6 +91,9 @@ class FloatingBubbleService : Service() {
     private var liveEngine: TinyAsrTranscriber? = null
     @Volatile private var livePreviewActive = false
     private var liveGeneration = 0
+    @Volatile private var lastLiveText: String = ""
+    @Volatile private var recordStartedAtMs: Long = 0L
+    @Volatile private var firstPreviewAtMs: Long = 0L
 
     private var currentState: BubbleState = BubbleState.IDLE
     private val bubbleStateFlow = MutableStateFlow(BubbleState.IDLE)
@@ -606,6 +609,8 @@ class FloatingBubbleService : Service() {
                 }
             )
             if (started) {
+                lastLiveText = ""; firstPreviewAtMs = 0L
+                recordStartedAtMs = android.os.SystemClock.elapsedRealtime()
                 LiveLog.add("dictation", "recording started profile=${activeProfile?.name.orEmpty()} pack=${activeProfile?.packId.orEmpty()}")
                 setBubbleState(BubbleState.RECORDING)
                 startSessionTimer(settings.sessionLimitSeconds)
@@ -672,7 +677,8 @@ class FloatingBubbleService : Service() {
 
             val repo = (application as TipVoiceApp).settingsRepository
             val settings = repo.getSettings()
-            val result = pipeline.processPcm(
+            val finalStartedAt = android.os.SystemClock.elapsedRealtime()
+            var result = pipeline.processPcm(
                 pcmSamples = pcmSamples,
                 settings = settings,
                 selectedTextForCommand = selectionSnapshot,
@@ -680,6 +686,17 @@ class FloatingBubbleService : Service() {
                 secretsFor = { repo.loadSecrets(it) }
             )
 
+            val finalMs = android.os.SystemClock.elapsedRealtime() - finalStartedAt
+            // Final pass must never erase a good live transcript: empty/short final falls back to cleaned live text.
+            val liveCleaned = ir.tipstopnetwork.tipvoice.text.PersianTextCleaner.clean(
+                ir.tipstopnetwork.tipvoice.text.TranscriptGuard.clean(lastLiveText, settings.effectiveLanguages, settings.transcriptGuard)
+            )
+            val finalChars = (result as? PipelineResult.Success)?.finalText?.length ?: 0
+            if (liveCleaned.isNotBlank() && (result !is PipelineResult.Success || finalChars < liveCleaned.length / 2)) {
+                LiveLog.add("dictation", "final fallback to live text finalChars=$finalChars liveChars=${liveCleaned.length}")
+                result = PipelineResult.Success(liveCleaned, lastLiveText, liveCleaned, finalMs, cleanupUsedFallback = true)
+            }
+            LiveLog.add("metrics", "recordMs=${finalStartedAt - recordStartedAtMs} finalPassMs=$finalMs liveChars=${lastLiveText.length} result=${result.javaClass.simpleName}")
             setBubbleState(BubbleState.IDLE)
 
             when (result) {
@@ -706,6 +723,7 @@ class FloatingBubbleService : Service() {
                     if (outcome.inserted && settings.historyEnabled) {
                         (application as TipVoiceApp).historyStore.add(result.finalText)
                     }
+                    LiveLog.add("metrics", "insertMs=${android.os.SystemClock.elapsedRealtime() - finalStartedAt}")
                     LiveLog.add("dictation", "inserted=${outcome.inserted} path=${outcome.nodeInfo?.insertionPath.orEmpty()} chars=${result.finalText.length}")
                     bubbleView?.flash(if (outcome.inserted) BubbleView.Visual.DONE else BubbleView.Visual.ERROR)
                     if (!outcome.inserted) {
@@ -824,6 +842,11 @@ class FloatingBubbleService : Service() {
      */
     private fun showLivePreview(text: String) {
         if (text.isBlank()) return
+        lastLiveText = text
+        if (firstPreviewAtMs == 0L) {
+            firstPreviewAtMs = android.os.SystemClock.elapsedRealtime()
+            LiveLog.add("metrics", "firstLivePreviewMs=${firstPreviewAtMs - recordStartedAtMs}")
+        }
         val wm = windowManager ?: return
         val density = resources.displayMetrics.density
         val cardWidth = minOf(

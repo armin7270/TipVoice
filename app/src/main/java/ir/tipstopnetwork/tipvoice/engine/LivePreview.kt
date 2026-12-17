@@ -19,17 +19,31 @@ internal data class LiveEvent(
  * words, replaced wholesale by every new partial). A `replace` event (paragraph formatting at finish) swaps all
  * committed words and drops the stale partial. `language` / `eou` events carry no text and are ignored.
  *
+ * Stability rules (Telegram-style live text must not flicker or eat itself):
+ * - **Overlap de-duplication.** A commit whose head repeats the tail of what is already committed (the
+ *   re-decode of the last segment often re-emits its final words) contributes only its new words; the
+ *   same stripping applies to a partial that re-states committed words, and to a stale partial left
+ *   behind by a commit. Comparison ignores case and edge punctuation, so "سلام." matches "سلام".
+ * - **No severe partial regression.** A partial that suddenly shrinks to less than half of the previous
+ *   partial (a re-decode hiccup) is ignored unless the same batch carried a fresh commit/replace that
+ *   explains the shrink; the displayed text keeps the longer reading instead of collapsing.
+ * - **Committed is final.** Nothing except `replace` (and an explicit [reset]) ever removes committed
+ *   words; partial churn can only ever change the uncommitted tail.
+ *
  * Preview only: this text is never inserted into the target field; the final transcript still comes from the
  * whole-recording pass. Not thread-safe; drive it from the ASR thread.
  */
 class LivePreview {
     private val committed = ArrayList<AsrWord>()
-    private var partialOpen: List<AsrWord> = emptyList()
-    private var partialTail: List<AsrWord> = emptyList()
+    private var partial: List<AsrWord> = emptyList()
 
     /** Committed + partial text so far, joined like the final transcript. */
     val text: String
-        get() = AsrText.joinWords(committed + partialOpen + partialTail)
+        get() = AsrText.joinWords(committed + partial)
+
+    /** Word counts for diagnostics; safe to log (never the words themselves). */
+    val committedWordCount: Int get() = committed.size
+    val partialWordCount: Int get() = partial.size
 
     /**
      * Applies one JSON array of events as returned by a session push/finish and returns the new [text].
@@ -39,18 +53,24 @@ class LivePreview {
         if (!eventsJson.isNullOrBlank()) {
             val events = runCatching { json.decodeFromString<List<LiveEvent>>(eventsJson) }.getOrNull()
             if (events != null) {
+                // A commit/replace in this batch legitimises a shrinking partial (the words moved
+                // into committed, or the whole text was reformatted); without one it is a hiccup.
+                var settledInBatch = false
                 for (event in events) {
                     when (event.type) {
-                        "commit" -> committed.addAll(event.words)
-                        "partial" -> {
-                            partialOpen = event.open
-                            partialTail = event.tail
+                        "commit" -> {
+                            appendCommitted(event.words)
+                            settledInBatch = true
+                            // The commit may have absorbed (part of) the standing partial; drop the
+                            // now-duplicated head so the words are not shown twice.
+                            partial = stripCommittedOverlap(partial)
                         }
+                        "partial" -> applyPartial(event.open + event.tail, settledInBatch)
                         "replace" -> {
                             committed.clear()
                             committed.addAll(event.words)
-                            partialOpen = emptyList()
-                            partialTail = emptyList()
+                            partial = emptyList()
+                            settledInBatch = true
                         }
                         // "language" / "eou" / anything unknown: no preview text.
                         else -> Unit
@@ -63,11 +83,74 @@ class LivePreview {
 
     fun reset() {
         committed.clear()
-        partialOpen = emptyList()
-        partialTail = emptyList()
+        partial = emptyList()
+    }
+
+    /** Appends only the part of [words] that does not repeat the committed tail. */
+    private fun appendCommitted(words: List<AsrWord>) {
+        if (words.isEmpty()) return
+        val overlap = overlapLength(committed, words)
+        committed.addAll(words.subList(overlap, words.size))
+    }
+
+    private fun applyPartial(words: List<AsrWord>, settledInBatch: Boolean) {
+        val candidate = stripCommittedOverlap(words)
+        if (!settledInBatch && isSevereRegression(partial, candidate)) return
+        partial = candidate
+    }
+
+    /** [words] without a head that repeats the committed tail. */
+    private fun stripCommittedOverlap(words: List<AsrWord>): List<AsrWord> {
+        if (words.isEmpty() || committed.isEmpty()) return words
+        val overlap = overlapLength(committed, words)
+        return if (overlap == 0) words else words.subList(overlap, words.size)
     }
 
     private companion object {
         val json = Json { ignoreUnknownKeys = true }
+
+        /**
+         * Largest k such that the last k words of [committed] equal the first k words of [incoming]
+         * (normalised). This is the segment-merge overlap: a re-decoded segment re-emits the words it
+         * shares with the previous one, and only the non-overlapping remainder is new.
+         */
+        fun overlapLength(committed: List<AsrWord>, incoming: List<AsrWord>): Int {
+            val max = minOf(committed.size, incoming.size)
+            for (k in max downTo 1) {
+                var matches = true
+                for (i in 0 until k) {
+                    if (normalize(committed[committed.size - k + i].text) != normalize(incoming[i].text)) {
+                        matches = false
+                        break
+                    }
+                }
+                if (matches) return k
+            }
+            return 0
+        }
+
+        /** Case- and edge-punctuation-insensitive word form for overlap comparison. */
+        fun normalize(word: String): String =
+            word.trim().trim { it in EDGE_PUNCTUATION }.lowercase()
+
+        private const val EDGE_PUNCTUATION = ".,!?؟،؛;:…\"'«»()[]{}<>-–—"
+
+        /**
+         * True when [candidate] collapses to less than half of [previous] (by visible characters, so
+         * joined scripts count too) without anything having been committed in between. Small edits and
+         * one-word corrections are normal re-decode churn and always pass.
+         */
+        fun isSevereRegression(previous: List<AsrWord>, candidate: List<AsrWord>): Boolean {
+            val before = visibleChars(previous)
+            if (before < MIN_REGRESSION_CHARS) return false
+            val after = visibleChars(candidate)
+            return after * 2 < before
+        }
+
+        fun visibleChars(words: List<AsrWord>): Int =
+            words.sumOf { w -> w.text.count { !it.isWhitespace() } }
+
+        /** Below this many visible characters a shrink is a correction, not a collapse. */
+        const val MIN_REGRESSION_CHARS = 8
     }
 }
