@@ -25,8 +25,8 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
 class TipScreenTest {
-    @Before fun englishUi() { ir.tipstopnetwork.tipvoice.ui.UiLang.set(\"en\") }
-    @After fun persianUi() { ir.tipstopnetwork.tipvoice.ui.UiLang.set(\"fa\") }
+    @Before fun englishUi() { ir.tipstopnetwork.tipvoice.ui.UiLang.set("en") }
+    @After fun persianUi() { ir.tipstopnetwork.tipvoice.ui.UiLang.set("fa") }
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     @Test fun tipExplainsFocusTapSpeakAndDismisses() {

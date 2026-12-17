@@ -28,8 +28,8 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
 class DictionaryScreensTest {
-    @Before fun englishUi() { ir.tipstopnetwork.tipvoice.ui.UiLang.set(\"en\") }
-    @After fun persianUi() { ir.tipstopnetwork.tipvoice.ui.UiLang.set(\"fa\") }
+    @Before fun englishUi() { ir.tipstopnetwork.tipvoice.ui.UiLang.set("en") }
+    @After fun persianUi() { ir.tipstopnetwork.tipvoice.ui.UiLang.set("fa") }
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     @Test fun emptyDictionaryShowsEmptyStateAndNoSearchField() {
@@ -63,7 +63,7 @@ class DictionaryScreensTest {
     @Test fun duplicateWordIsRejectedWithMessage() {
         rule.setContent { TipVoiceTheme(true) { DictionaryScreen(listOf("Alpha"), {}, {}, initialShowAdd = true) } }
         rule.onNodeWithText("Word or name").performTextInput("alpha")
-        rule.onNodeWithText("\"alpha\" is already in your dictionary.").assertIsDisplayed()
+        rule.onNodeWithText(""alpha" is already in your dictionary.").assertIsDisplayed()
         rule.onNodeWithText("Add").assertIsNotEnabled()
     }
 
