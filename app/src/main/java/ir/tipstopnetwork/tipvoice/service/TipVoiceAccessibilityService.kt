@@ -121,6 +121,8 @@ class TipVoiceAccessibilityService : AccessibilityService() {
         keyboardWatchdog?.let { mainHandler.removeCallbacks(it) }
         keyboardWatchdog = null
     }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOWS_CHANGED,
