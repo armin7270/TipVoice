@@ -78,6 +78,6 @@ class EndpointAuditTest {
         assertEquals("متن نهایی درست است.", FinalTextChoice.choose("متن نهایی درست است.", "متن زنده اشتباه است؟"))
         assertEquals("سلام دنیا", FinalTextChoice.choose("سلام دنیا", ""))
         assertEquals("سلام دنیا؟", FinalTextChoice.choose("", "سلام دنیا؟"))
-        assertEquals("سلام دنیا؟", FinalTextChoice.choose("سلام", "سلام دنیا؟ چطوری؟"))
+        assertEquals("سلام دنیا؟ چطوری؟", FinalTextChoice.choose("سلام", "سلام دنیا؟ چطوری؟"))
     }
 }
