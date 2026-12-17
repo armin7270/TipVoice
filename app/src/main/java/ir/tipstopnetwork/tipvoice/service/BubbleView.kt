@@ -385,7 +385,7 @@ class BubbleView(context: Context) : View(context) {
         val barsAlpha = ((1f - checkProgress) * (1f - crossProgress) * (1f - dot)).coerceIn(0f, 1f)
         if (barsAlpha > 0.01f) {
             val shimmer = if (visual == Visual.PROCESSING) 0.78f + 0.22f * sin(nowSec() * 6f) else 1f
-            barPaint.color = ColorUtils.setAlphaComponent(Color.WHITE, (255 * barsAlpha * shimmer).toInt().coerceIn(0, 255))
+            val barAlpha = (255 * barsAlpha * shimmer).toInt().coerceIn(0, 255)
             val bw = dropW * 0.064f
             val gap = dropW * 0.115f
             val maxH = dropH * 0.34f
@@ -395,6 +395,8 @@ class BubbleView(context: Context) : View(context) {
                 val x = (i - (n - 1) / 2f) * gap
                 val h = (bars[i] * maxH).coerceAtLeast(bw)
                 rect.set(x - bw / 2, midY - h / 2, x + bw / 2, midY + h / 2)
+                // Mature multicolour gradient bars (3.0.8 design language), ice-white centre.
+                barPaint.color = ColorUtils.setAlphaComponent(BAR_COLORS[i % BAR_COLORS.size], barAlpha)
                 canvas.drawRoundRect(rect, bw / 2, bw / 2, barPaint)
             }
         }
@@ -438,6 +440,10 @@ class BubbleView(context: Context) : View(context) {
 
         /** Relative heights of the 7 bars, same pattern as the app icon. */
         val BAR_BASE = floatArrayOf(0.25f, 0.43f, 0.68f, 1f, 0.68f, 0.43f, 0.25f)
+        private val BAR_COLORS = intArrayOf(
+            0xFF22D3EE.toInt(), 0xFF38BDF8.toInt(), 0xFF7EE4FF.toInt(), 0xFFFFFFFF.toInt(),
+            0xFF7EE4FF.toInt(), 0xFF38BDF8.toInt(), 0xFF22D3EE.toInt(),
+        )
 
         /** Round disc silhouette centered on the origin; same shape in every state. */
         fun buildDrop(out: Path, w: Float, h: Float) {
