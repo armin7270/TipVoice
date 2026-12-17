@@ -81,9 +81,11 @@ object SilenceGuard {
                 runLength = 0
             }
         }
-        if (firstSustainedFrame != -1) {
-            firstSpeechFrame = firstSustainedFrame
-            lastSpeechFrame = lastSustainedFrame
+        // Soft sustained audio only extends boundaries around real (loud) speech; alone
+        // it must not invent speech (quiet-room tone below the user's threshold).
+        if (firstSustainedFrame != -1 && firstSpeechFrame != -1) {
+            firstSpeechFrame = minOf(firstSpeechFrame, firstSustainedFrame)
+            lastSpeechFrame = maxOf(lastSpeechFrame, lastSustainedFrame)
         }
 
         val speechDurationMs = maxOf(speechFrames, sustainedFrames) * frameMs
