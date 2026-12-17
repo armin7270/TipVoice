@@ -21,7 +21,7 @@ fun interface OnDeviceTranscriber {
 }
 
 @Serializable
-internal data class AsrWord(val text: String, val start: Double = 0.0, val end: Double = 0.0, val join: Boolean = false)
+data class AsrWord(val text: String, val start: Double = 0.0, val end: Double = 0.0, val join: Boolean = false)
 
 object AsrText {
     private val json = Json { ignoreUnknownKeys = true }
