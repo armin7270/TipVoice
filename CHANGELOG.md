@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4 (2026-12-17)
+
+- Branch 1 (bubble and insertion): drag the bubble and a clear ✕ appears at the bottom centre; dropping the bubble on it hides it for this keyboard session only. Closing and reopening the keyboard brings it back. The permanent bubble setting is untouched, releasing outside the ✕ leaves the bubble where it is, a short tap still starts/stops dictation, and dragging is disabled while recording/processing so dictation is never disturbed. Log events: `drag-start`, `hide-session`, `bubble-restored-next-keyboard` (no user text).
+
 ## 0.1.3 (2026-12-17)
 
 Root-by-root audit of the 0.1.2 device log and screenshot (auto-insert confirmed working twice):

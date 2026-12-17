@@ -50,7 +50,9 @@ object BubbleVisibility {
         sensitiveFocused: Boolean,
         protectSensitive: Boolean,
         isIdle: Boolean,
+        sessionHidden: Boolean = false,
     ): Boolean {
+        if (sessionHidden && isIdle) return false
         if (protectSensitive && sensitiveFocused && isIdle) return false
         if (!autoHide || !accessibilityConnected) return true
         return keyboardVisible || !isIdle
@@ -134,5 +136,52 @@ class KeyboardVisibilityDebounce(
         visible = value
         pending = null
         return true
+    }
+}
+
+
+/**
+ * Temporary "hide for this keyboard session" state (drag the bubble onto the ✕).
+ * Purely in-memory: it never touches the permanent bubbleEnabled setting.
+ * The bubble returns when the keyboard has closed and opens again.
+ */
+class BubbleSessionHide {
+    var hidden: Boolean = false
+        private set
+    private var sawKeyboardClose: Boolean = false
+
+    fun hide() {
+        hidden = true
+        sawKeyboardClose = false
+    }
+
+    /** Returns true when this keyboard transition restores the bubble. */
+    fun onKeyboardVisibleChanged(keyboardVisible: Boolean): Boolean {
+        if (!hidden) return false
+        if (!keyboardVisible) {
+            sawKeyboardClose = true
+            return false
+        }
+        if (sawKeyboardClose) {
+            hidden = false
+            sawKeyboardClose = false
+            return true
+        }
+        return false
+    }
+}
+
+/** Drop-target geometry for the drag-to-hide ✕ at the bottom of the screen. */
+object BubbleDismissTarget {
+    fun isOver(
+        bubbleCenterX: Float,
+        bubbleCenterY: Float,
+        targetCenterX: Float,
+        targetCenterY: Float,
+        radiusPx: Float,
+    ): Boolean {
+        val dx = bubbleCenterX - targetCenterX
+        val dy = bubbleCenterY - targetCenterY
+        return dx * dx + dy * dy <= radiusPx * radiusPx
     }
 }

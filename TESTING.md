@@ -1,3 +1,14 @@
+## TipVoice 0.1.4 — hide bubble for this keyboard session (device)
+
+1. Update to 0.1.4 (in-app update or the latest release APK).
+2. Open a chat field so Gboard and the bubble appear. Hold and drag the bubble:
+   a clear ✕ must appear at the bottom centre and highlight when the bubble is over it.
+3. Drop the bubble on the ✕: it hides for this keyboard session only.
+4. Close the keyboard and open it again: the bubble must return by itself.
+5. Drag again and release outside the ✕: the bubble stays where dropped and the ✕ disappears.
+6. Short tap still starts/stops dictation; while recording, dragging must not disturb it.
+7. Copy the live log and check: `drag-start`, `hide-session`, `bubble-restored-next-keyboard`.
+
 ## TipVoice 0.1.3 — endpoint, warm-up, round bubble (device)
 
 1. Update to 0.1.3 (in-app update or the latest release APK).

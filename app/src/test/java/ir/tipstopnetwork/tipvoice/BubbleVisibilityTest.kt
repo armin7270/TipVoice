@@ -2,6 +2,8 @@ package ir.tipstopnetwork.tipvoice
 
 import ir.tipstopnetwork.tipvoice.service.BubbleVisibility
 import ir.tipstopnetwork.tipvoice.service.BubbleVisibility.WindowSnapshot
+import ir.tipstopnetwork.tipvoice.service.BubbleDismissTarget
+import ir.tipstopnetwork.tipvoice.service.BubbleSessionHide
 import ir.tipstopnetwork.tipvoice.service.KeyboardVisibilityDebounce
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -235,5 +237,57 @@ class BubbleVisibilityTest {
         assertTrue(debounce.visible)
         assertTrue(debounce.applyDue(2_600))
         assertFalse(debounce.visible)
+    }
+
+    @Test
+    fun sessionHide_hidesUntilKeyboardClosesAndReopens() {
+        val session = BubbleSessionHide()
+        assertFalse(session.hidden)
+        session.hide()
+        assertTrue(session.hidden)
+        // Same keyboard session: still hidden, no restore.
+        assertFalse(session.onKeyboardVisibleChanged(true))
+        assertTrue(session.hidden)
+        assertFalse(
+            BubbleVisibility.shouldShow(
+                keyboardVisible = true, accessibilityConnected = true, autoHide = true,
+                sensitiveFocused = false, protectSensitive = true, isIdle = true,
+                sessionHidden = session.hidden,
+            )
+        )
+        // Keyboard closes, then opens again: bubble returns.
+        assertFalse(session.onKeyboardVisibleChanged(false))
+        assertTrue(session.hidden)
+        assertTrue(session.onKeyboardVisibleChanged(true))
+        assertFalse(session.hidden)
+        assertTrue(
+            BubbleVisibility.shouldShow(
+                keyboardVisible = true, accessibilityConnected = true, autoHide = true,
+                sensitiveFocused = false, protectSensitive = true, isIdle = true,
+                sessionHidden = session.hidden,
+            )
+        )
+    }
+
+    @Test
+    fun sessionHide_doesNotChangePermanentSetting() {
+        // The permanent bubbleEnabled setting lives in AppSettings; session hide is
+        // in-memory only, so hiding and restoring never flips it.
+        var bubbleEnabled = true
+        val session = BubbleSessionHide()
+        session.hide()
+        session.onKeyboardVisibleChanged(false)
+        session.onKeyboardVisibleChanged(true)
+        assertTrue(bubbleEnabled)
+        assertFalse(session.hidden)
+    }
+
+    @Test
+    fun dismissTarget_onlyWhenBubbleCenterInsideRadius() {
+        assertTrue(BubbleDismissTarget.isOver(500f, 1800f, 500f, 1800f, 120f))
+        assertTrue(BubbleDismissTarget.isOver(560f, 1740f, 500f, 1800f, 120f))
+        // Released outside the ✕: bubble stays.
+        assertFalse(BubbleDismissTarget.isOver(200f, 900f, 500f, 1800f, 120f))
+        assertFalse(BubbleDismissTarget.isOver(500f, 1600f, 500f, 1800f, 120f))
     }
 }

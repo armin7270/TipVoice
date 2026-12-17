@@ -12,7 +12,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -98,6 +100,10 @@ class FloatingBubbleService : Service() {
     // Dictated text whose insert failed: kept on a card with retry/copy so it is never lost.
     private var pendingCardView: View? = null
     @Volatile private var pendingText: String = ""
+
+    // Temporary hide for this keyboard session only (drag onto the ✕); never the permanent setting.
+    private val sessionHide = BubbleSessionHide()
+    private var dismissTargetView: DismissTargetView? = null
 
     private var currentState: BubbleState = BubbleState.IDLE
     private val bubbleStateFlow = MutableStateFlow(BubbleState.IDLE)
@@ -314,21 +320,53 @@ class FloatingBubbleService : Service() {
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (event.rawX - initialTouchX).toInt()
                     val dy = (event.rawY - initialTouchY).toInt()
-                    if (!isDragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
+                    // Dragging is idle-only: while recording/processing a move must not
+                    // disturb dictation, and a tap still stops it.
+                    if (currentState == BubbleState.IDLE &&
+                        !isDragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)
+                    ) {
                         isDragging = true
                         mainHandler.removeCallbacks(longPressRunnable)
+                        LiveLog.add("bubble", "drag-start")
+                        showDismissTarget()
                     }
                     if (isDragging) {
                         params.x = initialX + dx
                         params.y = initialY + dy
                         runCatching { wm.updateViewLayout(container, params) }
                         positionLivePreview()
+                        updateDismissHighlight(params)
                     }
                     true
                 }
 
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     mainHandler.removeCallbacks(longPressRunnable)
+                    if (isDragging) {
+                        val droppedOnDismiss = event.actionMasked == MotionEvent.ACTION_UP &&
+                            isOverDismissTarget(params)
+                        hideDismissTarget()
+                        if (droppedOnDismiss) {
+                            // Hide only for this keyboard session; the permanent
+                            // bubbleEnabled setting is untouched and the bubble
+                            // returns when the keyboard closes and opens again.
+                            sessionHide.hide()
+                            params.x = initialX
+                            params.y = initialY
+                            runCatching { wm.updateViewLayout(container, params) }
+                            container.visibility = View.GONE
+                            LiveLog.add("bubble", "hide-session")
+                            holdStarted = false
+                            longPressTriggered = false
+                            isDragging = false
+                            return@setOnTouchListener true
+                        }
+                        if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                            params.x = initialX
+                            params.y = initialY
+                            runCatching { wm.updateViewLayout(container, params) }
+                        }
+                    }
                     when (HoldGesture.onRelease(holdStarted, isDragging, longPressTriggered)) {
                         HoldGesture.Press.HOLD_RELEASE_STOP ->
                             if (currentState == BubbleState.RECORDING) stopRecordingAndTranscribe("hold-release")
@@ -345,6 +383,60 @@ class FloatingBubbleService : Service() {
         }
 
         wm.addView(container, params)
+    }
+
+    /** ✕ drop target shown at the bottom centre while the bubble is dragged. */
+    private fun showDismissTarget() {
+        if (dismissTargetView != null) return
+        val wm = windowManager ?: return
+        val density = resources.displayMetrics.density
+        val size = (DISMISS_TARGET_DP * density).toInt()
+        val view = DismissTargetView(this)
+        val params = WindowManager.LayoutParams(
+            size,
+            size,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = (DISMISS_BOTTOM_MARGIN_DP * density).toInt()
+        }
+        dismissTargetView = view
+        runCatching { wm.addView(view, params) }.onFailure { dismissTargetView = null }
+    }
+
+    private fun hideDismissTarget() {
+        val view = dismissTargetView ?: return
+        runCatching { windowManager?.removeView(view) }
+        dismissTargetView = null
+    }
+
+    private fun dismissTargetCenter(): Pair<Float, Float> {
+        val dm = resources.displayMetrics
+        val density = dm.density
+        val size = DISMISS_TARGET_DP * density
+        val centerX = dm.widthPixels / 2f
+        val centerY = dm.heightPixels - DISMISS_BOTTOM_MARGIN_DP * density - size / 2f
+        return centerX to centerY
+    }
+
+    private fun isOverDismissTarget(params: WindowManager.LayoutParams): Boolean {
+        val (targetX, targetY) = dismissTargetCenter()
+        val radius = DISMISS_DROP_RADIUS_DP * resources.displayMetrics.density
+        return BubbleDismissTarget.isOver(
+            bubbleCenterX = params.x + params.width / 2f,
+            bubbleCenterY = params.y + params.height / 2f,
+            targetCenterX = targetX,
+            targetCenterY = targetY,
+            radiusPx = radius,
+        )
+    }
+
+    private fun updateDismissHighlight(params: WindowManager.LayoutParams) {
+        dismissTargetView?.highlighted = isOverDismissTarget(params)
     }
 
     private fun showProfilePickerOverlay() {
@@ -485,6 +577,9 @@ class FloatingBubbleService : Service() {
                         updateNotification(getString(R.string.notification_text))
                     }
                 }
+                if (sessionHide.onKeyboardVisibleChanged(keyboardVisible)) {
+                    LiveLog.add("bubble", "bubble-restored-next-keyboard")
+                }
                 val visible = BubbleVisibility.shouldShow(
                     keyboardVisible = keyboardVisible,
                     accessibilityConnected = a11yConnected,
@@ -492,6 +587,7 @@ class FloatingBubbleService : Service() {
                     sensitiveFocused = sensitiveFocused,
                     protectSensitive = settings.protectSensitiveFields,
                     isIdle = bubbleState == BubbleState.IDLE,
+                    sessionHidden = sessionHide.hidden,
                 )
                 settings to visible
             }.collect { (settings, visible) ->
@@ -1085,6 +1181,7 @@ class FloatingBubbleService : Service() {
     }
 
     private fun removeBubbleOverlay() {
+        hideDismissTarget()
         hideRecordingControls()
         stopLivePreview()
         val view = bubbleView ?: return
@@ -1102,6 +1199,9 @@ class FloatingBubbleService : Service() {
         private const val CHANNEL_ID = "tipvoice_bubble"
         private const val NOTIFICATION_ID = 1001
         private const val LONG_PRESS_MS = 500L
+        private const val DISMISS_TARGET_DP = 72f
+        private const val DISMISS_BOTTOM_MARGIN_DP = 56f
+        private const val DISMISS_DROP_RADIUS_DP = 72f
         // TipsTopNetwork brand tokens for the live-preview card (dark surface / primary text / accent border).
         private const val LIVE_PREVIEW_BG_COLOR = 0xFF131C2E.toInt()
         private const val LIVE_PREVIEW_TEXT_COLOR = 0xFFE8EEF7.toInt()
