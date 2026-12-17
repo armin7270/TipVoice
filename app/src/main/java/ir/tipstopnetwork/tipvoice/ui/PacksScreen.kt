@@ -46,10 +46,10 @@ fun PacksScreen(
     selectedPackId: String? = null,
     onSelect: ((ModelPack) -> Unit)? = null,
 ) {
-    GlassScreen(title = "Language packs", onBack = onBack) {
+    GlassScreen(title = t("پک‌های زبان", "Language packs"), onBack = onBack) {
         Text(
-            if (onSelect != null) "Pick the pack this profile uses. Speech is recognised on this phone; audio never leaves it."
-            else "Speech is recognised on this phone with a downloaded pack. Audio never leaves it.",
+            if (onSelect != null) t("پکی را که این پروفایل استفاده می‌کند انتخاب کن. صدا روی همین گوشی و به‌صورت آفلاین شناخته می‌شود و هرگز از گوشی بیرون نمی‌رود؛ این حالت پیش‌فرض است.", "Pick the pack this profile uses. Speech is recognised on this phone; audio never leaves it.")
+            else t("صدا با پک دانلودشده روی همین گوشی و به‌صورت آفلاین شناخته می‌شود و هرگز از گوشی بیرون نمی‌رود؛ این حالت پیش‌فرض است و به سرور نیازی ندارد.", "Speech is recognised on this phone with a downloaded pack. Audio never leaves it."),
             style = MaterialTheme.typography.bodyMedium,
             color = Hd.colors.textSecondary,
         )
@@ -68,9 +68,14 @@ fun PacksScreen(
             }
         }
         Text(
-            "Using ${ModelPacks.formatMb(usedBytes)} on this phone. Packs are downloaded only when you tap Download, " +
-                "checked against a fixed SHA-256 and kept in TipVoice's private storage. Models: tinyasr " +
-                "(GPL-3.0-or-later) with Silero VAD (MIT).",
+            t(
+                "در حال استفاده از ${ModelPacks.formatMb(usedBytes)} روی این گوشی. پک‌ها فقط وقتی روی «دانلود» بزنی دانلود می‌شوند، " +
+                    "با SHA-256 ثابت بررسی می‌شوند و در حافظهٔ خصوصی TipVoice می‌مانند. مدل‌ها: tinyasr " +
+                    "(GPL-3.0-or-later) با Silero VAD (MIT).",
+                "Using ${ModelPacks.formatMb(usedBytes)} on this phone. Packs are downloaded only when you tap Download, " +
+                    "checked against a fixed SHA-256 and kept in TipVoice's private storage. Models: tinyasr " +
+                    "(GPL-3.0-or-later) with Silero VAD (MIT)."
+            ),
             style = MaterialTheme.typography.bodySmall,
             color = Hd.colors.textTertiary,
         )
@@ -93,8 +98,8 @@ private fun PackRow(
                 Text(PackLabels.title(pack), style = MaterialTheme.typography.titleMedium)
                 Text(PackLabels.subtitle(pack), style = MaterialTheme.typography.bodySmall, color = Hd.colors.textSecondary)
             }
-            if (selected) StatusPill("In use")
-            else if (status is PackStatus.Installed) StatusPill("Downloaded", accent = false)
+            if (selected) StatusPill(t("در حال استفاده", "In use"))
+            else if (status is PackStatus.Installed) StatusPill(t("دانلود شده", "Downloaded"), accent = false)
         }
         when (status) {
             is PackStatus.Downloading -> {
@@ -105,7 +110,7 @@ private fun PackRow(
                     trackColor = Hd.colors.divider,
                 )
                 Text(
-                    "${ModelPacks.formatMb(status.doneBytes)} of ${ModelPacks.formatMb(status.totalBytes)} · ${(status.fraction * 100).toInt()}%",
+                    t("${ModelPacks.formatMb(status.doneBytes)} از ${ModelPacks.formatMb(status.totalBytes)} · ${(status.fraction * 100).toInt()}%", "${ModelPacks.formatMb(status.doneBytes)} of ${ModelPacks.formatMb(status.totalBytes)} · ${(status.fraction * 100).toInt()}%"),
                     style = MaterialTheme.typography.bodySmall,
                     color = Hd.colors.textSecondary,
                 )
@@ -115,14 +120,14 @@ private fun PackRow(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             when (status) {
-                is PackStatus.Downloading -> OutlinedButton(onClick = onCancel) { Text("Cancel") }
+                is PackStatus.Downloading -> OutlinedButton(onClick = onCancel) { Text(t("لغو", "Cancel")) }
                 is PackStatus.Installed -> {
-                    if (onSelect != null && !selected) Button(onClick = onSelect) { Text("Use") }
-                    TextButton(onClick = onDelete) { Text("Delete") }
+                    if (onSelect != null && !selected) Button(onClick = onSelect) { Text(t("استفاده کن", "Use")) }
+                    TextButton(onClick = onDelete) { Text(t("حذف", "Delete")) }
                 }
                 else -> {
                     Button(onClick = { onDownload(); onSelect?.invoke() }) {
-                        Text(if (onSelect != null) "Download and use" else "Download")
+                        Text(if (onSelect != null) t("دانلود و استفاده", "Download and use") else t("دانلود", "Download"))
                     }
                 }
             }
@@ -146,11 +151,11 @@ fun LanguageSetupCard(
     val onDevice = profiles.filter { it.isOnDevice }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Your languages", style = MaterialTheme.typography.titleMedium)
+            Text(t("زبان‌های تو", "Your languages"), style = MaterialTheme.typography.titleMedium)
             if (onDevice.isNotEmpty() || profiles.isNotEmpty()) {
                 if (onDevice.isEmpty()) {
                     Text(
-                        "You use your own server. You can add a pack for this phone any time in Settings.",
+                        t("الان از «سرور خودت» استفاده می‌کنی؛ این حالت اختیاری است. هر وقت خواستی می‌توانی در تنظیمات برای روی گوشی (آفلاین) هم پک اضافه کنی.", "You use your own server. You can add a pack for this phone any time in Settings."),
                         style = MaterialTheme.typography.bodySmall,
                         color = Hd.colors.textSecondary,
                     )
@@ -161,8 +166,12 @@ fun LanguageSetupCard(
                 return@Column
             }
             Text(
-                "Pick the languages you dictate in. TipVoice downloads a pack for them and recognises speech on this phone. " +
-                    "You can add your own server later in Settings.",
+                t(
+                    "زبان‌هایی را که با آن‌ها دیکته می‌کنی انتخاب کن. پروفایل فارسی آفلاین حالت پیش‌فرض است: برای فارسی (و انگلیسی) پک en-fa دانلود می‌شود و صدا روی همین گوشی و بدون اینترنت شناخته می‌شود. " +
+                        "«سرور خودت» اختیاری و به‌صورت پیش‌فرض خاموش است؛ فقط اگر سرور خودت را داری، بعداً در تنظیمات می‌توانی اضافه‌اش کنی.",
+                    "Pick the languages you dictate in. TipVoice downloads a pack for them and recognises speech on this phone. " +
+                        "You can add your own server later in Settings."
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = Hd.colors.textSecondary,
             )
@@ -180,13 +189,13 @@ fun LanguageSetupCard(
             if (plan.isNotEmpty()) {
                 val bytes = plan.sumOf { it.first.downloadBytes } + ModelPacks.vad.downloadBytes
                 Text(
-                    "Downloads ${plan.joinToString(", ") { PackLabels.title(it.first) }}: ${ModelPacks.formatMb(bytes)}.",
+                    t("دانلود ${plan.joinToString(", ") { PackLabels.title(it.first) }}: ${ModelPacks.formatMb(bytes)}.", "Downloads ${plan.joinToString(", ") { PackLabels.title(it.first) }}: ${ModelPacks.formatMb(bytes)}."),
                     style = MaterialTheme.typography.bodySmall,
                     color = Hd.colors.textSecondary,
                 )
             }
             Button(onClick = { onDownload(chosen) }, enabled = plan.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
-                Text("Download")
+                Text(t("دانلود", "Download"))
             }
         }
     }
@@ -205,14 +214,14 @@ private fun PackProgressLine(pack: ModelPack, status: PackStatus) {
                     trackColor = Hd.colors.divider,
                 )
                 Text(
-                    "${ModelPacks.formatMb(status.doneBytes)} of ${ModelPacks.formatMb(status.totalBytes)}",
+                    t("${ModelPacks.formatMb(status.doneBytes)} از ${ModelPacks.formatMb(status.totalBytes)}", "${ModelPacks.formatMb(status.doneBytes)} of ${ModelPacks.formatMb(status.totalBytes)}"),
                     style = MaterialTheme.typography.bodySmall,
                     color = Hd.colors.textSecondary,
                 )
             }
-            PackStatus.Installed -> Text("Ready", style = MaterialTheme.typography.bodySmall, color = Hd.colors.success)
+            PackStatus.Installed -> Text(t("آماده است", "Ready"), style = MaterialTheme.typography.bodySmall, color = Hd.colors.success)
             is PackStatus.Failed -> Text(status.message, style = MaterialTheme.typography.bodySmall, color = Hd.colors.danger)
-            PackStatus.NotInstalled -> Text("Not downloaded. Open Settings → Language packs.", style = MaterialTheme.typography.bodySmall, color = Hd.colors.textSecondary)
+            PackStatus.NotInstalled -> Text(t("دانلود نشده است. از تنظیمات، بخش «پک‌های زبان» را باز کن.", "Not downloaded. Open Settings → Language packs."), style = MaterialTheme.typography.bodySmall, color = Hd.colors.textSecondary)
         }
     }
 }
@@ -221,15 +230,20 @@ private fun PackProgressLine(pack: ModelPack, status: PackStatus) {
 @Composable
 fun EngineChooser(engine: ir.tipstopnetwork.tipvoice.data.SpeechEngine, onChange: (ir.tipstopnetwork.tipvoice.data.SpeechEngine) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Speech engine", style = MaterialTheme.typography.labelLarge)
+        Text(t("موتور تشخیص صدا", "Speech engine"), style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ir.tipstopnetwork.tipvoice.data.SpeechEngine.entries.forEach { e ->
-                FilterChip(selected = engine == e, onClick = { onChange(e) }, label = { Text(e.label) })
+                FilterChip(selected = engine == e, onClick = { onChange(e) }, label = {
+                    Text(
+                        if (e == ir.tipstopnetwork.tipvoice.data.SpeechEngine.ON_DEVICE) t("روی گوشی (آفلاین، پیش‌فرض)", "On this phone")
+                        else t("سرور خودت (اختیاری)", "Own server")
+                    )
+                })
             }
         }
         Text(
-            if (engine == ir.tipstopnetwork.tipvoice.data.SpeechEngine.ON_DEVICE) "Recognises speech on this phone with a downloaded language pack. Works offline."
-            else "Sends audio to your own OpenAI-compatible speech server.",
+            if (engine == ir.tipstopnetwork.tipvoice.data.SpeechEngine.ON_DEVICE) t("صدا را با پک زبان دانلودشده روی همین گوشی می‌شناسد و آفلاین کار می‌کند؛ این حالت پیش‌فرض است.", "Recognises speech on this phone with a downloaded language pack. Works offline.")
+            else t("صدا را به سرور تشخیص صدای خودت (سازگار با OpenAI) می‌فرستد. این حالت اختیاری و به‌صورت پیش‌فرض خاموش است و فقط اگر سرور خودت را داری لازم می‌شود.", "Sends audio to your own OpenAI-compatible speech server."),
             style = MaterialTheme.typography.bodySmall,
             color = Hd.colors.textSecondary,
         )
@@ -241,11 +255,11 @@ fun EngineChooser(engine: ir.tipstopnetwork.tipvoice.data.SpeechEngine, onChange
 fun ProfilePackRow(packId: String, status: PackStatus?, onClick: () -> Unit) {
     val pack = ModelPacks.find(packId)
     val state = when {
-        pack == null -> "Choose"
+        pack == null -> t("انتخاب کن", "Choose")
         status is PackStatus.Downloading -> "${(status.fraction * 100).toInt()}%"
-        status is PackStatus.Installed -> "Ready"
-        status is PackStatus.Failed -> "Failed"
-        else -> "Download"
+        status is PackStatus.Installed -> t("آماده است", "Ready")
+        status is PackStatus.Failed -> t("ناموفق", "Failed")
+        else -> t("دانلود", "Download")
     }
     Row(
         Modifier.fillMaxWidth().clickableRow(onClick),
@@ -253,9 +267,9 @@ fun ProfilePackRow(packId: String, status: PackStatus?, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text("Language pack", style = MaterialTheme.typography.titleMedium)
+            Text(t("پک زبان", "Language pack"), style = MaterialTheme.typography.titleMedium)
             Text(
-                pack?.let { "${PackLabels.title(it)} · ${ModelPacks.formatMb(it.downloadBytes)}" } ?: "No pack chosen yet",
+                pack?.let { "${PackLabels.title(it)} · ${ModelPacks.formatMb(it.downloadBytes)}" } ?: t("هنوز پکی انتخاب نشده", "No pack chosen yet"),
                 style = MaterialTheme.typography.bodySmall,
                 color = Hd.colors.textSecondary,
             )

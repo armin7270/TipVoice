@@ -68,9 +68,9 @@ fun StylesScreen(
     var addingTo by rememberSaveable { mutableStateOf(initialAddApp) }
 
     Box(Modifier.fillMaxSize()) {
-        GlassScreen(title = "Writing style", onBack = onBack) {
+        GlassScreen(title = t("سبک نگارش", "Writing style"), onBack = onBack) {
             Text(
-                "Choose how dictation reads in each kind of app. Style changes capitals and punctuation, and with AI Cleanup on it also adjusts the wording. Works in English and Persian.",
+                t("انتخاب کنید دیکته در هر نوع برنامه چطور خوانده شود. سبک، حروف بزرگ و نشانه‌گذاری را تغییر می‌دهد و با روشن بودن پاک‌سازی با هوش مصنوعی، واژه‌ها را هم تنظیم می‌کند. در انگلیسی و فارسی کار می‌کند.", "Choose how dictation reads in each kind of app. Style changes capitals and punctuation, and with AI Cleanup on it also adjusts the wording. Works in English and Persian."),
                 style = MaterialTheme.typography.bodyMedium,
                 color = Hd.colors.textSecondary,
             )
@@ -90,17 +90,17 @@ fun StylesScreen(
                         }
                         ExampleBox(StyleExamples.english(style), rtl = false)
                         if (category != AppCategory.OTHER) {
-                            Text("Applies to", style = MaterialTheme.typography.labelMedium, color = Hd.colors.textSecondary)
+                            Text(t("اعمال می‌شود برای", "Applies to"), style = MaterialTheme.typography.labelMedium, color = Hd.colors.textSecondary)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 KnownApps.builtInIn(category).filter { styles.customApps[it] == null }.forEach { AppChip(KnownApps.labelOf(it), null) }
                                 styles.customAppsIn(category).forEach { pkg ->
                                     AppChip(KnownApps.labelOf(pkg)) { onChange(styles.withoutApp(pkg)) }
                                 }
-                                AppChip("+ Add app", onClick = { addingTo = category })
+                                AppChip(t("+ افزودن برنامه", "+ Add app"), onClick = { addingTo = category })
                             }
                         } else {
                             Text(
-                                "Every app not listed under another category.",
+                                t("هر برنامه‌ای که زیر دستهٔ دیگری فهرست نشده باشد.", "Every app not listed under another category."),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Hd.colors.textSecondary,
                             )
@@ -108,7 +108,7 @@ fun StylesScreen(
                                 styles.customAppsIn(category).forEach { pkg ->
                                     AppChip(KnownApps.labelOf(pkg)) { onChange(styles.withoutApp(pkg)) }
                                 }
-                                AppChip("+ Add app", onClick = { addingTo = category })
+                                AppChip(t("+ افزودن برنامه", "+ Add app"), onClick = { addingTo = category })
                             }
                         }
                     }
@@ -162,7 +162,7 @@ private fun AppChip(label: String, onRemove: (() -> Unit)? = null, onClick: (() 
         Text(label, style = MaterialTheme.typography.labelLarge, color = if (onClick != null) c.accent else c.textPrimary)
         if (onRemove != null) {
             androidx.compose.material3.IconButton(onClick = onRemove, modifier = Modifier.padding(0.dp)) {
-                Icon(Icons.Default.Close, contentDescription = "Remove $label", tint = c.textSecondary)
+                Icon(Icons.Default.Close, contentDescription = t("حذف $label", "Remove $label"), tint = c.textSecondary)
             }
         }
     }
@@ -173,8 +173,8 @@ private fun AppChip(label: String, onRemove: (() -> Unit)? = null, onClick: (() 
 fun StylePickerDialog(category: AppCategory, current: WritingStyle, onSave: (WritingStyle) -> Unit, onDismiss: () -> Unit) {
     var selected by rememberSaveable { mutableStateOf(current) }
     CompactDialog(
-        title = "${category.label} style",
-        confirmLabel = "Save",
+        title = t("سبک ${category.label}", "${category.label} style"),
+        confirmLabel = t("ذخیره", "Save"),
         confirmEnabled = true,
         onConfirm = { onSave(selected) },
         onDismiss = onDismiss,
@@ -212,7 +212,7 @@ fun StylePickerDialog(category: AppCategory, current: WritingStyle, onSave: (Wri
                 }
             }
             Text(
-                "Examples are illustrative; AI Cleanup wording depends on your model.",
+                t("مثال‌ها برای نشان دادن هستند؛ واژه‌بندی پاک‌سازی با هوش مصنوعی به مدل شما بستگی دارد.", "Examples are illustrative; AI Cleanup wording depends on your model."),
                 style = MaterialTheme.typography.labelSmall,
                 color = Hd.colors.textTertiary,
             )
@@ -225,8 +225,8 @@ fun AddAppDialog(category: AppCategory, lastDictatedApp: String?, onAdd: (String
     var pkg by remember { mutableStateOf("") }
     val valid = KnownApps.isValidPackage(pkg.trim())
     CompactDialog(
-        title = "Add app to ${category.label}",
-        confirmLabel = "Add",
+        title = t("افزودن برنامه به ${category.label}", "Add app to ${category.label}"),
+        confirmLabel = t("افزودن", "Add"),
         confirmEnabled = valid,
         onConfirm = { onAdd(pkg.trim()) },
         onDismiss = onDismiss,
@@ -234,16 +234,16 @@ fun AddAppDialog(category: AppCategory, lastDictatedApp: String?, onAdd: (String
         OutlinedTextField(
             value = pkg,
             onValueChange = { pkg = it },
-            label = { Text("Package name") },
+            label = { Text(t("نام بسته (پکیج)", "Package name")) },
             placeholder = { Text("com.example.app") },
             singleLine = true,
             isError = pkg.isNotBlank() && !valid,
-            supportingText = { Text("TipVoice cannot list your apps. Use the app you last dictated into, or type its package name.") },
+            supportingText = { Text(t("TipVoice نمی‌تواند برنامه‌هایتان را فهرست کند. از برنامه‌ای که آخرین بار در آن دیکته کرده‌اید استفاده کنید یا نام بسته‌اش را تایپ کنید.", "TipVoice cannot list your apps. Use the app you last dictated into, or type its package name.")) },
             modifier = Modifier.fillMaxWidth(),
             colors = themedFieldColors(),
         )
         if (!lastDictatedApp.isNullOrBlank()) {
-            TextButton(onClick = { pkg = lastDictatedApp }) { Text("Use last dictated app: ${KnownApps.labelOf(lastDictatedApp)}") }
+            TextButton(onClick = { pkg = lastDictatedApp }) { Text(t("استفاده از آخرین برنامهٔ دیکته: ${KnownApps.labelOf(lastDictatedApp)}", "Use last dictated app: ${KnownApps.labelOf(lastDictatedApp)}")) }
         }
     }
 }

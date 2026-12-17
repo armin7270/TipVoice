@@ -52,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import ir.tipstopnetwork.tipvoice.ui.t
 import ir.tipstopnetwork.tipvoice.ui.theme.Hd
 import ir.tipstopnetwork.tipvoice.ui.theme.HdMotion
 import ir.tipstopnetwork.tipvoice.ui.theme.HdRadius
@@ -324,7 +325,7 @@ fun GlassScreen(
 @Composable
 fun BackButton(onBack: () -> Unit, modifier: Modifier = Modifier) {
     IconButton(onClick = onBack, modifier = modifier) {
-        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Hd.colors.textPrimary)
+        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = t("بازگشت", "Back"), tint = Hd.colors.textPrimary)
     }
 }
 

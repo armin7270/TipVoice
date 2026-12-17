@@ -52,22 +52,22 @@ fun DictionaryScreen(
 
     Box(Modifier.fillMaxSize()) {
     GlassScreen(
-        title = "Dictionary",
+        title = t("واژه‌نامه", "Dictionary"),
         onBack = onBack,
-        floatingAction = { AddFab(onClick = { showAdd = true }, contentDescription = "Add word") },
+        floatingAction = { AddFab(onClick = { showAdd = true }, contentDescription = t("افزودن واژه", "Add word")) },
     ) {
         Text(
-            "Names and jargon TipVoice should spell correctly. They are sent as a hint to your speech server.",
+            t("نام‌ها و اصطلاحاتی که TipVoice باید درست بنویسد. این‌ها به‌عنوان راهنما برای سرور گفتار شما فرستاده می‌شوند.", "Names and jargon TipVoice should spell correctly. They are sent as a hint to your speech server."),
             style = MaterialTheme.typography.bodyMedium,
             color = Hd.colors.textSecondary,
         )
-        if (terms.isNotEmpty()) SearchField(query, { query = it }, "Search words")
+        if (terms.isNotEmpty()) SearchField(query, { query = it }, t("جستجوی واژه‌ها", "Search words"))
         when {
             terms.isEmpty() -> EmptyState(
-                "No words yet",
-                "Add names, products or jargon so they are transcribed the way you write them.",
+                t("هنوز واژه‌ای نیست", "No words yet"),
+                t("نام‌ها، محصولات یا اصطلاحات را اضافه کنید تا همان‌طور که می‌نویسید رونویسی شوند.", "Add names, products or jargon so they are transcribed the way you write them."),
             )
-            shown.isEmpty() -> EmptyState("No matches", "Nothing in your dictionary matches \"${query.trim()}\".")
+            shown.isEmpty() -> EmptyState(t("نتیجه‌ای پیدا نشد", "No matches"), t("هیچ واژه‌ای در واژه‌نامه‌تان با «${query.trim()}» جور نیست.", "Nothing in your dictionary matches \"${query.trim()}\"."))
             else -> Card(Modifier.fillMaxWidth()) {
                 shown.forEachIndexed { index, term ->
                     if (index > 0) HorizontalDivider(color = Hd.colors.divider, modifier = Modifier.padding(horizontal = 16.dp))
@@ -78,7 +78,7 @@ fun DictionaryScreen(
                     ) {
                         Text(term, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                         IconButton(onClick = { onTermsChange(ListEditing.removeTerm(terms, term)) }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Remove $term", tint = Hd.colors.textSecondary)
+                            Icon(Icons.Default.Delete, contentDescription = t("حذف $term", "Remove $term"), tint = Hd.colors.textSecondary)
                         }
                     }
                 }
@@ -100,8 +100,8 @@ fun AddWordDialog(existing: List<String>, onAdd: (List<String>) -> Unit, onDismi
     val result = ListEditing.addTerm(existing, text)
     val error = (result as? EditResult.Rejected)?.reason?.takeIf { text.isNotBlank() }
     CompactDialog(
-        title = "Add word",
-        confirmLabel = "Add",
+        title = t("افزودن واژه", "Add word"),
+        confirmLabel = t("افزودن", "Add"),
         confirmEnabled = result is EditResult.Ok,
         onConfirm = { (result as? EditResult.Ok)?.let { onAdd(it.list) } },
         onDismiss = onDismiss,
@@ -109,7 +109,7 @@ fun AddWordDialog(existing: List<String>, onAdd: (List<String>) -> Unit, onDismi
         OutlinedTextField(
             value = text,
             onValueChange = { text = it },
-            label = { Text("Word or name") },
+            label = { Text(t("واژه یا نام", "Word or name")) },
             singleLine = true,
             isError = error != null,
             supportingText = error?.let { { Text(it) } },
@@ -134,22 +134,22 @@ fun SnippetsScreen(
 
     Box(Modifier.fillMaxSize()) {
     GlassScreen(
-        title = "Snippets",
+        title = t("متن‌های آماده", "Snippets"),
         onBack = onBack,
-        floatingAction = { AddFab(onClick = { editing = null; dialogOpen = true }, contentDescription = "Add snippet") },
+        floatingAction = { AddFab(onClick = { editing = null; dialogOpen = true }, contentDescription = t("افزودن متن آماده", "Add snippet")) },
     ) {
         Text(
-            "Say a short trigger phrase and TipVoice types the full text instead.",
+            t("یک عبارت کوتاه بگویید تا TipVoice متن کامل را به‌جای آن تایپ کند.", "Say a short trigger phrase and TipVoice types the full text instead."),
             style = MaterialTheme.typography.bodyMedium,
             color = Hd.colors.textSecondary,
         )
-        if (snippets.isNotEmpty()) SearchField(query, { query = it }, "Search snippets")
+        if (snippets.isNotEmpty()) SearchField(query, { query = it }, t("جستجوی متن‌های آماده", "Search snippets"))
         when {
             snippets.isEmpty() -> EmptyState(
-                "No snippets yet",
-                "Save things you type often, like an email address or a sign-off, and trigger them by voice.",
+                t("هنوز متن آماده‌ای نیست", "No snippets yet"),
+                t("چیزهایی را که زیاد تایپ می‌کنید، مثل نشانی ایمیل یا امضای پایانی، ذخیره کنید و با صدا فعالشان کنید.", "Save things you type often, like an email address or a sign-off, and trigger them by voice."),
             )
-            shown.isEmpty() -> EmptyState("No matches", "No snippet matches \"${query.trim()}\".")
+            shown.isEmpty() -> EmptyState(t("نتیجه‌ای پیدا نشد", "No matches"), t("هیچ متن آماده‌ای با «${query.trim()}» جور نیست.", "No snippet matches \"${query.trim()}\"."))
             else -> Card(Modifier.fillMaxWidth()) {
                 shown.forEachIndexed { index, snippet ->
                     if (index > 0) HorizontalDivider(color = Hd.colors.divider, modifier = Modifier.padding(horizontal = 16.dp))
@@ -170,7 +170,7 @@ fun SnippetsScreen(
                             )
                         }
                         IconButton(onClick = { onSnippetsChange(ListEditing.removeSnippet(snippets, snippet)) }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Remove ${snippet.trigger}", tint = Hd.colors.textSecondary)
+                            Icon(Icons.Default.Delete, contentDescription = t("حذف ${snippet.trigger}", "Remove ${snippet.trigger}"), tint = Hd.colors.textSecondary)
                         }
                     }
                 }
@@ -199,8 +199,8 @@ fun SnippetDialog(
     val result = ListEditing.saveSnippet(snippets, trigger, expansion, editing)
     val error = (result as? EditResult.Rejected)?.reason?.takeIf { trigger.isNotBlank() && expansion.isNotBlank() }
     CompactDialog(
-        title = if (editing == null) "Add snippet" else "Edit snippet",
-        confirmLabel = if (editing == null) "Add" else "Save",
+        title = if (editing == null) t("افزودن متن آماده", "Add snippet") else t("ویرایش متن آماده", "Edit snippet"),
+        confirmLabel = if (editing == null) t("افزودن", "Add") else t("ذخیره", "Save"),
         confirmEnabled = result is EditResult.Ok,
         onConfirm = { (result as? EditResult.Ok)?.let { onSave(it.list) } },
         onDismiss = onDismiss,
@@ -208,7 +208,7 @@ fun SnippetDialog(
         OutlinedTextField(
             value = trigger,
             onValueChange = { trigger = it },
-            label = { Text("Trigger phrase") },
+            label = { Text(t("عبارت فعال‌ساز", "Trigger phrase")) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
             colors = themedFieldColors(),
@@ -216,7 +216,7 @@ fun SnippetDialog(
         OutlinedTextField(
             value = expansion,
             onValueChange = { expansion = it },
-            label = { Text("Text to insert") },
+            label = { Text(t("متنی که درج می‌شود", "Text to insert")) },
             isError = error != null,
             supportingText = error?.let { { Text(it) } },
             minLines = 2,

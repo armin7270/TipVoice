@@ -21,6 +21,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.remember
+import ir.tipstopnetwork.tipvoice.ui.t
 import ir.tipstopnetwork.tipvoice.ui.theme.Hd
 import ir.tipstopnetwork.tipvoice.ui.theme.HdRadius
 
@@ -69,7 +70,7 @@ fun CompactDialogCard(
         Text(title, style = MaterialTheme.typography.titleLarge, color = Hd.colors.textPrimary)
         content()
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(t("لغو", "Cancel")) }
             Button(onClick = onConfirm, enabled = confirmEnabled) { Text(confirmLabel) }
         }
     }

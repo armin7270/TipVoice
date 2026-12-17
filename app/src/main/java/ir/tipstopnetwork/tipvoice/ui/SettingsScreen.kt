@@ -53,6 +53,8 @@ import ir.tipstopnetwork.tipvoice.BuildConfig
 import ir.tipstopnetwork.tipvoice.data.AppSettings
 import ir.tipstopnetwork.tipvoice.version.AppVersion
 import ir.tipstopnetwork.tipvoice.data.LastDictationDebugStore
+import ir.tipstopnetwork.tipvoice.data.LiveLog
+import android.content.Intent
 import ir.tipstopnetwork.tipvoice.data.AuthType
 import ir.tipstopnetwork.tipvoice.data.LanguageOption
 import ir.tipstopnetwork.tipvoice.data.Languages
@@ -181,7 +183,7 @@ fun SettingsScreen(
     val urlValidationError = remember(baseUrl, editingOnDevice) {
         when {
             editingOnDevice -> null
-            baseUrl.isBlank() -> "Enter your server URL."
+            baseUrl.isBlank() -> t("نشانی سرورت را وارد کن.", "Enter your server URL.")
             else -> runCatching { UrlPolicy.validateUrl(baseUrl) }.exceptionOrNull()?.message
         }
     }
@@ -223,7 +225,7 @@ fun SettingsScreen(
     if (showPresetDialog) {
         AlertDialog(
             onDismissRequest = { showPresetDialog = false },
-            title = { Text("New profile") },
+            title = { Text(t("پروفایل تازه", "New profile")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
@@ -238,12 +240,12 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
-                            Text("On this phone", style = MaterialTheme.typography.titleSmall)
-                            Text("Download a language pack. Works offline.", style = MaterialTheme.typography.bodySmall)
+                            Text(t("روی گوشی (آفلاین)", "On this phone"), style = MaterialTheme.typography.titleSmall)
+                            Text(t("پک زبان را دانلود کن؛ آفلاین کار می‌کند.", "Download a language pack. Works offline."), style = MaterialTheme.typography.bodySmall)
                         }
                     }
                     Text(
-                        "Or your own server:",
+                        t("یا سرور خودت (اختیاری):", "Or your own server:"),
                         style = MaterialTheme.typography.bodyMedium
                     )
                     ProfilePreset.entries.forEach { preset ->
@@ -268,7 +270,7 @@ fun SettingsScreen(
             confirmButton = {},
             dismissButton = {
                 TextButton(onClick = { showPresetDialog = false }) {
-                    Text("Cancel")
+                    Text(t("لغو", "Cancel"))
                 }
             }
         )
@@ -278,11 +280,90 @@ fun SettingsScreen(
         title = "TipVoice",
         actions = {
             TextButton(onClick = onOpenOnboarding) {
-                Text("Permissions")
+                Text(t("مجوزها", "Permissions"))
             }
         }
     ) {
-            SectionHeader("Profiles", "Each profile runs on this phone or on your own server, with its own languages and cleanup.")
+            // UI language: Persian default, English optional.
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(t("زبان برنامه", "App language"), style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            t("فارسی پیش‌فرض است و راست‌چین نمایش داده می‌شود.", "Persian is the default and is shown right-to-left."),
+                            style = MaterialTheme.typography.bodySmall, color = Hd.colors.textSecondary
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (settings.uiLanguage == "en") {
+                            OutlinedButton(onClick = { scope.launch { repository.setUiLanguage("fa") } }) { Text("فارسی") }
+                            Button(onClick = {}) { Text("English") }
+                        } else {
+                            Button(onClick = {}) { Text("فارسی") }
+                            OutlinedButton(onClick = { scope.launch { repository.setUiLanguage("en") } }) { Text("English") }
+                        }
+                    }
+                }
+            }
+
+            // Persian-first status: active profile + pack, with exact next step.
+            run {
+                val active = settings.activeProfile
+                val pack = active?.takeIf { it.isOnDevice }?.let { ir.tipstopnetwork.tipvoice.engine.ModelPacks.find(it.packId) }
+                val packState = pack?.let { packStatus[it.id] }
+                val packReady = packState is ir.tipstopnetwork.tipvoice.engine.PackStatus.Installed
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            t("فارسی آفلاین روی گوشی", "Offline Persian on this phone"),
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            when {
+                                active == null -> t("هنوز پروفایلی فعال نیست.", "No profile is active yet.")
+                                !active.isOnDevice -> t(
+                                    "پروفایل فعال «${active.name}» روی سرور خودت است؛ سرور اختیاری است و ما هیچ سروری فعال نکرده‌ایم.",
+                                    "The active profile \"${active.name}\" uses your own server; a server is optional and we enabled none."
+                                )
+                                packReady -> t(
+                                    "پروفایل «${active.name}» فعال است و پک فارسی (en-fa) نصب شده؛ کنار Gboard روی حباب بزن و فارسی صحبت کن.",
+                                    "Profile \"${active.name}\" is active and the Persian pack (en-fa) is installed; tap the bubble next to Gboard and speak Persian."
+                                )
+                                else -> t(
+                                    "پروفایل «${active.name}» فعال است ولی پک فارسی (en-fa) هنوز دانلود نشده؛ قدم بعدی: دکمه زیر را بزن و پک را دانلود کن.",
+                                    "Profile \"${active.name}\" is active but the Persian pack (en-fa) is not downloaded yet; next step: tap below and download it."
+                                )
+                            },
+                            style = MaterialTheme.typography.bodySmall, color = Hd.colors.textSecondary
+                        )
+                        if (active?.isOnDevice == true && !packReady) {
+                            Button(onClick = { onOpenPacks(active.id) }, modifier = Modifier.fillMaxWidth()) {
+                                Text(t("دانلود پک فارسی (en-fa)", "Download the Persian pack (en-fa)"))
+                            }
+                        }
+                        Text(
+                            t(
+                                "«روی گوشی» یعنی آفلاین و پیش‌فرض ما؛ صدا از گوشی بیرون نمی‌رود. «سرور خودت» اختیاری و پیش‌فرض خاموش است و فقط وقتی فعال می‌شود که خودت سرور داشته باشی و نشانی‌اش را وارد کنی.",
+                                "\"On this phone\" means offline and is our default; audio never leaves the phone. \"Your own server\" is optional, off by default, and only turns on when you have a server and enter its address."
+                            ),
+                            style = MaterialTheme.typography.bodySmall, color = Hd.colors.textSecondary
+                        )
+                        Text(
+                            t(
+                                "بخش «فایل» برای رونویسی فایل صوتی آماده است: ویس، جلسه یا سخنرانی با پسوند m4a/mp3/ogg/wav را بده تا متن و خروجی بگیری؛ برای دیکته روزانه لازم نیست.",
+                                "The Files tab transcribes ready audio: give it a voice note, meeting or lecture (m4a/mp3/ogg/wav) and get text out; daily dictation does not need it."
+                            ),
+                            style = MaterialTheme.typography.bodySmall, color = Hd.colors.textSecondary
+                        )
+                    }
+                }
+            }
+
+            SectionHeader(t("پروفایل‌ها", "Profiles"), t("هر پروفایل یا «روی گوشی» آفلاین است یا روی «سرور خودت»؛ سرور اختیاری و پیش‌فرض خاموش است.", "Each profile runs on this phone or on your own server, with its own languages and cleanup."))
 
             if (settings.profiles.none { it.isOnDevice }) {
                 Card(modifier = Modifier.fillMaxWidth()) {
@@ -290,17 +371,17 @@ fun SettingsScreen(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("Download a language", style = MaterialTheme.typography.titleMedium)
+                        Text(t("دانلود زبان", "Download a language"), style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Dictate on this phone, with no server. Pick a language pack and TipVoice recognises speech offline.",
+                            t("روی گوشی یعنی بدون سرور و آفلاین؛ پک زبان را دانلود کن تا صدا روی خود گوشی به متن تبدیل شود. این پیش‌فرض ماست.", "Dictate on this phone, with no server. Pick a language pack and TipVoice recognises speech offline."),
                             style = MaterialTheme.typography.bodySmall,
                             color = Hd.colors.textSecondary,
                         )
                         Button(onClick = { onOpenPacks(null) }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Download a language")
+                            Text(t("دانلود زبان", "Download a language"))
                         }
                         TextButton(onClick = onOpenOnboarding) {
-                            Text("Show setup again")
+                            Text(t("نمایش دوباره راه‌اندازی", "Show setup again"))
                         }
                     }
                 }
@@ -317,14 +398,14 @@ fun SettingsScreen(
                             val exported = repository.exportProfilesWithoutSecrets(settings.profiles)
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                             clipboard?.setPrimaryClip(ClipData.newPlainText("TipVoice profiles", exported))
-                            Toast.makeText(context, "Exported profiles JSON (no secrets) to clipboard.", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, t("پروفایل‌ها بدون رازها کپی شدند.", "Exported profiles JSON (no secrets) to clipboard."), Toast.LENGTH_SHORT).show()
                         }) {
-                            Text("Export")
+                            Text(t("خروجی", "Export"))
                         }
                     }
                     Button(onClick = { showPresetDialog = true }) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text(" New")
+                        Text(t(" تازه", " New"))
                     }
                 }
             }
@@ -335,13 +416,13 @@ fun SettingsScreen(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("No profiles yet", style = MaterialTheme.typography.titleMedium)
+                        Text(t("هنوز پروفایلی نیست", "No profiles yet"), style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Download a language pack to dictate on this phone, or add your own server.",
+                            t("برای دیکته روی گوشی پک زبان دانلود کن، یا اگر سرور خودت را داری آن را اضافه کن.", "Download a language pack to dictate on this phone, or add your own server."),
                             style = MaterialTheme.typography.bodySmall
                         )
                         Button(onClick = { showPresetDialog = true }) {
-                            Text("Create First Profile")
+                            Text(t("ساخت پروفایل اول", "Create First Profile"))
                         }
                     }
                 }
@@ -366,7 +447,7 @@ fun SettingsScreen(
                         scope.launch {
                             val ok = repository.setProfileEnabled(id, enabled)
                             if (!ok) {
-                                Toast.makeText(context, "Keep at least one profile on.", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, t("حداقل یک پروفایل باید روشن بماند.", "Keep at least one profile on."), Toast.LENGTH_SHORT).show()
                             }
                         }
                     },
@@ -386,9 +467,9 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text("Languages", style = MaterialTheme.typography.titleMedium)
+                        Text(t("زبان‌ها", "Languages"), style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Lock this profile to one language for the most accurate results, or leave on auto-detect.",
+                            t("برای دقت بیشتر این پروفایل را روی یک زبان قفل کن، یا روی تشخیص خودکار بگذار.", "Lock this profile to one language for the most accurate results, or leave on auto-detect."),
                             style = MaterialTheme.typography.bodySmall,
                             color = Hd.colors.textSecondary
                         )
@@ -403,7 +484,7 @@ fun SettingsScreen(
                 OutlinedTextField(
                     value = profileName,
                     onValueChange = { profileName = it },
-                    label = { Text("Profile Name") },
+                    label = { Text(t("نام پروفایل", "Profile Name")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -412,7 +493,7 @@ fun SettingsScreen(
                 OutlinedTextField(
                     value = baseUrl,
                     onValueChange = { baseUrl = it },
-                    label = { Text("Server URL (${profilePreset.urlPlaceholder})") },
+                    label = { Text(t("نشانی سرور خودت", "Your server URL") + " (${profilePreset.urlPlaceholder})") },
                     singleLine = true,
                     isError = urlValidationError != null,
                     supportingText = urlValidationError?.let { err -> { Text(err) } },
@@ -420,7 +501,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Text("Authentication", style = MaterialTheme.typography.labelLarge)
+                Text(t("احراز هویت", "Authentication"), style = MaterialTheme.typography.labelLarge)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -447,14 +528,14 @@ fun SettingsScreen(
                         OutlinedTextField(
                             value = bearerToken,
                             onValueChange = { bearerToken = it },
-                            label = { Text("Bearer API Key (stored encrypted)") },
+                            label = { Text(t("کلید Bearer (رمزنگاری‌شده ذخیره می‌شود)", "Bearer API Key (stored encrypted)")) },
                             singleLine = true,
                             visualTransformation = if (showSecret) VisualTransformation.None else PasswordVisualTransformation(),
                             trailingIcon = {
                                 IconButton(onClick = { showSecret = !showSecret }) {
                                     Icon(
                                         imageVector = if (showSecret) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                        contentDescription = "Toggle secret visibility"
+                                        contentDescription = t("نمایش یا پنهان‌کردن راز", "Toggle secret visibility")
                                     )
                                 }
                             },
@@ -465,21 +546,21 @@ fun SettingsScreen(
                         OutlinedTextField(
                             value = basicUsername,
                             onValueChange = { basicUsername = it },
-                            label = { Text("HTTP Basic Username") },
+                            label = { Text(t("نام کاربری HTTP Basic", "HTTP Basic Username")) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
                         OutlinedTextField(
                             value = basicPassword,
                             onValueChange = { basicPassword = it },
-                            label = { Text("HTTP Basic Password (stored encrypted)") },
+                            label = { Text(t("رمز HTTP Basic (رمزنگاری‌شده ذخیره می‌شود)", "HTTP Basic Password (stored encrypted)")) },
                             singleLine = true,
                             visualTransformation = if (showSecret) VisualTransformation.None else PasswordVisualTransformation(),
                             trailingIcon = {
                                 IconButton(onClick = { showSecret = !showSecret }) {
                                     Icon(
                                         imageVector = if (showSecret) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                        contentDescription = "Toggle password visibility"
+                                        contentDescription = t("نمایش یا پنهان‌کردن رمز", "Toggle password visibility")
                                     )
                                 }
                             },
@@ -490,21 +571,21 @@ fun SettingsScreen(
                         OutlinedTextField(
                             value = customHeaderName,
                             onValueChange = { customHeaderName = it },
-                            label = { Text("Header Name (e.g. X-API-Key)") },
+                            label = { Text(t("نام هدر (مثل X-API-Key)", "Header Name (e.g. X-API-Key)")) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
                         OutlinedTextField(
                             value = customHeaderValue,
                             onValueChange = { customHeaderValue = it },
-                            label = { Text("Header Value (stored encrypted)") },
+                            label = { Text(t("مقدار هدر (رمزنگاری‌شده ذخیره می‌شود)", "Header Value (stored encrypted)")) },
                             singleLine = true,
                             visualTransformation = if (showSecret) VisualTransformation.None else PasswordVisualTransformation(),
                             trailingIcon = {
                                 IconButton(onClick = { showSecret = !showSecret }) {
                                     Icon(
                                         imageVector = if (showSecret) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                        contentDescription = "Toggle header value visibility"
+                                        contentDescription = t("نمایش یا پنهان‌کردن مقدار هدر", "Toggle header value visibility")
                                     )
                                 }
                             },
@@ -516,7 +597,7 @@ fun SettingsScreen(
                 OutlinedTextField(
                     value = sttModel,
                     onValueChange = { sttModel = it },
-                    label = { Text("STT Model (e.g. whisper-large-v3-turbo)") },
+                    label = { Text(t("مدل تبدیل صدا (مثل whisper-large-v3-turbo)", "STT Model (e.g. whisper-large-v3-turbo)")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -527,9 +608,9 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Trust my own CA (user-added TLS certificates)", style = MaterialTheme.typography.bodyMedium)
+                        Text(t("اعتماد به گواهی TLS خودم", "Trust my own CA (user-added TLS certificates)"), style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            "Off by default. Enable only for private HTTPS servers signed by your own CA.",
+                            t("پیش‌فرض خاموش است؛ فقط برای سرور HTTPS خصوصی با گواهی خودت روشن کن.", "Off by default. Enable only for private HTTPS servers signed by your own CA."),
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -547,9 +628,9 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("AI Cleanup (Optional)", style = MaterialTheme.typography.titleMedium)
+                        Text(t("پاک‌سازی هوشمند (اختیاری)", "AI Cleanup (Optional)"), style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Calls /v1/chat/completions. Falls back to raw text on error or after 3 s.",
+                            t("به /v1/chat/completions وصل می‌شود؛ در خطا یا بعد از ۳ ثانیه متن خام برمی‌گردد.", "Calls /v1/chat/completions. Falls back to raw text on error or after 3 s."),
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -563,7 +644,7 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = llmUrl,
                         onValueChange = { llmUrl = it },
-                        label = { Text("LLM Server URL (e.g. http://100.x.y.z:11434)") },
+                        label = { Text(t("نشانی سرور مدل زبانی (مثل http://100.x.y.z:11434)", "LLM Server URL (e.g. http://100.x.y.z:11434)")) },
                         singleLine = true,
                         isError = llmUrlValidationError != null,
                         supportingText = llmUrlValidationError?.let { err -> { Text(err) } },
@@ -574,14 +655,14 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = llmApiKey,
                         onValueChange = { llmApiKey = it },
-                        label = { Text("LLM API Key (optional, stored encrypted)") },
+                        label = { Text(t("کلید API مدل زبانی (اختیاری، رمزنگاری‌شده)", "LLM API Key (optional, stored encrypted)")) },
                         singleLine = true,
                         visualTransformation = if (showLlmKey) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
                             IconButton(onClick = { showLlmKey = !showLlmKey }) {
                                 Icon(
                                     imageVector = if (showLlmKey) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = "Toggle LLM key visibility"
+                                    contentDescription = t("نمایش یا پنهان‌کردن کلید مدل", "Toggle LLM key visibility")
                                 )
                             }
                         },
@@ -591,7 +672,7 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = llmModel,
                         onValueChange = { llmModel = it },
-                        label = { Text("LLM Model (e.g. qwen2.5:7b)") },
+                        label = { Text(t("مدل زبانی (مثل qwen2.5:7b)", "LLM Model (e.g. qwen2.5:7b)")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -599,13 +680,13 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = llmPrompt,
                         onValueChange = { llmPrompt = it },
-                        label = { Text("Cleanup System Prompt") },
+                        label = { Text(t("پرامپت سیستم پاک‌سازی", "Cleanup System Prompt")) },
                         minLines = 3,
                         modifier = Modifier.fillMaxWidth()
                     )
 
                     TextButton(onClick = { llmPrompt = AppSettings.DEFAULT_CLEANUP_PROMPT }) {
-                        Text("Reset prompt to default")
+                        Text(t("بازنشانی پرامپت", "Reset prompt to default"))
                     }
                 }
 
@@ -625,7 +706,7 @@ fun SettingsScreen(
                             }
                         }
                     ) {
-                        Text("Save Profile")
+                        Text(t("ذخیره پروفایل", "Save Profile"))
                     }
 
                     if (!onDevice) OutlinedButton(
@@ -653,7 +734,7 @@ fun SettingsScreen(
                         if (testingConnection) {
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                         } else {
-                            Text("Test connection")
+                            Text(t("آزمایش اتصال", "Test connection"))
                         }
                     }
 
@@ -664,10 +745,10 @@ fun SettingsScreen(
                             scope.launch {
                                 repository.deleteProfile(idToDelete)
                                 testResult = null
-                                statusBanner = "Profile deleted."
+                                statusBanner = t("پروفایل حذف شد.", "Profile deleted.")
                             }
                         }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Delete profile")
+                            Icon(Icons.Default.Delete, contentDescription = t("حذف پروفایل", "Delete profile"))
                         }
                     }
                 }
@@ -688,7 +769,7 @@ fun SettingsScreen(
             }
 
 
-            SectionHeader("General", "The floating droplet, history and your word lists.")
+            SectionHeader(t("عمومی", "General"), t("حباب شناور، تاریخچه و فهرست‌های واژه.", "The floating droplet, history and your word lists."))
 
             // --- Floating Bubble Control Card ---
             Card(modifier = Modifier.fillMaxWidth()) {
@@ -702,20 +783,21 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Floating Dictation Bubble", style = MaterialTheme.typography.titleMedium)
+                            Text(t("حباب شناور دیکته", "Floating Dictation Bubble") + if (bubbleRunning) t(" · در حال اجرا", " · running") else t(" · متوقف", " · stopped"), style = MaterialTheme.typography.titleMedium)
                             Text(
                                 text = if (a11yConnected) {
-                                    "Tap bubble to dictate; long-press bubble to switch profile."
+                                    t("برای دیکته روی حباب بزن؛ نگه‌داشتن حباب پروفایل را عوض می‌کند.", "Tap bubble to dictate; long-press bubble to switch profile.")
                                 } else {
-                                    "Accessibility not enabled — tap Permissions to set up."
+                                    t("دسترسی‌پذیری فعال نیست؛ از «مجوزها» فعالش کن.", "Accessibility not enabled — tap Permissions to set up.")
                                 },
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
                         Switch(
-                            checked = bubbleRunning,
+                            checked = settings.bubbleEnabled,
                             onCheckedChange = { enable ->
-                                if (enable) FloatingBubbleService.start(context)
+                                scope.launch { repository.setBubbleEnabled(enable) }
+                                if (enable) FloatingBubbleService.startIfReady(context, "settings-switch")
                                 else FloatingBubbleService.stop(context)
                             }
                         )
@@ -727,7 +809,7 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            "Show bubble only when the keyboard is open",
+                            t("حباب فقط وقتی کیبورد باز است دیده شود", "Show bubble only when the keyboard is open"),
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.weight(1f)
                         )
@@ -743,7 +825,7 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            "Auto-stop recording on silence (VAD)",
+                            t("توقف خودکار ضبط با سکوت", "Auto-stop recording on silence (VAD)"),
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.weight(1f)
                         )
@@ -762,10 +844,10 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text("Hold to talk", style = MaterialTheme.typography.titleMedium)
+                        Text(t("نگه‌داشتن برای صحبت", "Hold to talk"), style = MaterialTheme.typography.titleMedium)
                         Text(
                             if (settings.holdToTalk) "Press and hold the droplet to dictate, release to insert. Tap still toggles hands-free. Switch profiles from the notification or the Quick Settings tile."
-                            else "Tap the droplet to start and stop. Turn on to also press and hold for push-to-talk.",
+                            else t("با ضربه شروع و متوقف می‌شود؛ روشن کن تا نگه‌داشتن هم برای صحبت کار کند.", "Tap the droplet to start and stop. Turn on to also press and hold for push-to-talk."),
                             style = MaterialTheme.typography.bodySmall,
                             color = Hd.colors.textSecondary
                         )
@@ -779,8 +861,8 @@ fun SettingsScreen(
 
             Card(modifier = Modifier.fillMaxWidth()) {
                 SwitchRow(
-                    title = "Check and cancel buttons",
-                    subtitle = "While recording in tap mode, show a check to insert and an X to discard. Off by default; not shown with Hold to talk.",
+                    title = t("دکمه‌های تأیید و لغو", "Check and cancel buttons"),
+                    subtitle = t("هنگام ضبط با ضربه، تیک برای درج و ضربدر برای دور انداختن دیده شود. پیش‌فرض خاموش است.", "While recording in tap mode, show a check to insert and an X to discard. Off by default; not shown with Hold to talk."),
                     checked = settings.bubbleControls,
                     onCheckedChange = { scope.launch { repository.setBubbleControls(it) } }
                 )
@@ -799,51 +881,51 @@ fun SettingsScreen(
 
             Card(modifier = Modifier.fillMaxWidth()) {
                 NavRow(
-                    title = "Language packs",
-                    subtitle = "Download or delete the packs that recognise speech on this phone.",
-                    trailing = packStatus.values.count { it is ir.tipstopnetwork.tipvoice.engine.PackStatus.Installed }.let { if (it == 0) "None" else "$it" },
+                    title = t("پک‌های زبان", "Language packs"),
+                    subtitle = t("پک‌هایی که صدا را روی گوشی تشخیص می‌دهند دانلود یا حذف کن.", "Download or delete the packs that recognise speech on this phone."),
+                    trailing = packStatus.values.count { it is ir.tipstopnetwork.tipvoice.engine.PackStatus.Installed }.let { if (it == 0) t("هیچ‌کدام", "None") else "$it" },
                     onClick = { onOpenPacks(null) }
                 )
             }
 
             Card(modifier = Modifier.fillMaxWidth()) {
                 NavRow(
-                    title = "Export and import",
-                    subtitle = "Back up or move dictionary, snippets, profiles and settings.",
+                    title = t("خروجی و ورودی", "Export and import"),
+                    subtitle = t("پشتیبان‌گیری یا انتقال واژه‌نامه، میان‌برها، پروفایل‌ها و تنظیمات.", "Back up or move dictionary, snippets, profiles and settings."),
                     onClick = { onNavigate(Route.BACKUP) }
                 )
             }
 
             Card(modifier = Modifier.fillMaxWidth()) {
                 NavRow(
-                    title = "History",
-                    subtitle = "Optional local list of what you dictated, with a word count.",
-                    trailing = if (settings.historyEnabled) "On" else "Off",
+                    title = t("تاریخچه", "History"),
+                    subtitle = t("فهرست اختیاری و محلی دیکته‌ها با شمارش کلمه.", "Optional local list of what you dictated, with a word count."),
+                    trailing = if (settings.historyEnabled) t("روشن", "On") else t("خاموش", "Off"),
                     onClick = { onNavigate(Route.HISTORY) }
                 )
             }
 
             Card(modifier = Modifier.fillMaxWidth()) {
                 NavRow(
-                    title = "Writing style",
-                    subtitle = "Personal, Work, Email and Other, each with its own tone.",
+                    title = t("سبک نوشتن", "Writing style"),
+                    subtitle = t("شخصی، کاری، ایمیل و دیگر، هرکدام با لحن خودش.", "Personal, Work, Email and Other, each with its own tone."),
                     onClick = { onNavigate(Route.STYLES) }
                 )
             }
 
             Card(modifier = Modifier.fillMaxWidth()) {
                 NavRow(
-                    title = "Cleanup rules",
-                    subtitle = "Self-correction, spoken punctuation and lists, per language.",
-                    trailing = settings.cleanup.languages.sorted().joinToString(" ") { it.uppercase() }.ifEmpty { "Off" },
+                    title = t("قوانین پاک‌سازی", "Cleanup rules"),
+                    subtitle = t("اصلاح خودکار، نشانه‌گذاری گفتاری و فهرست‌ها، برای هر زبان.", "Self-correction, spoken punctuation and lists, per language."),
+                    trailing = settings.cleanup.languages.sorted().joinToString(" ") { it.uppercase() }.ifEmpty { t("خاموش", "Off") },
                     onClick = { onNavigate(Route.CLEANUP) }
                 )
             }
 
             Card(modifier = Modifier.fillMaxWidth()) {
                 NavRow(
-                    title = "Bubble appearance",
-                    subtitle = "Size, opacity and shrink to a dot, with a live preview.",
+                    title = t("ظاهر حباب", "Bubble appearance"),
+                    subtitle = t("اندازه، شفافیت و کوچک‌شدن به نقطه، با پیش‌نمایش زنده.", "Size, opacity and shrink to a dot, with a live preview."),
                     trailing = "${settings.bubble.sizePercent}%",
                     onClick = { onNavigate(Route.BUBBLE) }
                 )
@@ -852,15 +934,15 @@ fun SettingsScreen(
             // --- Dictionary and snippets live on their own screens ---
             Card(modifier = Modifier.fillMaxWidth()) {
                 NavRow(
-                    title = "Dictionary",
-                    subtitle = "Names and jargon to spell correctly.",
+                    title = t("واژه‌نامه", "Dictionary"),
+                    subtitle = t("نام‌ها و اصطلاح‌هایی که باید درست نوشته شوند.", "Names and jargon to spell correctly."),
                     trailing = settings.dictionaryTerms.size.toString(),
                     onClick = { onNavigate(Route.DICTIONARY) }
                 )
                 HorizontalDivider(color = Hd.colors.divider, modifier = Modifier.padding(horizontal = 16.dp))
                 NavRow(
-                    title = "Snippets",
-                    subtitle = "Short trigger phrases that expand to saved text.",
+                    title = t("میان‌برها", "Snippets"),
+                    subtitle = t("عبارت‌های کوتاه که به متن ذخیره‌شده تبدیل می‌شوند.", "Short trigger phrases that expand to saved text."),
                     trailing = settings.snippets.size.toString(),
                     onClick = { onNavigate(Route.SNIPPETS) }
                 )
@@ -873,9 +955,10 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text("Filter bad transcripts", style = MaterialTheme.typography.titleMedium)
+                        Text(t("پالایش متن‌های خراب", "Filter bad transcripts"), style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Collapse runaway repeats (\"that that that\", looping syllables) and drop words in a script outside your selected languages. Short repeats like \"very very\" are kept.",
+                            t("تکرارهای بی‌پایان را جمع می‌کند و واژه‌های خارج از زبان‌های انتخابی را حذف می‌کند؛ تکرار کوتاه مثل «خیلی خیلی» می‌ماند.",
+                              "Collapse runaway repeats and drop words in a script outside your selected languages. Short repeats are kept."),
                             style = MaterialTheme.typography.bodySmall,
                             color = Hd.colors.textSecondary
                         )
@@ -887,7 +970,7 @@ fun SettingsScreen(
                 }
             }
 
-            SectionHeader("Privacy", "TipVoice has no cloud account, analytics or tracking. On-device profiles keep audio on this phone; own-server profiles send it only to your server.")
+            SectionHeader(t("حریم خصوصی", "Privacy"), t("TipVoice حساب ابری، آمارگیری و ردیابی ندارد. پروفایل روی گوشی صدا را روی گوشی نگه می‌دارد؛ پروفایل سرور خودت صدا را فقط به سرور خودت می‌فرستد.", "TipVoice has no cloud account, analytics or tracking. On-device profiles keep audio on this phone; own-server profiles send it only to your server."))
 
             Card(modifier = Modifier.fillMaxWidth()) {
                 Row(
@@ -896,9 +979,9 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text("Protect sensitive fields", style = MaterialTheme.typography.titleMedium)
+                        Text(t("محافظت از فیلدهای حساس", "Protect sensitive fields"), style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Hide the droplet and never record, insert or read text in password, card, PIN and one-time-code fields. Needs the accessibility service.",
+                            t("حباب در فیلد رمز، کارت، پین و کد یک‌بارمصرف پنهان می‌شود و هرگز ضبط یا درج نمی‌کند. به دسترسی‌پذیری نیاز دارد.", "Hide the droplet and never record, insert or read text in password, card, PIN and one-time-code fields. Needs the accessibility service."),
                             style = MaterialTheme.typography.bodySmall,
                             color = Hd.colors.textSecondary
                         )
@@ -910,58 +993,74 @@ fun SettingsScreen(
                 }
             }
 
-            // --- Last Dictation Debug (in-memory only) ---
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Diagnostics (no user text)", style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        "Counts and insertion path only. Your dictated text is never stored here.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
+            // --- Live log (in-memory only, no user text) ---
+            run {
+                val logLines by LiveLog.lines.collectAsStateWithLifecycle()
+                val perm = checkPermissionStatus(context, a11yConnected)
+                val active = settings.activeProfile
+                val packState = active?.takeIf { it.isOnDevice }?.packId?.let { packStatus[it] }
+                fun header() = buildString {
+                    appendLine("TipVoice ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                    appendLine("uiLanguage=${settings.uiLanguage} bubbleEnabled=${settings.bubbleEnabled} bubbleRunning=$bubbleRunning")
+                    appendLine("overlay=${perm.overlayGranted} accessibility=${perm.accessibilityGranted} mic=${perm.microphoneGranted} batteryExempt=${perm.batteryOptimizedExempt}")
+                    appendLine("profile=${active?.name.orEmpty()} engine=${active?.engine} pack=${active?.packId.orEmpty()} packStatus=${packState?.javaClass?.simpleName ?: "none"}")
+                    appendLine("keyboardVisible=${TipVoiceAccessibilityService.isKeyboardVisible.value} sensitive=${TipVoiceAccessibilityService.isSensitiveFocused.value}")
+                    lastDebug?.let { appendLine(it.formatForClipboard()) }
                 }
-                if (lastDebug != null) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            clipboard?.setPrimaryClip(
-                                ClipData.newPlainText("TipVoice diagnostics", lastDebug!!.formatForClipboard())
-                            )
-                            Toast.makeText(context, "Copied diagnostics to clipboard.", Toast.LENGTH_SHORT).show()
-                        }) {
-                            Text("Copy")
-                        }
-                        TextButton(onClick = { LastDictationDebugStore.clear() }) {
-                            Text("Clear")
-                        }
-                    }
-                }
-            }
-
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val dbg = lastDebug
-                    if (dbg == null) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(t("لاگ زنده و تشخیص (بدون متن کاربر)", "Live log and diagnostics (no user text)"), style = MaterialTheme.typography.titleLarge)
                         Text(
-                            "No dictation yet in this session.",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    } else {
-                        Text(
-                            text = dbg.formatForClipboard(),
+                            t("رویدادهای حباب، کیبورد، نشست و درج با زمان؛ متن دیکته‌ات هرگز در لاگ نیست. برای تشخیص مشکل کپی یا اشتراک‌گذاری کن.",
+                              "Bubble, keyboard, session and insertion events with times; your dictated text is never in the log. Copy or share it to diagnose problems."),
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        clipboard?.setPrimaryClip(ClipData.newPlainText("TipVoice live log", LiveLog.snapshotText(header())))
+                        Toast.makeText(context, t("لاگ کپی شد.", "Log copied."), Toast.LENGTH_SHORT).show()
+                    }) { Text(t("کپی لاگ", "Copy log")) }
+                    OutlinedButton(onClick = {
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, "TipVoice live log")
+                            putExtra(Intent.EXTRA_TEXT, LiveLog.snapshotText(header()))
+                        }
+                        context.startActivity(Intent.createChooser(send, t("اشتراک‌گذاری لاگ", "Share log")))
+                    }) { Text(t("اشتراک‌گذاری", "Share")) }
+                    TextButton(onClick = { LiveLog.clear(); LastDictationDebugStore.clear() }) {
+                        Text(t("پاک‌کردن", "Clear"))
+                    }
+                }
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(header(), style = MaterialTheme.typography.bodySmall)
+                        if (logLines.isEmpty()) {
+                            Text(
+                                t("هنوز رویدادی ثبت نشده است؛ حباب را روشن کن و کنار کیبورد امتحان کن.",
+                                  "No events yet; turn the bubble on and try it next to the keyboard."),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        } else {
+                            logLines.takeLast(80).forEach { line ->
+                                Text(line, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
             }
 
-            SectionHeader("به‌روزرسانی · Update", "نسخه تازه از ریلیز رسمی TipVoice با بررسی SHA-256 نصب می‌شود.")
+            SectionHeader(t("به‌روزرسانی", "Update"), t("نسخه تازه از ریلیز رسمی TipVoice با بررسی SHA-256 نصب می‌شود.", "Updates install from the official TipVoice release with SHA-256 verification."))
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -1020,7 +1119,7 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "${AppVersion(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE).footerPrefix()} — Pipeline design inspired by cjpais/Handy (MIT). No cloud SDKs, no analytics.",
+                text = "${AppVersion(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE).footerPrefix()} — " + t("طراحی مسیر از Handy الهام گرفته است (MIT). بدون SDK ابری و آمارگیری.", "Pipeline design inspired by cjpais/Handy (MIT). No cloud SDKs, no analytics."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1042,11 +1141,11 @@ fun SessionLimitRow(seconds: Int, onCommit: (Int) -> Unit) {
     val steps = (SessionLimit.MAX_SECONDS - SessionLimit.MIN_SECONDS) / SessionLimit.STEP_SECONDS - 1
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Session limit", style = MaterialTheme.typography.titleMedium)
+            Text(t("سقف هر نشست", "Session limit"), style = MaterialTheme.typography.titleMedium)
             Text(SessionLimit.format(draft.toInt()), style = MaterialTheme.typography.bodyMedium, color = Hd.colors.accent)
         }
         Text(
-            "TipVoice warns a minute before the limit, then stops and still transcribes what you recorded.",
+            t("یک دقیقه پیش از سقف هشدار می‌دهد، بعد متوقف می‌شود و همان ضبط‌شده را به متن تبدیل می‌کند.", "TipVoice warns a minute before the limit, then stops and still transcribes what you recorded."),
             style = MaterialTheme.typography.bodySmall,
             color = Hd.colors.textSecondary
         )
@@ -1066,14 +1165,14 @@ fun QuietSpeechRows(tuning: AudioTuning, onCommit: (AudioTuning) -> Unit) {
     var gain by remember(tuning.gainPercent) { mutableStateOf(tuning.gainPercent.toFloat()) }
     var sens by remember(tuning.sensitivityPercent) { mutableStateOf(tuning.sensitivityPercent.toFloat()) }
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Quiet speech", style = MaterialTheme.typography.titleMedium)
+        Text(t("صدای آهسته", "Quiet speech"), style = MaterialTheme.typography.titleMedium)
         Text(
-            "If TipVoice cuts you off or misses soft speech, raise the gain and the sensitivity.",
+            t("اگر وسط صحبت قطع می‌شود یا صدای آهسته را نمی‌شنود، بهره و حساسیت را بیشتر کن.", "If TipVoice cuts you off or misses soft speech, raise the gain and the sensitivity."),
             style = MaterialTheme.typography.bodySmall,
             color = Hd.colors.textSecondary
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Input gain", style = MaterialTheme.typography.bodyMedium)
+            Text(t("بهره ورودی", "Input gain"), style = MaterialTheme.typography.bodyMedium)
             Text("${gain.toInt()}%", style = MaterialTheme.typography.bodyMedium, color = Hd.colors.accent)
         }
         ir.tipstopnetwork.tipvoice.ui.components.Slider(
@@ -1082,7 +1181,7 @@ fun QuietSpeechRows(tuning: AudioTuning, onCommit: (AudioTuning) -> Unit) {
             onValueChangeFinished = { onCommit(AudioTuning(gain.toInt(), sens.toInt())) }
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Speech sensitivity", style = MaterialTheme.typography.bodyMedium)
+            Text(t("حساسیت تشخیص صدا", "Speech sensitivity"), style = MaterialTheme.typography.bodyMedium)
             Text("${sens.toInt()}%", style = MaterialTheme.typography.bodyMedium, color = Hd.colors.accent)
         }
         ir.tipstopnetwork.tipvoice.ui.components.Slider(

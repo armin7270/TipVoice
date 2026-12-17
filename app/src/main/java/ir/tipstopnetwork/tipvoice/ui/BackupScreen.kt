@@ -30,33 +30,33 @@ fun BackupScreen(
     initialSecrets: Boolean = false,
 ) {
     var secrets by rememberSaveable { mutableStateOf(initialSecrets) }
-    GlassScreen(title = "Export and import", onBack = onBack) {
+    GlassScreen(title = t("خروجی گرفتن و وارد کردن", "Export and import"), onBack = onBack) {
         Text(
-            "Move your dictionary, snippets, server profiles and settings to another phone with a JSON file. TipVoice has no cloud sync.",
+            t("واژه‌نامه، قطعه‌متن‌ها، پروفایل‌های سرور و تنظیماتت را با یک فایل JSON به گوشی دیگری ببر. TipVoice همگام‌سازی ابری ندارد.", "Move your dictionary, snippets, server profiles and settings to another phone with a JSON file. TipVoice has no cloud sync."),
             style = MaterialTheme.typography.bodyMedium,
             color = Hd.colors.textSecondary,
         )
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Export", style = MaterialTheme.typography.titleMedium)
+                Text(t("خروجی گرفتن", "Export"), style = MaterialTheme.typography.titleMedium)
                 SwitchRow(
-                    "Include API keys and passwords",
-                    "Off by default. If on, the file contains your keys in plain text: store it somewhere private and delete it after importing.",
+                    t("شامل کلیدهای API و رمزها", "Include API keys and passwords"),
+                    t("به‌طور پیش‌فرض خاموش است. اگر روشن باشد، کلیدهایت به‌صورت متن ساده در فایل هستند؛ فایل را جای خصوصی نگه دار و بعد از وارد کردن پاکش کن.", "Off by default. If on, the file contains your keys in plain text: store it somewhere private and delete it after importing."),
                     secrets,
                 ) { secrets = it }
                 HorizontalDivider(color = Hd.colors.divider)
-                Button(onClick = { onExport(secrets) }, modifier = Modifier.fillMaxWidth()) { Text("Export to file") }
+                Button(onClick = { onExport(secrets) }, modifier = Modifier.fillMaxWidth()) { Text(t("خروجی در فایل", "Export to file")) }
             }
         }
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Import", style = MaterialTheme.typography.titleMedium)
+                Text(t("وارد کردن", "Import"), style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Words and snippets are merged with yours, matching profiles are updated, and settings in the file replace your current ones. Keys and passwords are restored only if the file contains them.",
+                    t("واژه‌ها و قطعه‌متن‌ها با موارد خودت ادغام می‌شوند، پروفایل‌های هم‌نام به‌روز می‌شوند و تنظیمات فایل جای تنظیمات فعلی‌ات را می‌گیرند. کلیدها و رمزها فقط اگر در فایل باشند برگردانده می‌شوند.", "Words and snippets are merged with yours, matching profiles are updated, and settings in the file replace your current ones. Keys and passwords are restored only if the file contains them."),
                     style = MaterialTheme.typography.bodySmall,
                     color = Hd.colors.textSecondary,
                 )
-                OutlinedButton(onClick = { onImport(true) }, modifier = Modifier.fillMaxWidth()) { Text("Choose a file to import") }
+                OutlinedButton(onClick = { onImport(true) }, modifier = Modifier.fillMaxWidth()) { Text(t("انتخاب فایل برای وارد کردن", "Choose a file to import")) }
             }
         }
         if (message != null) {

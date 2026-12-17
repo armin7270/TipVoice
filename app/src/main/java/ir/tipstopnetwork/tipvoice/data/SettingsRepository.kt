@@ -92,6 +92,8 @@ class SettingsRepository(
                 migrated = prefs[AutoHideBubblePreference.KEY_MIGRATED] ?: false
             ),
             vadAutoStopEnabled = prefs[KEY_VAD_AUTO_STOP] ?: true,
+            bubbleEnabled = prefs[KEY_BUBBLE_ENABLED] ?: true,
+            uiLanguage = prefs[KEY_UI_LANGUAGE] ?: "fa",
             bubble = BubbleAppearance(
                 sizePercent = prefs[KEY_BUBBLE_SIZE] ?: BubbleAppearance.DEFAULT_SIZE,
                 opacityPercent = prefs[KEY_BUBBLE_OPACITY] ?: BubbleAppearance.MAX_OPACITY,
@@ -433,6 +435,18 @@ class SettingsRepository(
         }
     }
 
+    suspend fun setBubbleEnabled(enabled: Boolean) {
+        appContext.dataStore.edit { it[KEY_BUBBLE_ENABLED] = enabled }
+    }
+
+    suspend fun setUiLanguage(code: String) {
+        val clean = if (code == "en") "en" else "fa"
+        appContext.dataStore.edit { it[KEY_UI_LANGUAGE] = clean }
+        // Mirror for attachBaseContext locale before DataStore loads.
+        appContext.getSharedPreferences("ui_lang", android.content.Context.MODE_PRIVATE)
+            .edit().putString("code", clean).apply()
+    }
+
     suspend fun setVadAutoStopEnabled(enabled: Boolean) {
         appContext.dataStore.edit { it[KEY_VAD_AUTO_STOP] = enabled }
     }
@@ -582,6 +596,8 @@ class SettingsRepository(
         private val KEY_GAIN = intPreferencesKey("input_gain_percent")
         private val KEY_SENSITIVITY = intPreferencesKey("vad_sensitivity_percent")
         private val KEY_BUBBLE_CONTROLS = booleanPreferencesKey("bubble_controls")
+        private val KEY_BUBBLE_ENABLED = booleanPreferencesKey("bubble_enabled")
+        private val KEY_UI_LANGUAGE = stringPreferencesKey("ui_language")
         private val KEY_TIP_SHOWN = booleanPreferencesKey("tip_shown")
         private val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
 

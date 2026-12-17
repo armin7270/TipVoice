@@ -29,6 +29,10 @@ data class AppSettings(
     val dictionaryTerms: List<String> = emptyList(),
     val snippets: List<Snippet> = emptyList(),
     val autoHideBubble: Boolean = AutoHideBubblePreference.DEFAULT,
+    /** Bubble service should run whenever permissions allow; user can turn it off in Settings. */
+    val bubbleEnabled: Boolean = true,
+    /** UI language code: fa (default) or en. */
+    val uiLanguage: String = "fa",
     val vadAutoStopEnabled: Boolean = true,
     val bubble: BubbleAppearance = BubbleAppearance(),
     val onboardingCompleted: Boolean = false,

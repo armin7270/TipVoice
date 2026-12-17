@@ -120,15 +120,22 @@ fun OnboardingScreen(
     if (showRestrictedHelpDialog) {
         AlertDialog(
             onDismissRequest = { showRestrictedHelpDialog = false },
-            title = { Text("Android 13+ Restricted Setting Help") },
+            title = { Text(t("راهنمای تنظیم محدودشده در Android 13+", "Android 13+ Restricted Setting Help")) },
             text = {
                 Text(
-                    "Because TipVoice is sideloaded (not from Play Store), Android blocks " +
-                        "Accessibility permission until you unlock restricted settings:\n\n" +
-                        "1. Tap \"Open App Info\" below.\n" +
-                        "2. Tap the three-dot menu (⋮) in the top-right corner.\n" +
-                        "3. Tap \"Allow restricted settings\" and confirm with your PIN/fingerprint.\n" +
-                        "4. Return here and tap \"Open Accessibility\" to enable TipVoice Text Insertion."
+                    t(
+                        "چون TipVoice خارج از Play Store نصب شده (نصب دستی)، اندروید اجازهٔ دسترسی‌پذیری را تا وقتی تنظیمات محدودشده را باز نکنی، مسدود می‌کند:\n\n" +
+                            "1. پایین روی «باز کردن اطلاعات برنامه» بزن.\n" +
+                            "2. روی منوی سه‌نقطه (⋮) در گوشهٔ بالا سمت راست بزن.\n" +
+                            "3. روی «اجازهٔ تنظیمات محدودشده» بزن و با PIN یا اثرانگشت تأیید کن.\n" +
+                            "4. برگرد این‌جا و روی «باز کردن دسترسی‌پذیری» بزن تا «درج متن TipVoice» را فعال کنی.",
+                        "Because TipVoice is sideloaded (not from Play Store), Android blocks " +
+                            "Accessibility permission until you unlock restricted settings:\n\n" +
+                            "1. Tap \"Open App Info\" below.\n" +
+                            "2. Tap the three-dot menu (⋮) in the top-right corner.\n" +
+                            "3. Tap \"Allow restricted settings\" and confirm with your PIN/fingerprint.\n" +
+                            "4. Return here and tap \"Open Accessibility\" to enable TipVoice Text Insertion."
+                    )
                 )
             },
             confirmButton = {
@@ -140,21 +147,26 @@ fun OnboardingScreen(
                     )
                     context.startActivity(intent)
                 }) {
-                    Text("Open App Info")
+                    Text(t("باز کردن اطلاعات برنامه", "Open App Info"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showRestrictedHelpDialog = false }) {
-                    Text("Close")
+                    Text(t("بستن", "Close"))
                 }
             }
         )
     }
 
-    GlassScreen(title = "Set up TipVoice") {
+    GlassScreen(title = t("راه‌اندازی TipVoice", "Set up TipVoice")) {
             Text(
-                text = "TipVoice puts a floating bubble over your normal keyboard and recognises your speech on this phone. " +
-                    "Using your own server is optional.",
+                text = t(
+                    "TipVoice یک حباب شناور روی کیبورد همیشگی‌ات می‌گذارد و صدایت را روی همین گوشی و به‌صورت آفلاین می‌شناسد؛ این حالت پیش‌فرض است و صدا از گوشی بیرون نمی‌رود. " +
+                        "پروفایل فارسی آفلاین از اول آماده است؛ فقط پک en-fa (فارسی و انگلیسی) را در قدم بعدی دانلود کن. " +
+                        "«سرور خودت» کاملاً اختیاری و به‌صورت پیش‌فرض خاموش است و فقط اگر سرور خودت را داری، بعداً می‌توانی فعالش کنی.",
+                    "TipVoice puts a floating bubble over your normal keyboard and recognises your speech on this phone. " +
+                        "Using your own server is optional."
+                ),
                 style = MaterialTheme.typography.bodyMedium
             )
 
@@ -169,10 +181,10 @@ fun OnboardingScreen(
 
             PermissionStepCard(
                 stepNumber = 1,
-                title = "Floating Bubble Overlay",
-                description = "Allows the small dictation bubble to appear over any app while you keep your normal keyboard.",
+                title = t("حباب شناور روی برنامه‌ها", "Floating Bubble Overlay"),
+                description = t("اجازه می‌دهد حباب کوچک دیکته روی هر برنامه‌ای دیده شود، درحالی‌که کیبورد همیشگی‌ات سر جایش می‌ماند.", "Allows the small dictation bubble to appear over any app while you keep your normal keyboard."),
                 granted = status.overlayGranted,
-                buttonLabel = "Grant Overlay",
+                buttonLabel = t("اجازهٔ حباب شناور", "Grant Overlay"),
                 onAction = {
                     val intent = Intent(
                         Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
@@ -184,11 +196,11 @@ fun OnboardingScreen(
 
             PermissionStepCard(
                 stepNumber = 2,
-                title = "Accessibility Text Insertion",
-                description = "Inserts dictated text into the focused text box and reads selected text for voice commands. Never reads, stores, or sends other screen content.",
+                title = t("درج متن با دسترسی‌پذیری", "Accessibility Text Insertion"),
+                description = t("متن دیکته‌شده را در کادر متنیِ فعال درج می‌کند و برای فرمان‌های صوتی، متن انتخاب‌شده را می‌خواند. هیچ محتوای دیگری از صفحه را نمی‌خواند، ذخیره نمی‌کند و نمی‌فرستد.", "Inserts dictated text into the focused text box and reads selected text for voice commands. Never reads, stores, or sends other screen content."),
                 granted = status.accessibilityGranted,
-                buttonLabel = "Open Accessibility",
-                secondaryLabel = "Android 13+ blocked?",
+                buttonLabel = t("باز کردن دسترسی‌پذیری", "Open Accessibility"),
+                secondaryLabel = t("در Android 13+ مسدود شده؟", "Android 13+ blocked?"),
                 onSecondaryAction = { showRestrictedHelpDialog = true },
                 onAction = {
                     context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -197,10 +209,10 @@ fun OnboardingScreen(
 
             PermissionStepCard(
                 stepNumber = 3,
-                title = "Microphone (& Notification)",
-                description = "Records 16 kHz mono audio only while you tap or hold the bubble.",
+                title = t("میکروفون (و اعلان)", "Microphone (& Notification)"),
+                description = t("فقط وقتی روی حباب می‌زنی یا نگهش می‌داری، صدا را با کیفیت 16 kHz و تک‌کاناله ضبط می‌کند.", "Records 16 kHz mono audio only while you tap or hold the bubble."),
                 granted = status.microphoneGranted,
-                buttonLabel = "Grant Microphone",
+                buttonLabel = t("اجازهٔ میکروفون", "Grant Microphone"),
                 onAction = {
                     val perms = buildList {
                         add(Manifest.permission.RECORD_AUDIO)
@@ -214,10 +226,10 @@ fun OnboardingScreen(
 
             PermissionStepCard(
                 stepNumber = 4,
-                title = "Battery Optimization Exemption",
-                description = "Recommended so Android doesn't kill the floating bubble service in the background.",
+                title = t("معافیت از بهینه‌سازی باتری", "Battery Optimization Exemption"),
+                description = t("پیشنهاد می‌شود تا اندروید سرویس حباب شناور را در پس‌زمینه نبندد.", "Recommended so Android doesn't kill the floating bubble service in the background."),
                 granted = status.batteryOptimizedExempt,
-                buttonLabel = "Exempt Battery",
+                buttonLabel = t("معافیت باتری", "Exempt Battery"),
                 onAction = {
                     val intent = Intent(
                         Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
@@ -236,7 +248,7 @@ fun OnboardingScreen(
                 onClick = onFinished,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(if (coreReady) "Continue to Settings" else "Continue to Settings (Configure Later)")
+                Text(if (coreReady) t("ادامه به تنظیمات", "Continue to Settings") else t("ادامه به تنظیمات (بعداً تنظیم کن)", "Continue to Settings (Configure Later)"))
             }
     }
 }
@@ -289,7 +301,7 @@ internal fun PermissionStepCard(
                         )
                     }
                     Text(
-                        text = if (granted) "Granted" else "Needed",
+                        text = if (granted) t("فعال شده", "Granted") else t("لازم است", "Needed"),
                         style = MaterialTheme.typography.labelMedium,
                         color = accentColor
                     )
@@ -307,7 +319,7 @@ internal fun PermissionStepCard(
                     }
                 } else {
                     OutlinedButton(onClick = onAction) {
-                        Text("Open Settings")
+                        Text(t("باز کردن تنظیمات", "Open Settings"))
                     }
                 }
                 if (secondaryLabel != null && onSecondaryAction != null) {

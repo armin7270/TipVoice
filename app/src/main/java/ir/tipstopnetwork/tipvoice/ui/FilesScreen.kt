@@ -64,8 +64,8 @@ fun HomeTabsBar(tab: HomeTab, onTab: (HomeTab) -> Unit, modifier: Modifier = Mod
             .height(64.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TabItem("Dictation", Icons.Default.Mic, tab == HomeTab.DICTATION, Modifier.weight(1f)) { onTab(HomeTab.DICTATION) }
-        TabItem("Files", Icons.Default.AudioFile, tab == HomeTab.FILES, Modifier.weight(1f)) { onTab(HomeTab.FILES) }
+        TabItem(t("دیکته", "Dictation"), Icons.Default.Mic, tab == HomeTab.DICTATION, Modifier.weight(1f)) { onTab(HomeTab.DICTATION) }
+        TabItem(t("فایل‌ها", "Files"), Icons.Default.AudioFile, tab == HomeTab.FILES, Modifier.weight(1f)) { onTab(HomeTab.FILES) }
     }
 }
 
@@ -105,26 +105,26 @@ fun FilesScreen(
     onDraftDismiss: () -> Unit,
 ) {
     Box(Modifier.fillMaxSize()) {
-        GlassScreen(title = "Files") {
+        GlassScreen(title = t("فایل‌ها", "Files")) {
             Text(
-                "Turn a recording into text: a meeting, a lecture or a voice note. Pick a file here, or share one to TipVoice from your recorder app.",
+                t("فایل صوتی یا ویدیوی صدادار را به متن تبدیل کن؛ برای رونویسی جلسه، سخنرانی یا ویس. فرمت‌های صوتی m4a، mp3، ogg و wav و ویدیوهای صدادار پشتیبانی می‌شوند و خروجی، متن رونویسی‌شده است. فایل را اینجا انتخاب کن یا از برنامهٔ ضبط صدا به TipVoice اشتراک بگذار.", "Turn a recording into text: a meeting, a lecture or a voice note. Pick a file here, or share one to TipVoice from your recorder app."),
                 style = MaterialTheme.typography.bodyMedium,
                 color = Hd.colors.textSecondary,
             )
             Button(onClick = onAdd, enabled = profiles.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.GraphicEq, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Transcribe a recording")
+                Text(t("رونویسی فایل صوتی یا ویدیو", "Transcribe a recording"))
             }
             if (profiles.isEmpty()) {
                 Text(
-                    "Set up a profile first: download a language pack or add your server on the Dictation tab.",
+                    t("اول یک پروفایل بساز: در تب دیکته بستهٔ زبان را دانلود کن یا سرور خودت را اضافه کن.", "Set up a profile first: download a language pack or add your server on the Dictation tab."),
                     style = MaterialTheme.typography.bodySmall,
                     color = Hd.colors.danger,
                 )
             }
             if (jobs.isEmpty()) {
-                EmptyState("No transcripts yet", "Supported: m4a, aac, mp3, ogg, opus, wav, flac, amr, 3gp, webm and videos with sound.")
+                EmptyState(t("هنوز رونویسی‌ای نیست", "No transcripts yet"), t("پشتیبانی می‌شود: فایل صوتی m4a، aac، mp3، ogg، opus، wav، flac، amr، 3gp و webm و ویدیوهای صدادار؛ برای جلسه، ویس و سخنرانی، با خروجی متن.", "Supported: m4a, aac, mp3, ogg, opus, wav, flac, amr, 3gp, webm and videos with sound."))
             } else {
                 Card(Modifier.fillMaxWidth()) {
                     jobs.forEachIndexed { i, job ->
@@ -172,14 +172,14 @@ private fun JobRow(job: FileJob, onClick: () -> Unit) {
 }
 
 fun statusLabel(job: FileJob): String = when (job.status) {
-    JobStatus.QUEUED -> "Waiting"
-    JobStatus.DECODING -> "Reading the audio ${(job.decodeProgress * 100).toInt()}%"
-    JobStatus.TRANSCRIBING -> "Transcribing ${job.doneSegments} of ${job.segments.size}"
-    JobStatus.CLEANING -> "Cleaning up"
-    JobStatus.DONE -> "${job.paragraphs.sumOf { p -> p.text.split(Regex("\\s+")).count { it.isNotBlank() } }} words"
-    JobStatus.FAILED -> "Failed"
-    JobStatus.CANCELLED -> "Cancelled"
-    JobStatus.INTERRUPTED -> "Interrupted"
+    JobStatus.QUEUED -> t("در انتظار", "Waiting")
+    JobStatus.DECODING -> t("خواندن صدا ${(job.decodeProgress * 100).toInt()}٪", "Reading the audio ${(job.decodeProgress * 100).toInt()}%")
+    JobStatus.TRANSCRIBING -> t("رونویسی ${job.doneSegments} از ${job.segments.size}", "Transcribing ${job.doneSegments} of ${job.segments.size}")
+    JobStatus.CLEANING -> t("در حال پاک‌سازی متن", "Cleaning up")
+    JobStatus.DONE -> t("${job.paragraphs.sumOf { p -> p.text.split(Regex("\\s+")).count { it.isNotBlank() } }} واژه", "${job.paragraphs.sumOf { p -> p.text.split(Regex("\\s+")).count { it.isNotBlank() } }} words")
+    JobStatus.FAILED -> t("ناموفق", "Failed")
+    JobStatus.CANCELLED -> t("لغوشده", "Cancelled")
+    JobStatus.INTERRUPTED -> t("متوقف‌شده", "Interrupted")
 }
 
 /** Languages a profile can be locked to for one job. */
@@ -201,26 +201,26 @@ fun NewJobDialog(
 ) {
     val profile = profiles.firstOrNull { it.id == draft.profileId }
     CompactDialog(
-        title = if (draft.fileNames.size == 1) "Transcribe recording" else "Transcribe ${draft.fileNames.size} recordings",
-        confirmLabel = "Start",
+        title = if (draft.fileNames.size == 1) t("رونویسی فایل ضبط‌شده", "Transcribe recording") else t("رونویسی ${draft.fileNames.size} فایل ضبط‌شده", "Transcribe ${draft.fileNames.size} recordings"),
+        confirmLabel = t("شروع", "Start"),
         confirmEnabled = profile != null,
         onConfirm = onConfirm,
         onDismiss = onDismiss,
     ) {
         Text(draft.fileNames.joinToString("\n"), style = MaterialTheme.typography.bodyMedium, color = Hd.colors.textSecondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
-        Text("Profile", style = MaterialTheme.typography.labelLarge)
+        Text(t("پروفایل", "Profile"), style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             profiles.forEach { p ->
                 FilterChip(selected = p.id == draft.profileId, onClick = { onChange(draft.copy(profileId = p.id, language = null)) }, label = {
-                    Text(p.name + if (p.isOnDevice) " · on this phone" else " · server")
+                    Text(p.name + if (p.isOnDevice) t(" · روی این گوشی", " · on this phone") else t(" · سرور", " · server"))
                 })
             }
         }
         val langs = jobLanguageChoices(profile)
         if (langs.size > 1) {
-            Text("Language", style = MaterialTheme.typography.labelLarge)
+            Text(t("زبان", "Language"), style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = draft.language == null, onClick = { onChange(draft.copy(language = null)) }, label = { Text("Auto") })
+                FilterChip(selected = draft.language == null, onClick = { onChange(draft.copy(language = null)) }, label = { Text(t("خودکار", "Auto")) })
                 langs.forEach { code ->
                     FilterChip(selected = draft.language == code, onClick = { onChange(draft.copy(language = code)) }, label = { Text(Languages.chipLabel(code)) })
                 }
@@ -229,17 +229,17 @@ fun NewJobDialog(
         val canClean = profile != null && ir.tipstopnetwork.tipvoice.files.ProfileParagraphCleaner.canClean(profile)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Clean up the text", style = MaterialTheme.typography.bodyLarge)
+                Text(t("پاک‌سازی متن", "Clean up the text"), style = MaterialTheme.typography.bodyLarge)
                 Text(
-                    if (canClean) "Runs each paragraph through this profile's cleanup model. Slower on long recordings."
-                    else "Needs a cleanup model in this profile.",
+                    if (canClean) t("هر بند را با مدل پاک‌سازی این پروفایل مرتب می‌کند. در فایل‌های طولانی کندتر است.", "Runs each paragraph through this profile's cleanup model. Slower on long recordings.")
+                    else t("به مدل پاک‌سازی در این پروفایل نیاز دارد.", "Needs a cleanup model in this profile."),
                     style = MaterialTheme.typography.bodySmall, color = Hd.colors.textSecondary,
                 )
             }
             ir.tipstopnetwork.tipvoice.ui.components.Switch(checked = draft.cleanup && canClean, onCheckedChange = { onChange(draft.copy(cleanup = it)) }, enabled = canClean)
         }
         if (profile?.isOnDevice == true) {
-            Text("Runs on this phone; nothing is uploaded. You can leave the app: progress shows in a notification.", style = MaterialTheme.typography.bodySmall, color = Hd.colors.textSecondary)
+            Text(t("روی همین گوشی اجرا می‌شود و چیزی آپلود نمی‌شود. می‌توانی از برنامه بیرون بروی؛ پیشرفت در اعلان دیده می‌شود.", "Runs on this phone; nothing is uploaded. You can leave the app: progress shows in a notification."), style = MaterialTheme.typography.bodySmall, color = Hd.colors.textSecondary)
         }
     }
 }

@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import ir.tipstopnetwork.tipvoice.ui.t
 import ir.tipstopnetwork.tipvoice.ui.theme.Hd
 import ir.tipstopnetwork.tipvoice.ui.theme.HdRadius
 
@@ -51,7 +52,7 @@ fun SearchField(value: String, onValueChange: (String) -> Unit, placeholder: Str
         trailingIcon = {
             if (value.isNotEmpty()) {
                 IconButton(onClick = { onValueChange("") }) {
-                    Icon(Icons.Default.Clear, contentDescription = "Clear search", tint = Hd.colors.textSecondary)
+                    Icon(Icons.Default.Clear, contentDescription = t("پاک کردن جستجو", "Clear search"), tint = Hd.colors.textSecondary)
                 }
             }
         },

@@ -42,6 +42,7 @@ import ir.tipstopnetwork.tipvoice.audio.SessionLimit
 import ir.tipstopnetwork.tipvoice.engine.TinyAsrTranscriber
 import ir.tipstopnetwork.tipvoice.data.LastDictationDebug
 import ir.tipstopnetwork.tipvoice.data.LastDictationDebugStore
+import ir.tipstopnetwork.tipvoice.data.LiveLog
 import ir.tipstopnetwork.tipvoice.data.ProfileRouting
 import ir.tipstopnetwork.tipvoice.data.ServerProfile
 import ir.tipstopnetwork.tipvoice.text.DictationPipeline
@@ -106,6 +107,8 @@ class FloatingBubbleService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            LiveLog.add("bubble", "stop requested")
+            serviceScope.launch { (application as TipVoiceApp).settingsRepository.setBubbleEnabled(false) }
             stopSelf()
             return START_NOT_STICKY
         }
@@ -121,7 +124,8 @@ class FloatingBubbleService : Service() {
         }
 
         if (!Settings.canDrawOverlays(this)) {
-            showToast("Grant overlay permission first to show the floating bubble.")
+            LiveLog.add("bubble", "start blocked: overlay permission missing")
+            showToast("مجوز نمایش حباب روی برنامه‌ها داده نشده است.")
             stopSelf()
             return START_NOT_STICKY
         }
@@ -129,13 +133,15 @@ class FloatingBubbleService : Service() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED
         ) {
-            showToast("Grant microphone permission first to start dictation.")
+            LiveLog.add("bubble", "start blocked: microphone permission missing")
+            showToast("مجوز میکروفون داده نشده است.")
             stopSelf()
             return START_NOT_STICKY
         }
 
         startForegroundCompat(buildNotification(getString(R.string.notification_text)))
         _isRunning.value = true
+        LiveLog.add("bubble", "service running")
 
         if (bubbleView == null) {
             createBubbleOverlay()
@@ -481,7 +487,16 @@ class FloatingBubbleService : Service() {
                 )
                 settings to visible
             }.collect { (settings, visible) ->
+                val wasVisible = bubbleView?.visibility == View.VISIBLE
                 bubbleView?.visibility = if (visible) View.VISIBLE else View.GONE
+                if (wasVisible != visible) {
+                    LiveLog.add(
+                        "bubble",
+                        "visible=$visible keyboard=${TipVoiceAccessibilityService.isKeyboardVisible.value} " +
+                            "a11y=${TipVoiceAccessibilityService.isConnected.value} " +
+                            "sensitive=${TipVoiceAccessibilityService.isSensitiveFocused.value} autoHide=${settings.autoHideBubble}"
+                    )
+                }
                 applyAppearance(settings.bubble)
                 holdToTalk = settings.holdToTalk
                 bubbleControls = settings.bubbleControls
@@ -532,13 +547,15 @@ class FloatingBubbleService : Service() {
             val settings = (application as TipVoiceApp).settingsRepository.getSettings()
             val blocked = DictationStart.blockedReason(settings)
             if (blocked != null) {
+                LiveLog.add("dictation", "start blocked: pack/profile not ready")
                 showToast(blocked)
                 openLanguagePacks()
                 return@launch
             }
 
             if (settings.protectSensitiveFields && TipVoiceAccessibilityService.isSensitiveFocused.value) {
-                showToast("TipVoice does not dictate into password or code fields.")
+                LiveLog.add("dictation", "start blocked: sensitive field")
+                showToast("در فیلد رمز یا کد، دیکته انجام نمی‌شود.")
                 return@launch
             }
             capturedSelectionForCommand = TipVoiceAccessibilityService.getSelectedText()
@@ -589,6 +606,7 @@ class FloatingBubbleService : Service() {
                 }
             )
             if (started) {
+                LiveLog.add("dictation", "recording started profile=${activeProfile?.name.orEmpty()} pack=${activeProfile?.packId.orEmpty()}")
                 setBubbleState(BubbleState.RECORDING)
                 startSessionTimer(settings.sessionLimitSeconds)
             } else {
@@ -688,6 +706,7 @@ class FloatingBubbleService : Service() {
                     if (outcome.inserted && settings.historyEnabled) {
                         (application as TipVoiceApp).historyStore.add(result.finalText)
                     }
+                    LiveLog.add("dictation", "inserted=${outcome.inserted} path=${outcome.nodeInfo?.insertionPath.orEmpty()} chars=${result.finalText.length}")
                     bubbleView?.flash(if (outcome.inserted) BubbleView.Visual.DONE else BubbleView.Visual.ERROR)
                     if (!outcome.inserted) {
                         if (!outcome.copiedToClipboard) {
@@ -927,6 +946,26 @@ class FloatingBubbleService : Service() {
         fun start(context: Context) {
             val intent = Intent(context, FloatingBubbleService::class.java)
             ContextCompat.startForegroundService(context, intent)
+        }
+
+        /**
+         * Auto-start used after onboarding, on app resume and when Accessibility connects.
+         * This was the 0.1.0 gap: nothing ever started the service unless the user found
+         * the Settings switch, so no bubble appeared next to the keyboard.
+         */
+        fun startIfReady(context: Context, reason: String): Boolean {
+            val overlay = Settings.canDrawOverlays(context)
+            val mic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+            if (!overlay || !mic) {
+                LiveLog.add("bubble", "auto-start skipped ($reason) overlay=$overlay mic=$mic")
+                return false
+            }
+            if (_isRunning.value) return true
+            LiveLog.add("bubble", "auto-start ($reason)")
+            return runCatching { start(context); true }
+                .onFailure { LiveLog.add("bubble", "auto-start failed ($reason): ${it.javaClass.simpleName}") }
+                .getOrDefault(false)
         }
 
         fun stop(context: Context) {

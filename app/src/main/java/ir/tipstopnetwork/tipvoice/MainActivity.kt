@@ -38,6 +38,18 @@ import ir.tipstopnetwork.tipvoice.ui.theme.TipVoiceTheme
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+
+    override fun attachBaseContext(newBase: android.content.Context) {
+        val code = newBase.getSharedPreferences("ui_lang", android.content.Context.MODE_PRIVATE)
+            .getString("code", "fa") ?: "fa"
+        val locale = java.util.Locale(code)
+        java.util.Locale.setDefault(locale)
+        val config = android.content.res.Configuration(newBase.resources.configuration)
+        config.setLocale(locale)
+        config.setLayoutDirection(locale)
+        super.attachBaseContext(newBase.createConfigurationContext(config))
+    }
+
     /** Recordings shared to TipVoice (Files tab), waiting to be offered in the new-job dialog. */
     private val incomingFiles = mutableStateOf<List<android.net.Uri>?>(null)
     /** A job to open, from a file transcription notification. */
@@ -79,7 +91,14 @@ class MainActivity : ComponentActivity() {
         val packStore = (application as TipVoiceApp).packStore
 
         setContent {
+            val uiLanguageState by ir.tipstopnetwork.tipvoice.ui.UiLang.language.collectAsStateWithLifecycle()
             TipVoiceTheme {
+              androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalLayoutDirection provides
+                    if (uiLanguageState == "en") androidx.compose.ui.unit.LayoutDirection.Ltr
+                    else androidx.compose.ui.unit.LayoutDirection.Rtl
+              ) {
+               androidx.compose.runtime.key(uiLanguageState) {
                 val settings by repository.settingsFlow.collectAsStateWithLifecycle(initialValue = AppSettings())
                 val scope = rememberCoroutineScope()
                 var forceOnboarding by remember { mutableStateOf(false) }
@@ -108,6 +127,24 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 val packStatus by packStore.status.collectAsStateWithLifecycle()
+                androidx.compose.runtime.LaunchedEffect(settings.uiLanguage) {
+                    ir.tipstopnetwork.tipvoice.ui.UiLang.set(settings.uiLanguage)
+                }
+                // Bubble auto-start: the 0.1.0 gap was that nothing started the service
+                // unless the user found the Settings switch.
+                val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+                androidx.compose.runtime.DisposableEffect(lifecycleOwner, settings.bubbleEnabled, settings.onboardingCompleted) {
+                    val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                        if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME &&
+                            settings.bubbleEnabled && settings.onboardingCompleted
+                        ) {
+                            ir.tipstopnetwork.tipvoice.service.FloatingBubbleService
+                                .startIfReady(this@MainActivity, "app-resume")
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                }
                 BackHandler(enabled = !showOnboarding && route != Route.HOME) { route = Route.HOME }
 
                 AnimatedContent(
@@ -131,6 +168,10 @@ class MainActivity : ComponentActivity() {
                             },
                             onFinished = {
                                 forceOnboarding = false
+                                if (settings.bubbleEnabled) {
+                                    ir.tipstopnetwork.tipvoice.service.FloatingBubbleService
+                                        .startIfReady(this@MainActivity, "onboarding-finished")
+                                }
                                 if (!settings.tipShown) route = Route.TIP
                                 scope.launch { repository.setOnboardingCompleted(true) }
                             }
@@ -195,8 +236,8 @@ class MainActivity : ComponentActivity() {
                                     message = runCatching {
                                         val text = repository.exportBackup(pendingSecrets)
                                         context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
-                                        "Exported" + if (pendingSecrets) " with keys and passwords. Keep the file private." else " without keys or passwords."
-                                    }.getOrElse { "Could not write the file." }
+                                        ir.tipstopnetwork.tipvoice.ui.t("خروجی گرفته شد", "Exported") + if (pendingSecrets) ir.tipstopnetwork.tipvoice.ui.t(" با کلیدها و رمزها؛ فایل را خصوصی نگه دار.", " with keys and passwords. Keep the file private.") else ir.tipstopnetwork.tipvoice.ui.t(" بدون کلید و رمز.", " without keys or passwords.")
+                                    }.getOrElse { ir.tipstopnetwork.tipvoice.ui.t("نوشتن فایل ممکن نشد.", "Could not write the file.") }
                                 }
                             }
                             val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -206,8 +247,8 @@ class MainActivity : ComponentActivity() {
                                     val text = runCatching {
                                         context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
                                     }.getOrNull()
-                                    message = if (text == null) "Could not read the file." else repository.importBackup(text, restoreSecrets = true)
-                                        .fold({ it.describe() }, { it.message ?: "Import failed." })
+                                    message = if (text == null) ir.tipstopnetwork.tipvoice.ui.t("خواندن فایل ممکن نشد.", "Could not read the file.") else repository.importBackup(text, restoreSecrets = true)
+                                        .fold({ it.describe() }, { it.message ?: ir.tipstopnetwork.tipvoice.ui.t("ورودی ناموفق بود.", "Import failed.") })
                                 }
                             }
                             BackupScreen(
@@ -289,6 +330,8 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+               }
+              }
             }
         }
     }

@@ -48,10 +48,10 @@ fun BubbleAppearanceScreen(
     val live = appearance.copy(sizePercent = size.toInt(), opacityPercent = opacity.toInt()).sanitized()
 
     GlassScreen(
-        title = "Bubble appearance",
+        title = t("ظاهر حباب", "Bubble appearance"),
         onBack = onBack,
         actions = {
-            TextButton(onClick = { onChange(BubbleAppearance()) }) { Text("Reset") }
+            TextButton(onClick = { onChange(BubbleAppearance()) }) { Text(t("بازنشانی", "Reset")) }
         }
     ) {
         BubblePreviewCard(live)
@@ -59,7 +59,7 @@ fun BubbleAppearanceScreen(
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 SliderRow(
-                    label = "Size",
+                    label = t("اندازه", "Size"),
                     valueText = "${size.toInt()}%",
                     value = size,
                     range = BubbleAppearance.MIN_SIZE.toFloat()..BubbleAppearance.MAX_SIZE.toFloat(),
@@ -67,7 +67,7 @@ fun BubbleAppearanceScreen(
                     onFinished = { onChange(live) }
                 )
                 SliderRow(
-                    label = "Opacity",
+                    label = t("شفافیت", "Opacity"),
                     valueText = "${opacity.toInt()}%",
                     value = opacity,
                     range = BubbleAppearance.MIN_OPACITY.toFloat()..BubbleAppearance.MAX_OPACITY.toFloat(),
@@ -75,7 +75,7 @@ fun BubbleAppearanceScreen(
                     onFinished = { onChange(live) }
                 )
                 Text(
-                    "Opacity applies while the bubble is idle. It is fully opaque while recording so you can always see the state.",
+                    t("شفافیت وقتی حباب بی‌کار است اعمال می‌شود. هنگام ضبط کاملاً مات است تا همیشه وضعیت را ببینی.", "Opacity applies while the bubble is idle. It is fully opaque while recording so you can always see the state."),
                     style = MaterialTheme.typography.bodySmall,
                     color = Hd.colors.textSecondary
                 )
@@ -89,9 +89,9 @@ fun BubbleAppearanceScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text("Shrink to a dot when idle", style = MaterialTheme.typography.titleMedium)
+                    Text(t("کوچک‌شدن به نقطه هنگام بی‌کاری", "Shrink to a dot when idle"), style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "After a short pause the droplet becomes a small dot. Touch it and it grows back.",
+                        t("بعد از مکثی کوتاه، قطره به نقطه‌ای کوچک تبدیل می‌شود. لمسش کن تا دوباره بزرگ شود.", "After a short pause the droplet becomes a small dot. Touch it and it grows back."),
                         style = MaterialTheme.typography.bodySmall,
                         color = Hd.colors.textSecondary
                     )
@@ -142,14 +142,14 @@ fun BubblePreviewCard(appearance: BubbleAppearance, modifier: Modifier = Modifie
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                PreviewColumn("Active") {
+                PreviewColumn(t("فعال", "Active")) {
                     DropletMark(
                         scale = appearance.sizeScale,
                         alpha = 1f,
                         barLevels = listOf(0.3f, 0.55f, 0.8f, 1f, 0.8f, 0.55f, 0.3f)
                     )
                 }
-                PreviewColumn("Idle") {
+                PreviewColumn(t("بی‌کار", "Idle")) {
                     DropletMark(scale = appearance.sizeScale, alpha = appearance.idleOpacity, dot = dot)
                 }
             }

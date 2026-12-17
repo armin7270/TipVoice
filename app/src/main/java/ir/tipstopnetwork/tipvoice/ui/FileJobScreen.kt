@@ -73,8 +73,8 @@ fun FileJobScreen(
             title = job.title,
             onBack = onBack,
             actions = {
-                IconButton(onClick = { renaming = true }) { Icon(Icons.Default.DriveFileRenameOutline, "Rename", tint = Hd.colors.textSecondary) }
-                IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, "Delete", tint = Hd.colors.textSecondary) }
+                IconButton(onClick = { renaming = true }) { Icon(Icons.Default.DriveFileRenameOutline, t("تغییر نام", "Rename"), tint = Hd.colors.textSecondary) }
+                IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, t("حذف", "Delete"), tint = Hd.colors.textSecondary) }
             },
         ) {
             Text(
@@ -93,29 +93,29 @@ fun FileJobScreen(
                         }
                         job.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Hd.colors.textSecondary) }
                         if (job.status == JobStatus.INTERRUPTED) {
-                            Text("TipVoice was stopped while this ran. Resume carries on from the last finished piece.", style = MaterialTheme.typography.bodySmall, color = Hd.colors.textSecondary)
+                            Text(t("TipVoice هنگام اجرا متوقف شد. ادامه از آخرین بخش تمام‌شده پیش می‌رود.", "TipVoice was stopped while this ran. Resume carries on from the last finished piece."), style = MaterialTheme.typography.bodySmall, color = Hd.colors.textSecondary)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (job.status.isActive) OutlinedButton(onClick = onCancel) { Text("Cancel") }
-                            if (job.status.canResume) ir.tipstopnetwork.tipvoice.ui.components.Button(onClick = onResume) { Text("Resume") }
+                            if (job.status.isActive) OutlinedButton(onClick = onCancel) { Text(t("لغو", "Cancel")) }
+                            if (job.status.canResume) ir.tipstopnetwork.tipvoice.ui.components.Button(onClick = onResume) { Text(t("ادامه", "Resume")) }
                         }
                     }
                 }
             }
             if (hasText) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    FilterChip(selected = timestamps, onClick = { onTimestampsChange(!timestamps) }, label = { Text("Timestamps") })
-                    FilterChip(selected = editing, onClick = { onEditingChange(!editing) }, label = { Text(if (editing) "Done editing" else "Edit") })
+                    FilterChip(selected = timestamps, onClick = { onTimestampsChange(!timestamps) }, label = { Text(t("برچسب زمانی", "Timestamps")) })
+                    FilterChip(selected = editing, onClick = { onEditingChange(!editing) }, label = { Text(if (editing) t("پایان ویرایش", "Done editing") else t("ویرایش", "Edit")) })
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onCopy) { Icon(Icons.Default.ContentCopy, null); Text("  Copy") }
-                    TextButton(onClick = onShare) { Icon(Icons.Default.Share, null); Text("  Share") }
+                    TextButton(onClick = onCopy) { Icon(Icons.Default.ContentCopy, null); Text(t("  کپی", "  Copy")) }
+                    TextButton(onClick = onShare) { Icon(Icons.Default.Share, null); Text(t("  اشتراک‌گذاری", "  Share")) }
                 }
-                Text("Export", style = MaterialTheme.typography.labelLarge, color = Hd.colors.textSecondary)
+                Text(t("خروجی گرفتن", "Export"), style = MaterialTheme.typography.labelLarge, color = Hd.colors.textSecondary)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     OutlinedButton(onClick = { onExport(ExportFormat.TXT, MdTimestamps.HEADINGS) }) { Text("TXT") }
                     OutlinedButton(onClick = { onExport(ExportFormat.MARKDOWN, MdTimestamps.HEADINGS) }) { Text("Markdown") }
-                    if (timestamps) OutlinedButton(onClick = { onExport(ExportFormat.MARKDOWN, MdTimestamps.INLINE) }) { Text("MD, inline times") }
+                    if (timestamps) OutlinedButton(onClick = { onExport(ExportFormat.MARKDOWN, MdTimestamps.INLINE) }) { Text(t("MD با زمان درون متن", "MD, inline times")) }
                     OutlinedButton(onClick = { onExport(ExportFormat.DOCX, MdTimestamps.HEADINGS) }) { Text("Word") }
                 }
                 Card(Modifier.fillMaxWidth()) {
@@ -147,18 +147,18 @@ fun FileJobScreen(
                     }
                 }
             } else if (job.status == JobStatus.DONE) {
-                Text("No speech was found in this recording.", style = MaterialTheme.typography.bodyMedium, color = Hd.colors.textSecondary)
+                Text(t("در این فایل ضبط‌شده گفتاری پیدا نشد.", "No speech was found in this recording."), style = MaterialTheme.typography.bodyMedium, color = Hd.colors.textSecondary)
             }
         }
         if (renaming) {
             var name by remember { mutableStateOf(job.title) }
-            CompactDialog("Rename", "Save", name.isNotBlank(), { onRename(name); renaming = false }, { renaming = false }) {
+            CompactDialog(t("تغییر نام", "Rename"), t("ذخیره", "Save"), name.isNotBlank(), { onRename(name); renaming = false }, { renaming = false }) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, modifier = Modifier.fillMaxWidth(), colors = themedFieldColors())
             }
         }
         if (confirmDelete) {
-            CompactDialog("Delete this transcript?", "Delete", true, { confirmDelete = false; onDelete() }, { confirmDelete = false }) {
-                Text("The text and the stored audio are removed from this phone. The original recording is not touched.", style = MaterialTheme.typography.bodyMedium, color = Hd.colors.textSecondary)
+            CompactDialog(t("این رونویسی حذف شود؟", "Delete this transcript?"), t("حذف", "Delete"), true, { confirmDelete = false; onDelete() }, { confirmDelete = false }) {
+                Text(t("متن و صدای ذخیره‌شده از این گوشی حذف می‌شوند. فایل اصلی دست نمی‌خورد.", "The text and the stored audio are removed from this phone. The original recording is not touched."), style = MaterialTheme.typography.bodyMedium, color = Hd.colors.textSecondary)
             }
         }
     }

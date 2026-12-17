@@ -15,6 +15,7 @@ import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import ir.tipstopnetwork.tipvoice.data.FocusedNodeDebugInfo
+import ir.tipstopnetwork.tipvoice.data.LiveLog
 import ir.tipstopnetwork.tipvoice.text.InsertionFallback
 import ir.tipstopnetwork.tipvoice.text.InsertionStep
 import ir.tipstopnetwork.tipvoice.text.InsertionStrategy
@@ -53,6 +54,17 @@ class TipVoiceAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         _isConnected.value = true
+        LiveLog.add("a11y", "accessibility connected")
+        // Bubble auto-start as soon as insertion is enabled (if user has not turned it off).
+        serviceScope.launch {
+            val settings = (application as ir.tipstopnetwork.tipvoice.TipVoiceApp)
+                .settingsRepository.getSettings()
+            if (settings.bubbleEnabled) {
+                FloatingBubbleService.startIfReady(this@TipVoiceAccessibilityService, "a11y-connected")
+            } else {
+                LiveLog.add("bubble", "auto-start skipped (a11y-connected): bubble turned off")
+            }
+        }
         updateSensitiveFocusedState()
         scheduleKeyboardUpdate()
     }
@@ -80,6 +92,7 @@ class TipVoiceAccessibilityService : AccessibilityService() {
         _isConnected.value = false
         _isKeyboardVisible.value = false
         _isSensitiveFocused.value = false
+        LiveLog.add("a11y", "accessibility disconnected")
         return super.onUnbind(intent)
     }
 
@@ -105,6 +118,9 @@ class TipVoiceAccessibilityService : AccessibilityService() {
         val delay = (applyAt - now).coerceAtLeast(0L)
         val r = Runnable {
             if (keyboardDebounce.applyDue(SystemClock.uptimeMillis())) {
+                if (_isKeyboardVisible.value != keyboardDebounce.visible) {
+                    LiveLog.add("ime", "keyboardVisible=${keyboardDebounce.visible}")
+                }
                 _isKeyboardVisible.value = keyboardDebounce.visible
             }
         }

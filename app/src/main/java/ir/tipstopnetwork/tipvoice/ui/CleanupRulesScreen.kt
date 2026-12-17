@@ -37,41 +37,41 @@ fun SwitchRow(title: String, subtitle: String, checked: Boolean, onCheckedChange
 /** Which languages AI cleanup runs for, and which extra rules it applies. Stateless. */
 @Composable
 fun CleanupRulesScreen(options: CleanupOptions, onChange: (CleanupOptions) -> Unit, onBack: () -> Unit) {
-    GlassScreen(title = "Cleanup rules", onBack = onBack) {
+    GlassScreen(title = t("قوانین پاک‌سازی", "Cleanup rules"), onBack = onBack) {
         Text(
-            "These apply only to profiles with AI Cleanup turned on. Cleanup sends your text to the language model you configured.",
+            t("این‌ها فقط برای پروفایل‌هایی اعمال می‌شوند که پاک‌سازی با هوش مصنوعی در آن‌ها روشن است. پاک‌سازی متن شما را به مدل زبانی‌ای که تنظیم کرده‌اید می‌فرستد.", "These apply only to profiles with AI Cleanup turned on. Cleanup sends your text to the language model you configured."),
             style = MaterialTheme.typography.bodyMedium,
             color = Hd.colors.textSecondary,
         )
-        Text("Languages", style = MaterialTheme.typography.titleLarge, color = Hd.colors.accent)
+        Text(t("زبان‌ها", "Languages"), style = MaterialTheme.typography.titleLarge, color = Hd.colors.accent)
         Card(Modifier.fillMaxWidth()) {
-            SwitchRow("English", "Clean up English dictation.", "en" in options.languages) {
+            SwitchRow(t("انگلیسی", "English"), t("پاک‌سازی دیکتهٔ انگلیسی.", "Clean up English dictation."), "en" in options.languages) {
                 onChange(options.withLanguage("en", it))
             }
             HorizontalDivider(color = Hd.colors.divider, modifier = Modifier.padding(horizontal = 16.dp))
             SwitchRow(
-                "Persian (فارسی)",
-                "Off by default: small local models can change the meaning of Persian text. Turn on if your model handles it well.",
+                t("فارسی", "Persian (فارسی)"),
+                t("به‌طور پیش‌فرض خاموش است: مدل‌های محلی کوچک ممکن است معنای متن فارسی را عوض کنند. اگر مدل‌تان فارسی را خوب پردازش می‌کند، روشنش کنید.", "Off by default: small local models can change the meaning of Persian text. Turn on if your model handles it well."),
                 "fa" in options.languages,
             ) { onChange(options.withLanguage("fa", it)) }
         }
-        Text("Rules", style = MaterialTheme.typography.titleLarge, color = Hd.colors.accent)
+        Text(t("قوانین", "Rules"), style = MaterialTheme.typography.titleLarge, color = Hd.colors.accent)
         Card(Modifier.fillMaxWidth()) {
             SwitchRow(
-                "Self-correction",
-                "\"Meet at five, actually six\" becomes \"Meet at six\". Also \"scratch that\" and \"never mind\".",
+                t("خوداصلاحی", "Self-correction"),
+                t("«ساعت پنج قرار بذاریم، نه ساعت شش» می‌شود «ساعت شش قرار بذاریم». «اونو حذف کن» و «بی‌خیالش» هم همین‌طور.", "\"Meet at five, actually six\" becomes \"Meet at six\". Also \"scratch that\" and \"never mind\"."),
                 options.selfCorrection,
             ) { onChange(options.copy(selfCorrection = it)) }
             HorizontalDivider(color = Hd.colors.divider, modifier = Modifier.padding(horizontal = 16.dp))
             SwitchRow(
-                "Spoken punctuation",
-                "Say \"comma\", \"new line\" or \"open parenthesis\" and get the symbol.",
+                t("نشانه‌گذاری گفتاری", "Spoken punctuation"),
+                t("بگویید «ویرگول»، «خط جدید» یا «پرانتز باز» و نشانه‌اش را بگیرید.", "Say \"comma\", \"new line\" or \"open parenthesis\" and get the symbol."),
                 options.spokenPunctuation,
             ) { onChange(options.copy(spokenPunctuation = it)) }
             HorizontalDivider(color = Hd.colors.divider, modifier = Modifier.padding(horizontal = 16.dp))
             SwitchRow(
-                "Numbered lists",
-                "\"First eggs, second milk\" becomes a numbered list.",
+                t("فهرست‌های شماره‌دار", "Numbered lists"),
+                t("«اول تخم‌مرغ، دوم شیر» به فهرست شماره‌دار تبدیل می‌شود.", "\"First eggs, second milk\" becomes a numbered list."),
                 options.numberedLists,
             ) { onChange(options.copy(numberedLists = it)) }
         }

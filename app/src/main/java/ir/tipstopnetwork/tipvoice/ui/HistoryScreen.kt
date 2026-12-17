@@ -39,29 +39,29 @@ fun HistoryScreen(
 ) {
     val totalWords = entries.sumOf { it.words }
     GlassScreen(
-        title = "History",
+        title = t("تاریخچه", "History"),
         onBack = onBack,
-        actions = { if (entries.isNotEmpty()) TextButton(onClick = onClear) { Text("Clear all") } },
+        actions = { if (entries.isNotEmpty()) TextButton(onClick = onClear) { Text(t("پاک‌کردن همه", "Clear all")) } },
     ) {
         Card(Modifier.fillMaxWidth()) {
             SwitchRow(
-                "Keep a local history",
-                "Off by default. Saved only on this phone, never synced. Turning it off keeps what is saved until you clear it.",
+                t("نگه‌داشتن تاریخچهٔ محلی", "Keep a local history"),
+                t("به‌طور پیش‌فرض خاموش است. فقط روی همین گوشی ذخیره می‌شود و هرگز همگام‌سازی نمی‌شود. خاموش‌کردنش موارد ذخیره‌شده را تا وقتی پاکشان کنی نگه می‌دارد.", "Off by default. Saved only on this phone, never synced. Turning it off keeps what is saved until you clear it."),
                 enabled,
                 onEnabledChange,
             )
         }
         if (entries.isNotEmpty()) {
             Text(
-                "$totalWords words in ${entries.size} dictations",
+                t("$totalWords واژه در ${entries.size} دیکته", "$totalWords words in ${entries.size} dictations"),
                 style = MaterialTheme.typography.titleMedium,
                 color = Hd.colors.accent,
             )
         }
         if (entries.isEmpty()) {
             EmptyState(
-                if (enabled) "Nothing yet" else "History is off",
-                if (enabled) "Your next dictations will appear here." else "Turn it on to keep the text you dictate, with a word count.",
+                if (enabled) t("هنوز چیزی نیست", "Nothing yet") else t("تاریخچه خاموش است", "History is off"),
+                if (enabled) t("دیکته‌های بعدی‌ات اینجا دیده می‌شوند.", "Your next dictations will appear here.") else t("روشنش کن تا متن دیکته‌ات همراه شمارش واژه‌ها نگه داشته شود.", "Turn it on to keep the text you dictate, with a word count."),
             )
         } else {
             Card(Modifier.fillMaxWidth()) {
@@ -75,16 +75,16 @@ fun HistoryScreen(
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(e.text, style = MaterialTheme.typography.bodyMedium, maxLines = 4)
                             Text(
-                                "${fmt.format(Date(e.timeMillis))} · ${e.words} words",
+                                t("${fmt.format(Date(e.timeMillis))} · ${e.words} واژه", "${fmt.format(Date(e.timeMillis))} · ${e.words} words"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Hd.colors.textSecondary,
                             )
                         }
                         IconButton(onClick = { onCopy(e) }) {
-                            Icon(Icons.Default.ContentCopy, contentDescription = "Copy", tint = Hd.colors.textSecondary)
+                            Icon(Icons.Default.ContentCopy, contentDescription = t("کپی", "Copy"), tint = Hd.colors.textSecondary)
                         }
                         IconButton(onClick = { onDelete(e) }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Hd.colors.textSecondary)
+                            Icon(Icons.Default.Delete, contentDescription = t("حذف", "Delete"), tint = Hd.colors.textSecondary)
                         }
                     }
                 }

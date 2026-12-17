@@ -20,18 +20,18 @@ import ir.tipstopnetwork.tipvoice.ui.theme.Hd
 /** Shown once after the permissions are granted: how to actually dictate. */
 @Composable
 fun TipScreen(onDone: () -> Unit) {
-    GlassScreen(title = "You're all set") {
+    GlassScreen(title = t("همه‌چیز آماده است", "You're all set")) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             DropletMark(scale = 1.5f)
         }
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                TipStep("1", "Focus a field", "Open any app and tap a text field.")
-                TipStep("2", "Tap the droplet", "The floating droplet starts listening.")
-                TipStep("3", "Speak", "Tap again when you finish and your words appear in the field.")
+                TipStep("1", t("یک کادر را انتخاب کن", "Focus a field"), t("هر برنامه‌ای را باز کن و روی یک کادر متنی بزن.", "Open any app and tap a text field."))
+                TipStep("2", t("روی قطره بزن", "Tap the droplet"), t("قطرهٔ شناور شروع به گوش دادن می‌کند.", "The floating droplet starts listening."))
+                TipStep("3", t("حرف بزن", "Speak"), t("وقتی تمام شد دوباره بزن تا حرف‌هایت در کادر ظاهر شوند.", "Tap again when you finish and your words appear in the field."))
             }
         }
-        Button(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("Got it") }
+        Button(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text(t("فهمیدم", "Got it")) }
     }
 }
 

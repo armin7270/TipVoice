@@ -45,7 +45,7 @@ fun displayName(context: Context, uri: Uri): String =
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst()) c.getString(0) else null
         }
-    }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Recording"
+    }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: t("فایل ضبط‌شده", "Recording")
 
 /**
  * The URI a job reads its audio from. A file from the system picker keeps its persistable grant and is read in
@@ -116,7 +116,7 @@ fun FilesTabRoute(
             scope.launch {
                 val created = withContext(Dispatchers.IO) {
                     sources.mapIndexed { i, uri ->
-                        val name = d.fileNames.getOrElse(i) { "Recording" }
+                        val name = d.fileNames.getOrElse(i) { t("فایل ضبط‌شده", "Recording") }
                         store.create(
                             sourceName = name,
                             sourceUri = stagedSource(context, store.sourcesDir, uri, name),
@@ -161,7 +161,7 @@ fun FileJobRoute(jobId: String, onBack: () -> Unit) {
                     context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) } ?: error("no stream")
                 }.isSuccess
             }
-            Toast.makeText(context, if (ok) "Saved" else "Could not save the file", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, if (ok) t("ذخیره شد", "Saved") else t("ذخیرهٔ فایل ممکن نشد", "Could not save the file"), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -179,15 +179,15 @@ fun FileJobRoute(jobId: String, onBack: () -> Unit) {
         onCopy = {
             val text = TranscriptExport.plainText(TranscriptDoc.of(job), timestamps)
             context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(job.title, text))
-            Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, t("کپی شد", "Copied"), Toast.LENGTH_SHORT).show()
         },
         onShare = {
             val text = TranscriptExport.plainText(TranscriptDoc.of(job), timestamps)
             if (text.length > 200_000) {
-                Toast.makeText(context, "Too long to share as text. Export it as a file instead.", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, t("برای اشتراک‌گذاری به‌صورت متن خیلی طولانی است. به‌جایش به‌صورت فایل خروجی بگیر.", "Too long to share as text. Export it as a file instead."), Toast.LENGTH_LONG).show()
             } else {
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, job.title).putExtra(Intent.EXTRA_TEXT, text)
-                context.startActivity(Intent.createChooser(send, "Share transcript").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                context.startActivity(Intent.createChooser(send, t("اشتراک‌گذاری رونویسی", "Share transcript")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
         },
         onExport = { format, md ->
@@ -222,4 +222,4 @@ fun exportBytes(job: FileJob, format: ExportFormat, md: MdTimestamps, timestamps
     }
 }
 
-fun safeFileName(title: String): String = title.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().take(80).ifBlank { "Transcript" }
+fun safeFileName(title: String): String = title.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().take(80).ifBlank { t("رونویسی", "Transcript") }
