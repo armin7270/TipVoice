@@ -183,7 +183,7 @@ class TipVoiceAccessibilityService : AccessibilityService() {
 
         return TextInsertionLogic.extractSelectedText(
             text = node.text?.toString(),
-            hintChars = hintText?.length,
+            hintText = hintText,
             isShowingHintText = isShowingHint,
             contentDescription = node.contentDescription?.toString(),
             selectionStart = node.textSelectionStart,
@@ -241,7 +241,7 @@ class TipVoiceAccessibilityService : AccessibilityService() {
         // Always try SET_TEXT on the focused node (web boxes may not advertise it).
         val canSetText = true
         val preferPaste = TextInsertionLogic.chooseStrategy(
-            textChars = rawTextBefore?.length,
+            text = rawTextBefore,
             selectionStart = selStart,
             selectionEnd = selEnd
         ) == InsertionStrategy.PASTE
@@ -265,7 +265,7 @@ class TipVoiceAccessibilityService : AccessibilityService() {
         // Normal SET_TEXT path (selection >= 0 or empty field)
         val plan = TextInsertionLogic.computeInsertion(
             currentRawText = rawTextBefore,
-            hintChars = hintText?.length,
+            hintText = hintText,
             isShowingHintText = isShowingHint,
             contentDescription = contentDesc,
             selectionStart = selStart,
