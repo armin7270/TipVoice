@@ -119,7 +119,7 @@ class AudioPipelineTest {
 
         // And the ambient noise afterwards counts as silence, so the endpoint still fires
         // instead of the hum resetting the timer forever.
-        assertFalse(feed(detector, 1_700, 400))
+        assertFalse(feed(detector, 2_200, 400))
         assertTrue(feed(detector, 100, 400))
         assertEquals(EnergyVad.EndpointReason.TRAILING_SILENCE, detector.endpointReason)
     }

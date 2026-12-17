@@ -29,7 +29,10 @@ object EnergyVad {
     const val DEFAULT_PADDING_MS = 350
 
     /** Extra tail kept after the last speech frame when trimming, on top of the padding. */
-    const val DEFAULT_HANGOVER_MS = 450
+    const val DEFAULT_HANGOVER_MS = 300
+
+    /** Detector hangover: bridges soft word endings inside a sentence (trim keeps 300 ms). */
+    const val DETECTOR_HANGOVER_MS = 450
 
     /**
      * Default continuous silence (hangover included) after speech that ends a recording and
@@ -157,7 +160,7 @@ object EnergyVad {
         private val energyThreshold: Double = DEFAULT_ENERGY_THRESHOLD,
         private val trailingSilenceMs: Int = DEFAULT_TRAILING_SILENCE_MS,
         private val minSpeechMs: Int = 300,
-        val hangoverMs: Int = DEFAULT_HANGOVER_MS,
+        val hangoverMs: Int = DETECTOR_HANGOVER_MS,
         private val noiseFactor: Double = DEFAULT_NOISE_FACTOR,
         private val noiseEmaAlpha: Double = DEFAULT_NOISE_EMA_ALPHA
     ) {
@@ -433,8 +436,8 @@ object EnergyVad {
 
             /** Sustained soft audio needed to count a quiet tail as speech, and its level bar. */
             const val SOFT_TAIL_CONFIRM_MS = 100
-            const val SOFT_TAIL_NOISE_FACTOR = 2.0
-            const val SOFT_TAIL_THRESHOLD_FRACTION = 0.5
+            const val SOFT_TAIL_NOISE_FACTOR = 2.2
+            const val SOFT_TAIL_THRESHOLD_FRACTION = 0.55
 
             /**
              * The adaptive threshold never rises above this multiple of the base threshold.
