@@ -882,6 +882,7 @@ class FloatingBubbleService : Service() {
             // it provably covers the take, otherwise it decodes the whole recording.
             val liveFinal = finishingEngine?.finishLiveTranscript()
             if (liveFinal != null && liveFinal.text.isNotBlank()) lastLiveText = liveFinal.text
+            val pipelineStartedAt = android.os.SystemClock.elapsedRealtime()
             var result = pipeline.processPcm(
                 pcmSamples = pcmSamples,
                 settings = settings,
@@ -904,7 +905,7 @@ class FloatingBubbleService : Service() {
                 LiveLog.add("dictation", "final fallback to live text finalChars=$finalChars liveChars=${liveCleaned.length}")
                 result = PipelineResult.Success(chosen, lastLiveText, chosen, finalMs, cleanupUsedFallback = true)
             }
-            LiveLog.add("metrics", "recordMs=${finalStartedAt - recordStartedAtMs} finalPassMs=$finalMs liveChars=${lastLiveText.length} result=${result.javaClass.simpleName}")
+            LiveLog.add("metrics", "recordMs=${finalStartedAt - recordStartedAtMs} finalPassMs=$finalMs pipelineMs=${android.os.SystemClock.elapsedRealtime() - pipelineStartedAt} liveChars=${lastLiveText.length} result=${result.javaClass.simpleName}")
             recentActivityUntilMs = android.os.SystemClock.elapsedRealtime() + 2_000L
             setBubbleState(BubbleState.IDLE)
 
@@ -1352,7 +1353,7 @@ class FloatingBubbleService : Service() {
         private const val DISMISS_BOTTOM_MARGIN_DP = 56f
         private const val DISMISS_DROP_RADIUS_DP = 72f
         // TipsTopNetwork brand tokens for the live-preview card (dark surface / primary text / accent border).
-        private const val LIVE_PREVIEW_BG_COLOR = 0xE61B3153.toInt()
+        private const val LIVE_PREVIEW_BG_COLOR = 0xE6163468.toInt()
         private const val LIVE_PREVIEW_TEXT_COLOR = 0xFFE8EEF7.toInt()
         private const val LIVE_PREVIEW_TAIL_COLOR = 0xFF8CA3BF.toInt()
         private const val LIVE_PREVIEW_BORDER_COLOR = 0x402196F3

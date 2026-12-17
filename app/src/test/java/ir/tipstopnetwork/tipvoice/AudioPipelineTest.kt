@@ -187,6 +187,18 @@ class AudioPipelineTest {
         assertTrue(eval.trailingTrimMs > 2_000)
     }
 
+    @Test fun trimKeepsSoftSustainedTail() {
+        // Loud speech 1-2 s, then a quiet sustained tail (RMS 220, below the 350 loud bar)
+        // until 3 s: trim must keep the tail instead of cutting at the loud part.
+        val samples = ShortArray(16_000 * 5)
+        for (i in 16_000 until 32_000) samples[i] = 2_500
+        for (i in 32_000 until 48_000) samples[i] = 220
+        val eval = SilenceGuard.evaluate(samples)
+        assertTrue(eval.hasSpeech)
+        assertTrue("trimmedMs=${eval.trimmedMs}", eval.trimmedMs > 2_400)
+        assertTrue("speechMs=${eval.speechDurationMs}", eval.speechDurationMs > 1_500)
+    }
+
     @Test fun longTakeSegmentsAtPauses() {
         // 25 s: speech with quiet pauses; segments bounded near 10 s, covering everything.
         val samples = ShortArray(16_000 * 25) { 2_000 }

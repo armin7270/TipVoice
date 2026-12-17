@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.1.9 (2026-12-18)
+
+From Armin's 0.1.8 device logs (branches 3 voice/live text, 4 brand design, 6 release/update).
+Healthy behaviour stays: insert successful without clipboard, 2.3 s endpoint exact,
+stableWords monotonic, bubble collects on keyboard close.
+
+- Live queue regression fixed: adaptive batches of 300/450/600 ms made each native
+  re-decode heavier and the queue snowballed (first preview 2059 ms, avgMs=91,
+  maxMs=867, queuedPeak=18, coalesced=242; second log avgMs=117, queuedPeak=16).
+  Cadence is back to 100/150/200 ms with a 50 ms first push, and one drain merges at
+  most 200 ms of audio instead of a whole 900 ms backlog.
+- Finish-to-insert gap removed: finishMs=98 but finalPassMs=1236 — finish waited behind
+  stale drain tasks on the single ASR thread. A finishing flag now makes queued drain
+  tasks skip, and finishWaitMs/pipelineMs are logged separately.
+- Trim aligned with the endpoint detector: sustained soft speech (quiet sentence tail)
+  extends trim boundaries at 55% of the loud threshold (detector speechMs=2870 vs trim
+  1900, trailingTrimMs=5380). The 2.3 s endpoint and 1 s mid-sentence pause stay safe.
+- Update announcement on every open: the 6 h auto-check throttle hid a fresh release
+  (auto-check skipped reason=throttle). Every open now checks the tiny version.json
+  (60 s dedupe only); a dismissed update is announced again on the next open, and
+  download/install still needs Armin's tap. Manual check stays.
+- Brand palette: true deep navy dark theme #0A1F44 / surface #163468 / elevated
+  #26508F (Armin approved 2026-12-18) in theme tokens, night window and preview card.
+
 ## 0.1.8 (2026-12-18)
 
 - Insertion target is pinned at record-start and retried in fast safe rounds (pinned/cached/tree/live-focus) before any clipboard use; the user's clipboard is never overwritten when it could not be saved, and the pending card auto-retries immediately instead of waiting for a manual tap.

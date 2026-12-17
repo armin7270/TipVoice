@@ -54,19 +54,28 @@ object SilenceGuard {
         var lastSustainedFrame = -1
         var runStart = -1
         var runLength = 0
+        var sustainedFrames = 0
+        // Soft sustained speech (quiet sentence tail) extends trim boundaries at a lower
+        // bar than loud speech, aligning trim with the endpoint detector's soft-tail
+        // accounting (0.1.8: detector speechMs=2870 vs trim speechMs=1900, trailingTrimMs=5380).
+        val softThreshold = energyThreshold * SOFT_THRESHOLD_FACTOR
 
         for (frame in 0 until totalFrames) {
             val start = frame * frameSize
             val len = (samples.size - start).coerceAtMost(frameSize)
-            if (EnergyVad.computeRms(samples, start, len) >= energyThreshold) {
+            val rms = EnergyVad.computeRms(samples, start, len)
+            if (rms >= energyThreshold) {
                 if (firstSpeechFrame == -1) firstSpeechFrame = frame
                 lastSpeechFrame = frame
                 speechFrames++
+            }
+            if (rms >= softThreshold) {
                 if (runLength == 0) runStart = frame
                 runLength++
                 if (runLength >= SUSTAINED_RUN_FRAMES) {
                     if (firstSustainedFrame == -1) firstSustainedFrame = runStart
                     lastSustainedFrame = frame
+                    sustainedFrames = maxOf(sustainedFrames, frame - firstSustainedFrame + 1)
                 }
             } else {
                 runLength = 0
@@ -77,7 +86,7 @@ object SilenceGuard {
             lastSpeechFrame = lastSustainedFrame
         }
 
-        val speechDurationMs = speechFrames * frameMs
+        val speechDurationMs = maxOf(speechFrames, sustainedFrames) * frameMs
         if (firstSpeechFrame == -1 || speechDurationMs < minSpeechDurationMs) {
             return VadEvaluation(
                 hasSpeech = false,
@@ -106,6 +115,9 @@ object SilenceGuard {
 
     /** Consecutive above-threshold 20 ms frames that count as real speech for trim boundaries. */
     const val SUSTAINED_RUN_FRAMES = 3
+
+    /** Sustained frames above this fraction of the loud threshold count as soft speech for trim. */
+    const val SOFT_THRESHOLD_FACTOR = 0.55
 
     /**
      * Splits a long take at natural pauses so the final pass decodes bounded segments instead of

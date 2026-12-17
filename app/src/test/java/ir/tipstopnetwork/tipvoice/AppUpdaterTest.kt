@@ -35,8 +35,10 @@ class AppUpdaterTest {
         val now = 1_000_000_000L
         // Never checked: check on open.
         assertTrue(AppUpdater.shouldAutoCheck(0L, now))
-        // Checked an hour ago: stay quiet.
-        assertFalse(AppUpdater.shouldAutoCheck(now - 60 * 60 * 1000L, now))
+        // Checked an hour ago (update may have shipped since): check again on open.
+        assertTrue(AppUpdater.shouldAutoCheck(now - 60 * 60 * 1000L, now))
+        // Checked 30 s ago in the same sitting: dedupe only.
+        assertFalse(AppUpdater.shouldAutoCheck(now - 30_000L, now))
         // Interval elapsed: check again.
         assertTrue(AppUpdater.shouldAutoCheck(now - AppUpdater.AUTO_CHECK_INTERVAL_MS, now))
         assertFalse(AppUpdater.shouldAutoCheck(now - AppUpdater.AUTO_CHECK_INTERVAL_MS + 1, now))

@@ -29,8 +29,11 @@ object AppUpdater {
     const val LATEST_APK_URL =
         "https://github.com/armin7270/TipVoice/releases/download/latest/app-release.apk"
 
-    /** Automatic on-open checks run at most this often; the manual button always checks. */
-    const val AUTO_CHECK_INTERVAL_MS = 6L * 60 * 60 * 1000
+    /** Every app open checks the tiny version.json; this only dedupes repeat opens
+     * within a minute (Armin missed an update announcement behind the old 6 h throttle,
+     * 0.1.8 log: auto-check skipped reason=throttle). A dismissed update is announced
+     * again on the next open; download/install still needs his tap. */
+    const val AUTO_CHECK_INTERVAL_MS = 60L * 1000
 
     private const val PREFS = "update_check"
     private const val KEY_LAST_AUTO_CHECK_MS = "last_auto_check_ms"
