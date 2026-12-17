@@ -452,7 +452,7 @@ object EnergyVad {
 
             /** Sustained soft audio needed to count a quiet tail as speech, and its level bar. */
             const val SOFT_TAIL_CONFIRM_MS = 80
-            const val SOFT_TAIL_NOISE_FACTOR = 2.0
+            const val SOFT_TAIL_NOISE_FACTOR = 2.2
             const val SOFT_TAIL_THRESHOLD_FRACTION = 0.42
 
             /**

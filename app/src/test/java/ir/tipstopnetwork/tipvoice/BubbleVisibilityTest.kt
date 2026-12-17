@@ -380,7 +380,7 @@ class BubbleVisibilityTest {
         val grace = EditableFocusGrace(graceMs = 500)
         assertTrue(grace.observe(true, "com.example.chat", keyboardVisible = true, nowMs = 0))
         // Another app takes focus: no grace, bubble collects immediately.
-        assertFalse(grace.observe(false, "com.miui.home", keyboardVisible = true, nowMs = 100))
+        assertFalse(grace.observe(false, "com.example.other", keyboardVisible = true, nowMs = 100))
         assertTrue(grace.observe(true, "com.example.chat", keyboardVisible = true, nowMs = 200))
         // Keyboard closed: no grace either.
         assertFalse(grace.observe(false, null, keyboardVisible = false, nowMs = 300))
