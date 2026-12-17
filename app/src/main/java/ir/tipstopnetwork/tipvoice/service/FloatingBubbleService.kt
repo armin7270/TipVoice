@@ -683,14 +683,14 @@ class FloatingBubbleService : Service() {
             }
             AutoDictationGate.CloseAction.CANCEL -> {
                 LiveLog.add("dictation", "cancel reason=$reason hasSpeech=false")
-                cancelRecording()
+                cancelEmptyRecording()
             }
             AutoDictationGate.CloseAction.NONE -> Unit
         }
     }
 
     /** Discards the current take: no final pass, no insert, preview card collected. */
-    private fun cancelRecording() {
+    private fun cancelEmptyRecording() {
         if (currentState != BubbleState.RECORDING) return
         stopSessionTimer()
         stopLivePreview()
