@@ -1,6 +1,6 @@
-# SPEC: Dewtype
+# SPEC: TipVoice
 
-Source: [github.com/PouryaFA81/Dewtype](https://github.com/PouryaFA81/Dewtype).
+Source: [github.com/PouryaFA81/TipVoice](https://github.com/PouryaFA81/TipVoice).
 
 ## Goal
 An Android app that works like Wispr Flow: dictate into ANY text field in ANY app, get clean punctuated text.

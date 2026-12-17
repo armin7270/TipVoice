@@ -1,6 +1,6 @@
 # Third-party components and licenses
 
-Dewtype is GPL-3.0-or-later. Every component below is compatible with it. MIT, BSD and Apache-2.0 code can be
+TipVoice is GPL-3.0-or-later. Every component below is compatible with it. MIT, BSD and Apache-2.0 code can be
 combined into a GPL-3 work (Apache-2.0 is compatible with GPL-3, not GPL-2). Nothing here is GPLv2-only.
 Audit date: 2026-12-05 (release runtime classpath plus test tooling, bundled resources and vendored code).
 
@@ -24,17 +24,17 @@ Audit date: 2026-12-05 (release runtime classpath plus test tooling, bundled res
 
 | Component | Where | License |
 |---|---|---|
-| [tinyasr](https://github.com/dkaraush/tinyasr) by Dmitry Karaush, commit `fd5849b` | Source vendored in `native/tinyasr`, built into `libdewtype_asr.so` | GPL-3.0-or-later |
+| [tinyasr](https://github.com/dkaraush/tinyasr) by Dmitry Karaush, commit `fd5849b` | Source vendored in `native/tinyasr`, built into `libtipvoice_asr.so` | GPL-3.0-or-later |
 | tinyasr model packs (12 `.tzf` files) | Downloaded at run time from the tinyasr repository, only when the user picks a pack | GPL-3.0-or-later |
 | Silero VAD (`silero_vad.onnx`, as shipped in the tinyasr repository) | Downloaded with the first pack | MIT |
 | Training data of the models: YODAS v3 (ESPnet) | Not distributed; attribution only | CC BY 3.0 |
-| JNI bridge `native/jni/dewtype_asr.c` | Dewtype | GPL-3.0-or-later |
+| JNI bridge `native/jni/tipvoice_asr.c` | TipVoice | GPL-3.0-or-later |
 
-Dewtype never uses Telegram's own (server-side, MTProto) model packs.
+TipVoice never uses Telegram's own (server-side, MTProto) model packs.
 
 ## File transcription and export (v0.6)
 
-Decoding uses Android's own MediaExtractor and MediaCodec. The TXT, Markdown and DOCX exporters (`files/TranscriptExport.kt`) are Dewtype code with no third-party library: the DOCX file is a zip, written with `java.util.zip`, of a few WordprocessingML parts. Apache POI is not used.
+Decoding uses Android's own MediaExtractor and MediaCodec. The TXT, Markdown and DOCX exporters (`files/TranscriptExport.kt`) are TipVoice code with no third-party library: the DOCX file is a zip, written with `java.util.zip`, of a few WordprocessingML parts. Apache POI is not used.
 
 The export tests read the DOCX back with a trimmed port of the DOCX reader from [Scrollback](https://github.com/PouryaFA81/Scrollback) (`app/src/main/java/app/scrollback/office/Office.kt`, GPL-3.0-or-later, by the same author). It is in `app/src/test/.../files/ScrollbackDocxReader.kt`, is used only by the tests and is not shipped in the APK. Scrollback's office code depends only on Android's XmlPullParser and `java.util.zip`.
 
@@ -53,7 +53,7 @@ The export tests read the DOCX back with a trimmed port of the DOCX reader from 
 
 | Item | Source | License |
 |---|---|---|
-| Launcher icon, droplet artwork, website images | Made for Dewtype | Project license |
+| Launcher icon, droplet artwork, website images | Made for TipVoice | Project license |
 | Material icons | Google, via material-icons-extended | Apache-2.0 |
 | Fonts | None bundled; the app uses system fonts | n/a |
 | Pipeline design and cleanup prompt structure | Inspired by [Handy](https://github.com/cjpais/Handy) by CJ Pais | MIT, notice kept in NOTICE |

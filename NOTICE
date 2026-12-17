@@ -1,13 +1,13 @@
-Dewtype
-Copyright (C) 2026 Dewtype contributors
+TipVoice
+Copyright (C) 2026 TipVoice contributors
 
-Dewtype is free software: you can redistribute it and/or modify it under the
+TipVoice is free software: you can redistribute it and/or modify it under the
 terms of the GNU General Public License as published by the Free Software
 Foundation, either version 3 of the License, or (at your option) any later
 version. See LICENSE. Releases up to and including 0.4.0 were published under
 the MIT License.
 
-The notices below cover third-party work that Dewtype includes or builds on.
+The notices below cover third-party work that TipVoice includes or builds on.
 Their original licenses still apply to those parts.
 
 ------------------------------------------------------------------------------
@@ -45,7 +45,7 @@ tinyasr (on-device speech recognition)
 ------------------------------------------------------------------------------
 native/tinyasr is tinyasr by Dmitry Karaush (https://github.com/dkaraush/tinyasr),
 licensed under the GNU General Public License v3.0 or later. Its model files,
-which Dewtype downloads when the user picks a language pack, are under the same
+which TipVoice downloads when the user picks a language pack, are under the same
 license. The models were trained primarily on YODAS v3 (ESPnet, CC BY 3.0), a
 corpus of Creative Commons-licensed YouTube audio; see its dataset card for
 per-source attribution. The Uzbek model was trained in collaboration with

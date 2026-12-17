@@ -19,5 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "dewtype"
+rootProject.name = "tipvoice"
 include(":app")

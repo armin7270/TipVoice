@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Security vulnerability
-    url: https://github.com/PouryaFA81/Dewtype/security/advisories/new
+    url: https://github.com/PouryaFA81/TipVoice/security/advisories/new
     about: Report privately, not in a public issue.
   - name: Questions and ideas
-    url: https://github.com/PouryaFA81/Dewtype/discussions
+    url: https://github.com/PouryaFA81/TipVoice/discussions
     about: Ask a question or share an idea.

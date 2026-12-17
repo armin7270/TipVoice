@@ -1,6 +1,6 @@
-# Manual Testing Guide (Dewtype v0.6)
+# Manual Testing Guide (TipVoice v0.6)
 
-Follow these steps to install and verify **Dewtype** ([github.com/PouryaFA81/Dewtype](https://github.com/PouryaFA81/Dewtype)) on an Android phone (Android 8.0 / API 26 or newer).
+Follow these steps to install and verify **TipVoice** ([github.com/PouryaFA81/TipVoice](https://github.com/PouryaFA81/TipVoice)) on an Android phone (Android 8.0 / API 26 or newer).
 
 ## Prerequisites
 - An Android phone (Android 8.0+).
@@ -10,7 +10,7 @@ Follow these steps to install and verify **Dewtype** ([github.com/PouryaFA81/Dew
 ---
 
 ## 1. Download & Install the Debug APK
-1. Open the GitHub Actions run for this branch/PR and download the **`dewtype-debug-apk`** artifact.
+1. Open the GitHub Actions run for this branch/PR and download the **`tipvoice-debug-apk`** artifact.
 2. Unzip the archive to extract `app-debug.apk`.
 3. Install on your phone:
    - Via ADB: `adb install -r app-debug.apk`
@@ -19,12 +19,12 @@ Follow these steps to install and verify **Dewtype** ([github.com/PouryaFA81/Dew
 ---
 
 ## 2. Complete First-Run Onboarding (Permissions)
-Launch **Dewtype** and complete the four onboarding cards in order:
+Launch **TipVoice** and complete the four onboarding cards in order:
 
 1. **Floating Bubble Overlay (`SYSTEM_ALERT_WINDOW`)** — tap **Grant Overlay** → allow display over other apps → return and verify **Granted**.
 2. **Accessibility Text Insertion (`AccessibilityService`)**
    - **Android 13+ sideloaded apps:** Tap **Android 13+ blocked?** → **Open App Info** → **⋮** (top-right) → **Allow restricted settings** → confirm with PIN/biometrics.
-   - Tap **Open Accessibility** → **Installed apps** → **Dewtype Text Insertion** → toggle ON → return and verify **Granted**.
+   - Tap **Open Accessibility** → **Installed apps** → **TipVoice Text Insertion** → toggle ON → return and verify **Granted**.
 3. **Microphone (& Notifications)** — tap **Grant Microphone** and allow both microphone and notifications.
 4. **Battery Optimization Exemption** — tap **Exempt Battery** → **Allow**.
 5. Tap **Continue to Settings**.
@@ -68,15 +68,15 @@ Settings now opens on **Profiles** (above General and Privacy). Each profile is 
 
 ## 4. Profile Switching, Enable/Disable, and Auto Language Routing
 1. Add two profiles that share a server (for example **English** with language English and AI Cleanup on, and **Persian** with language فارسی and cleanup off). Both switches on.
-   - **Expected:** A banner reads **Auto: English · فارسی**. The notification title is `Dewtype · Auto`. The Quick Settings tile subtitle includes `Auto`.
+   - **Expected:** A banner reads **Auto: English · فارسی**. The notification title is `TipVoice · Auto`. The Quick Settings tile subtitle includes `Auto`.
 2. **On/off:** Turn Persian off.
    - **Expected:** The banner changes to **Locked to English**. Dictation sends `language=en`. The notification title includes `EN`. The English switch cannot be turned off while it is the only one on (toast: "Keep at least one profile on.").
 3. Turn Persian back on. Tap the Persian card: it expands and becomes Active (the preferred endpoint if the two servers ever differ). English stays enabled, so auto-detect remains on. Switching does not turn the other profile off.
 4. **Bubble long-press:** Turn **Floating Dictation Bubble** ON, then **long-press** (~0.5 s) the floating bubble without dragging.
    - **Expected:** **Select Server Profile** lists only enabled profiles, each with its language; tapping one makes it Active and updates the notification.
-5. **Notification / tile:** With both enabled, use **Switch profile** or the Dewtype tile (while the bubble is running) to cycle the Active profile. Disabled profiles are skipped.
+5. **Notification / tile:** With both enabled, use **Switch profile** or the TipVoice tile (while the bubble is running) to cycle the Active profile. Disabled profiles are skipped.
 6. **Routing:** With both profiles on, dictate a short English sentence, then a short Persian one.
-   - **Expected:** English uses the English profile (cleanup on, if configured). Persian uses the Persian profile (cleanup off). A mumbled or trailing clip should not produce a long repeat loop; if the first auto-detect looks wrong, Dewtype re-tries with each profile's language locked and keeps the cleaner result.
+   - **Expected:** English uses the English profile (cleanup on, if configured). Persian uses the Persian profile (cleanup off). A mumbled or trailing clip should not produce a long repeat loop; if the first auto-detect looks wrong, TipVoice re-tries with each profile's language locked and keeps the cleaner result.
 
 ---
 
@@ -104,9 +104,9 @@ Settings now opens on **Profiles** (above General and Privacy). Each profile is 
    - **Expected:** Only the Farsi text is inserted — `"Message"` is **not** prepended.
 2. **Nextcloud Notes (Verified `SET_TEXT` + `ACTION_PASTE` fallback):**
    - Open a note in Nextcloud Notes and dictate a sentence.
-   - **Expected:** Even if `ACTION_SET_TEXT` returns `true` without updating the editor, Dewtype re-reads the field after ~150 ms, falls back to clipboard + `ACTION_PASTE`, and inserts the text (or shows a toast explaining what failed if both fail).
+   - **Expected:** Even if `ACTION_SET_TEXT` returns `true` without updating the editor, TipVoice re-reads the field after ~150 ms, falls back to clipboard + `ACTION_PASTE`, and inserts the text (or shows a toast explaining what failed if both fail).
 3. **Last Dictation Debug Panel:**
-   - Return to Dewtype **Settings** and scroll to **Last Dictation (Debug)**.
+   - Return to TipVoice **Settings** and scroll to **Last Dictation (Debug)**.
    - **Expected:** Shows `rawServerText`, `textAfterCleanup`, `textInserted`, and focused-node metadata (`package`, `className`, `isEditable`, `text`, `hintText`, `isShowingHintText`, `textSelectionStart/End`, `ACTION_SET_TEXT result`, `textAfterSetText (150ms)`, `ACTION_PASTE result`).
    - Tap **Copy** to copy the debug block to the clipboard (e.g. for pasting onto PRs), and verify that force-closing/restarting the app clears the debug section completely (in-memory only).
 
@@ -166,7 +166,7 @@ Needs a profile with AI Cleanup on and a reachable LLM.
 
 ### Quiet speech (#12)
 1. Settings > General > Quiet speech: Input gain 100% and Speech sensitivity 50% match the old behaviour.
-2. Speak softly from arm's length. With defaults Dewtype may report "No speech detected"; raise sensitivity to 80% and gain to 200% and retry. The bubble's wave should react more strongly.
+2. Speak softly from arm's length. With defaults TipVoice may report "No speech detected"; raise sensitivity to 80% and gain to 200% and retry. The bubble's wave should react more strongly.
 3. Check that loud speech does not distort at 400% gain (clipping can lower accuracy); also test Auto-stop on silence still ends the recording after about 2 s of quiet.
 
 ### Export and import (#13)
@@ -205,19 +205,19 @@ Both are off or hidden by default and have only been checked with unit tests.
 6. Two enabled on-device profiles on different packs (for example English · Russian · Ukrainian and French · German): speak each language; the text comes from the matching pack and that profile's cleanup applies. Note the latency (both packs run).
 7. One on-device and one server profile enabled: both run and the cleaner transcript wins.
 8. Upgrade from v0.4 over the top (`adb install -r`): existing server profiles still dictate through the server, settings and accessibility stay as they were, and onboarding does not reappear.
-9. Pick a profile whose pack is not downloaded and dictate: the bubble shows "Download the … language pack in Dewtype settings."
+9. Pick a profile whose pack is not downloaded and dictate: the bubble shows "Download the … language pack in TipVoice settings."
 
 ## Files tab: transcribe a recording (v0.6, on a phone)
 
 You need a real recording of at least 10 minutes, such as a meeting or class from the phone's recorder app, plus a short Persian voice note.
 
-1. Open Dewtype. Two tabs are at the bottom: **Dictation** (the old settings) and **Files**. Open **Files**, tap **Transcribe a recording**, and pick the meeting recording (m4a from Samsung Voice Recorder). In the dialog, the active profile is preselected. Choose **Auto** or one language, leave cleanup off, and tap **Start**.
+1. Open TipVoice. Two tabs are at the bottom: **Dictation** (the old settings) and **Files**. Open **Files**, tap **Transcribe a recording**, and pick the meeting recording (m4a from Samsung Voice Recorder). In the dialog, the active profile is preselected. Choose **Auto** or one language, leave cleanup off, and tap **Start**.
 2. The job screen shows "Reading the audio", then "Transcribing N of M", and a notification shows the same progress with **Cancel**. Press Home and open other apps: the notification keeps moving. When it finishes, the notification says "Transcript ready", and tapping it opens the transcript.
 3. Check the text against the recording. Each paragraph has a timestamp that matches the audio (seek to two or three of them in the recorder app). Turn **Timestamps** off and on. Try **Edit**: change a word, go back, and open the job again; the edit is kept.
 4. **Copy** and paste into a notes app. **Share** to a messaging app.
 5. **Export**: TXT, Markdown, MD with inline times, and Word. Save each to Downloads with the system picker. Open the .docx in Scrollback's office viewer, Google Docs or Word. You should see a title, date and source line, timestamp headings, and paragraphs.
-6. Persian: share the Persian voice note from the recorder app (**Share → Dewtype**) and lock the language to فارسی. In the result, the paragraphs read right to left. In the exported .docx, the paragraphs are right-aligned and right to left. In the .txt and .md, they show right to left in a text viewer.
-7. Cancel and resume: start a long job, tap **Cancel** in the notification, and the job shows Cancelled with the pieces done so far. Tap **Resume**: it carries on from the next piece and does not read the audio again. Start another job and swipe Dewtype away from Recents, or reboot. The job then shows Interrupted, and **Resume** finishes it.
+6. Persian: share the Persian voice note from the recorder app (**Share → TipVoice**) and lock the language to فارسی. In the result, the paragraphs read right to left. In the exported .docx, the paragraphs are right-aligned and right to left. In the .txt and .md, they show right to left in a text viewer.
+7. Cancel and resume: start a long job, tap **Cancel** in the notification, and the job shows Cancelled with the pieces done so far. Tap **Resume**: it carries on from the next piece and does not read the audio again. Start another job and swipe TipVoice away from Recents, or reboot. The job then shows Interrupted, and **Resume** finishes it.
 8. Own server: run the same recording with a server profile. Pieces are about 28 seconds or less, so each request stays well under the 25 MB API limit. Switch the server off halfway. The job stops with "Piece N of M: …" and Resume continues once the server is back.
 9. Cleanup: with a profile that has a cleanup model, turn **Clean up the text** on for a short file. Each paragraph comes back cleaned. Without a cleanup model, the switch is greyed out.
 10. Formats: try an mp3, an ogg/opus (from a messaging app), a 3gp/amr call recording and a short mp4 video. A file with no audio track fails with "This file has no audio track".
@@ -226,7 +226,7 @@ You need a real recording of at least 10 minutes, such as a meeting or class fro
 
 ## Bubble does not require a server (v0.6, on a phone)
 
-1. Fresh install, or an upgrade from v0.4/v0.5 that only has an Own-server profile with no URL: open Dewtype → **Download a language**, pick a pack, wait until it is ready. You should now have an "On this phone" profile.
+1. Fresh install, or an upgrade from v0.4/v0.5 that only has an Own-server profile with no URL: open TipVoice → **Download a language**, pick a pack, wait until it is ready. You should now have an "On this phone" profile.
 2. Open a text field so the droplet appears. Tap it (or hold, if Hold to talk is on) and speak. Expected: it starts recording and inserts text. It must not say "Configure a server profile".
 3. If you tap the droplet with no pack and no usable server, a toast says to download a language pack, and the Language packs screen opens. It must not ask you to configure a server.
 4. With an on-device profile and an Own-server profile both enabled, and the server one active: tap the droplet. It still starts without a server URL, and uses the pack on this phone.

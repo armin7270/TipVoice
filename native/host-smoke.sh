@@ -10,8 +10,8 @@ mkdir -p "$out"
 (cd "$root/native/tinyasr" && cargo build --release --locked --offline --features c-api)
 jdk="${JAVA_HOME:?set JAVA_HOME}"
 cc -O2 -shared -fPIC -I"$jdk/include" -I"$jdk/include/linux" -I"$root/native/tinyasr/include" \
-  "$root/native/jni/dewtype_asr.c" "$root/native/tinyasr/target/release/libtinyasr.a" -lm -lpthread -ldl \
-  -o "$out/libdewtype_asr.so"
+  "$root/native/jni/tipvoice_asr.c" "$root/native/tinyasr/target/release/libtinyasr.a" -lm -lpthread -ldl \
+  -o "$out/libtipvoice_asr.so"
 cd "$root"
-./gradlew :app:testDebugUnitTest --tests 'app.dewtype.TinyAsrHostSmokeTest' \
-  -Ddewtype.asr.hostLibDir="$out" -Ddewtype.asr.models="$models" -Ddewtype.asr.wav="$wav" "${@:3}"
+./gradlew :app:testDebugUnitTest --tests 'ir.tipstopnetwork.tipvoice.TinyAsrHostSmokeTest' \
+  -Dtipvoice.asr.hostLibDir="$out" -Dtipvoice.asr.models="$models" -Dtipvoice.asr.wav="$wav" "${@:3}"

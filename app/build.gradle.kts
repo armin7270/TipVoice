@@ -6,18 +6,18 @@ plugins {
 }
 
 android {
-    namespace = "app.dewtype"
+    namespace = "ir.tipstopnetwork.tipvoice"
     compileSdk = 35
     ndkVersion = "27.2.12479018"
 
     defaultConfig {
-        applicationId = "app.dewtype"
+        applicationId = "ir.tipstopnetwork.tipvoice"
         minSdk = 26
         targetSdk = 35
         val version = resolveAppVersion(
             tagName = System.getenv("GITHUB_REF_NAME"),
-            fallbackName = providers.gradleProperty("dewtype.versionName").get(),
-            fallbackCode = providers.gradleProperty("dewtype.versionCode").get().toInt(),
+            fallbackName = providers.gradleProperty("tipvoice.versionName").get(),
+            fallbackCode = providers.gradleProperty("tipvoice.versionCode").get().toInt(),
         )
         versionCode = version.code
         versionName = version.name
@@ -26,10 +26,10 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
 
-    // Builds libdewtype_asr.so with CMake, which runs cargo for each ABI. Needs Rust and its Android targets
-    // (see native/README.md). -Pdewtype.skipNative=true builds without it; the on-device engine then reports
+    // Builds libtipvoice_asr.so with CMake, which runs cargo for each ABI. Needs Rust and its Android targets
+    // (see native/README.md). -Ptipvoice.skipNative=true builds without it; the on-device engine then reports
     // itself unavailable and own-server profiles still work.
-    if (providers.gradleProperty("dewtype.skipNative").orNull != "true") {
+    if (providers.gradleProperty("tipvoice.skipNative").orNull != "true") {
         externalNativeBuild {
             cmake {
                 path = file("../native/jni/CMakeLists.txt")
@@ -41,15 +41,15 @@ android {
     // Release signing: only configured when the keystore env vars are present
     // (CI secrets). Without them (forks, local builds) the build still works:
     // debug uses the default debug key and release stays unsigned.
-    val keystorePath = System.getenv("DEWTYPE_KEYSTORE_FILE")
+    val keystorePath = System.getenv("TIPVOICE_KEYSTORE_FILE")
     val hasSigning = !keystorePath.isNullOrBlank() && file(keystorePath).exists()
     if (hasSigning) {
         signingConfigs {
-            create("dewtype") {
+            create("tipvoice") {
                 storeFile = file(keystorePath!!)
-                storePassword = System.getenv("DEWTYPE_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("DEWTYPE_KEY_ALIAS")
-                keyPassword = System.getenv("DEWTYPE_KEY_PASSWORD")
+                storePassword = System.getenv("TIPVOICE_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("TIPVOICE_KEY_ALIAS")
+                keyPassword = System.getenv("TIPVOICE_KEY_PASSWORD")
             }
         }
     }
@@ -57,10 +57,10 @@ android {
     buildTypes {
         debug {
             // A stable key lets CI builds update in place over each other.
-            if (hasSigning) signingConfig = signingConfigs.getByName("dewtype")
+            if (hasSigning) signingConfig = signingConfigs.getByName("tipvoice")
         }
         release {
-            if (hasSigning) signingConfig = signingConfigs.getByName("dewtype")
+            if (hasSigning) signingConfig = signingConfigs.getByName("tipvoice")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -98,14 +98,14 @@ android {
                 test.systemProperty("robolectric.offline", "true")
                 test.systemProperty("robolectric.dependency.dir", layout.buildDirectory.dir("robolectric-deps").get().asFile.path)
                 // Optional: real tinyasr JNI smoke test on the host (see native/host-smoke.sh).
-                System.getProperty("dewtype.asr.hostLibDir")?.let {
+                System.getProperty("tipvoice.asr.hostLibDir")?.let {
                     test.systemProperty("java.library.path", it)
-                    test.systemProperty("dewtype.asr.models", System.getProperty("dewtype.asr.models") ?: "")
-                    test.systemProperty("dewtype.asr.wav", System.getProperty("dewtype.asr.wav") ?: "")
+                    test.systemProperty("tipvoice.asr.models", System.getProperty("tipvoice.asr.models") ?: "")
+                    test.systemProperty("tipvoice.asr.wav", System.getProperty("tipvoice.asr.wav") ?: "")
                 }
                 // Optional: render screenshots of the real screens (see docs/DESIGN.md).
-                System.getProperty("dewtype.screenshots.dir")?.let {
-                    test.systemProperty("dewtype.screenshots.dir", it)
+                System.getProperty("tipvoice.screenshots.dir")?.let {
+                    test.systemProperty("tipvoice.screenshots.dir", it)
                     test.systemProperty("roborazzi.test.record", "true")
                 }
             }
@@ -155,7 +155,7 @@ dependencies {
     testImplementation(libs.androidx.ui.test.junit4)
 }
 
-// Keep in sync with app.dewtype.version.AppVersion (same tag grammar and versionCode scheme).
+// Keep in sync with ir.tipstopnetwork.tipvoice.version.AppVersion (same tag grammar and versionCode scheme).
 private data class ResolvedAppVersion(val name: String, val code: Int)
 
 private fun resolveAppVersion(tagName: String?, fallbackName: String, fallbackCode: Int): ResolvedAppVersion {

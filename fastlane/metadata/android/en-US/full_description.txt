@@ -1,4 +1,4 @@
-Dewtype is a floating droplet you tap (or hold) to dictate into any text field in any app. Speech is recognised <b>on your phone</b> with a language pack you download once, and it works offline. Using your own speech-to-text server (any OpenAI-compatible API, such as Whisper) is optional. There is no Dewtype cloud, no account, no analytics and no tracking.
+TipVoice is a floating droplet you tap (or hold) to dictate into any text field in any app. Speech is recognised <b>on your phone</b> with a language pack you download once, and it works offline. Using your own speech-to-text server (any OpenAI-compatible API, such as Whisper) is optional. There is no TipVoice cloud, no account, no analytics and no tracking.
 
 <b>Features</b>
 • Floating bubble with tap-to-toggle or hold-to-talk, adjustable size, opacity and shrink-to-dot
@@ -17,4 +17,4 @@ Dewtype is a floating droplet you tap (or hold) to dictate into any text field i
 
 Language packs (about 30 to 37 MB each) are downloaded only when you pick them, checked by SHA-256, and kept in the app's private storage.
 
-Dewtype is free software under the GPL-3.0-or-later license and independent of, but inspired by, the Handy dictation app.
+TipVoice is free software under the GPL-3.0-or-later license and independent of, but inspired by, the Handy dictation app.

@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Builds libdewtype_asr.so: the JNI bridge (dewtype_asr.c) linked against tinyasr, which cargo builds from the
+# Builds libtipvoice_asr.so: the JNI bridge (tipvoice_asr.c) linked against tinyasr, which cargo builds from the
 # vendored source in native/tinyasr for the ABI Gradle asks for. Needs Rust with the Android targets
 # (rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android).
 cmake_minimum_required(VERSION 3.22.1)
-project(dewtype_asr C)
+project(tipvoice_asr C)
 
 set(TINYASR_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../tinyasr)
 if(ANDROID_ABI STREQUAL "arm64-v8a")
@@ -39,8 +39,8 @@ add_library(tinyasr STATIC IMPORTED)
 set_target_properties(tinyasr PROPERTIES IMPORTED_LOCATION ${TINYASR_LIB})
 add_dependencies(tinyasr tinyasr_rust)
 
-add_library(dewtype_asr SHARED dewtype_asr.c)
-target_include_directories(dewtype_asr PRIVATE ${TINYASR_DIR}/include)
-target_link_libraries(dewtype_asr tinyasr log m dl)
+add_library(tipvoice_asr SHARED tipvoice_asr.c)
+target_include_directories(tipvoice_asr PRIVATE ${TINYASR_DIR}/include)
+target_link_libraries(tipvoice_asr tinyasr log m dl)
 # 16 KB pages (Android 15+) and only the JNI symbols exported.
-target_link_options(dewtype_asr PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,--gc-sections" "-Wl,--exclude-libs,ALL")
+target_link_options(tipvoice_asr PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,--gc-sections" "-Wl,--exclude-libs,ALL")

@@ -1,6 +1,6 @@
-# Contributing to Dewtype
+# Contributing to TipVoice
 
-Thanks for helping. Dewtype is an Android dictation app (Kotlin, Jetpack Compose) that sends audio only to a speech-to-text server you run.
+Thanks for helping. TipVoice is an Android dictation app (Kotlin, Jetpack Compose) that sends audio only to a speech-to-text server you run.
 
 ## Build and test
 

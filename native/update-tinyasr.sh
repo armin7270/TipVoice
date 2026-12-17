@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Re-vendors tinyasr at a given commit: ./native/update-tinyasr.sh <commit>
-# Afterwards update SOURCE_COMMIT and every SHA-256 / size in app/src/main/java/app/dewtype/engine/ModelPacks.kt.
+# Afterwards update SOURCE_COMMIT and every SHA-256 / size in app/src/main/java/ir/tipstopnetwork/tipvoice/engine/ModelPacks.kt.
 set -euo pipefail
 commit="${1:?usage: update-tinyasr.sh <commit>}"
 here="$(cd "$(dirname "$0")" && pwd)"

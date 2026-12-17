@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="docs/images/icon.png" width="96" height="96" alt="Dewtype icon">
+  <img src="docs/images/icon.png" width="96" height="96" alt="TipVoice icon">
 </p>
 
-<h1 align="center">Dewtype</h1>
+<h1 align="center">TipVoice</h1>
 
 <p align="center"><strong>Dictate anywhere. On your phone, in your words.</strong></p>
 
@@ -13,17 +13,17 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/PouryaFA81/Dewtype/actions/workflows/android.yml"><img src="https://github.com/PouryaFA81/Dewtype/actions/workflows/android.yml/badge.svg" alt="Android CI"></a>
+  <a href="https://github.com/PouryaFA81/TipVoice/actions/workflows/android.yml"><img src="https://github.com/PouryaFA81/TipVoice/actions/workflows/android.yml/badge.svg" alt="Android CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-2FA791.svg" alt="License: GPL-3.0-or-later"></a>
-  <a href="https://github.com/PouryaFA81/Dewtype/releases/latest"><img src="https://img.shields.io/github/v/release/PouryaFA81/Dewtype?color=7FE0CC" alt="Latest release"></a>
-  <a href="https://pouryafa81.github.io/Dewtype/"><img src="https://img.shields.io/badge/website-pouryafa81.github.io-2FA791.svg" alt="Website"></a>
-  <a href="https://github.com/PouryaFA81/Dewtype/releases/latest"><img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-2FA791?logo=android&logoColor=white" alt="Android 8.0+, API 26"></a>
+  <a href="https://github.com/PouryaFA81/TipVoice/releases/latest"><img src="https://img.shields.io/github/v/release/PouryaFA81/TipVoice?color=7FE0CC" alt="Latest release"></a>
+  <a href="https://pouryafa81.github.io/TipVoice/"><img src="https://img.shields.io/badge/website-pouryafa81.github.io-2FA791.svg" alt="Website"></a>
+  <a href="https://github.com/PouryaFA81/TipVoice/releases/latest"><img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-2FA791?logo=android&logoColor=white" alt="Android 8.0+, API 26"></a>
   <a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-welcome-7FE0CC.svg" alt="PRs welcome"></a>
 </p>
 
 <p align="center">
-  <a href="https://pouryafa81.github.io/Dewtype/">Website</a> ·
-  <a href="https://github.com/PouryaFA81/Dewtype/releases/tag/v0.6.1">Download the APK</a> ·
+  <a href="https://pouryafa81.github.io/TipVoice/">Website</a> ·
+  <a href="https://github.com/PouryaFA81/TipVoice/releases/tag/v0.6.1">Download the APK</a> ·
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
@@ -32,13 +32,13 @@
     <source media="(prefers-color-scheme: dark)" type="image/webp" srcset="docs/images/hero-dark.webp">
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
     <source type="image/webp" srcset="docs/images/hero-light.webp">
-    <img src="docs/images/hero-light.png" alt="Dewtype on three phones: language setup, profiles, and history" width="800">
+    <img src="docs/images/hero-light.png" alt="TipVoice on three phones: language setup, profiles, and history" width="800">
   </picture>
 </p>
 
-Dewtype is an independent Android app inspired by [cjpais/Handy](https://github.com/cjpais/Handy); not affiliated. The recording → voice activity detection → speech-to-text → optional LLM cleanup → insert-text pipeline follows Handy's design (MIT). See [NOTICE](NOTICE).
+TipVoice is an independent Android app inspired by [cjpais/Handy](https://github.com/cjpais/Handy); not affiliated. The recording → voice activity detection → speech-to-text → optional LLM cleanup → insert-text pipeline follows Handy's design (MIT). See [NOTICE](NOTICE).
 
-**Status:** early open-source release. Signed APKs are published on [GitHub Releases](https://github.com/PouryaFA81/Dewtype/releases/tag/v0.6.1) for each version tag. The current APK is `dewtype-v0.6.1.apk`. CI builds a debug APK for every pull request. This is not a Play Store build.
+**Status:** early open-source release. Signed APKs are published on [GitHub Releases](https://github.com/PouryaFA81/TipVoice/releases/tag/v0.6.1) for each version tag. The current APK is `tipvoice-v0.6.1.apk`. CI builds a debug APK for every pull request. This is not a Play Store build.
 
 ## Screenshots
 
@@ -69,7 +69,7 @@ Light and dark variants follow your GitHub theme.
         <source media="(prefers-color-scheme: dark)" type="image/webp" srcset="docs/images/bubble-keyboard-dark.webp">
         <source media="(prefers-color-scheme: dark)" srcset="docs/images/bubble-keyboard-dark.png">
         <source type="image/webp" srcset="docs/images/bubble-keyboard-light.webp">
-        <img src="docs/images/bubble-keyboard-light.png" alt="The Dewtype droplet floating above a keyboard in a note" width="220">
+        <img src="docs/images/bubble-keyboard-light.png" alt="The TipVoice droplet floating above a keyboard in a note" width="220">
       </picture>
       <br><sub>Bubble over the keyboard</sub>
     </td>
@@ -119,14 +119,14 @@ Light and dark variants follow your GitHub theme.
 
 ## Features
 
-- **Floating droplet** — Dewtype is not a keyboard. Keep the one you already like. The bubble appears only over a real keyboard (on by default), and you tap or hold it to record.
+- **Floating droplet** — TipVoice is not a keyboard. Keep the one you already like. The bubble appears only over a real keyboard (on by default), and you tap or hold it to record.
 - **On-device recognition** — [tinyasr](https://github.com/dkaraush/tinyasr) is built in. Download a language pack (about 30 to 37 MB) and dictate offline. Audio never leaves the phone.
-- **Files tab** — transcribe a recording (a meeting, a lecture or a voice note) on the phone or on your server. It reads m4a, mp3, ogg, wav and more. You can resume a long job, then edit the text and export TXT, Markdown or Word (.docx), with timestamps and right-to-left text handled. You can also share an audio file to Dewtype from a recorder app.
+- **Files tab** — transcribe a recording (a meeting, a lecture or a voice note) on the phone or on your server. It reads m4a, mp3, ogg, wav and more. You can resume a long job, then edit the text and export TXT, Markdown or Word (.docx), with timestamps and right-to-left text handled. You can also share an audio file to TipVoice from a recorder app.
 - **Your own server, optional** — point a profile at any OpenAI-compatible `POST {base_url}/v1/audio/transcriptions` endpoint you run. Server fields stay hidden until you pick this engine.
 - **Profiles and auto routing** — each profile has its own engine, languages and cleanup, with an on/off switch. Two enabled profiles detect the language and route cleanup to the matching one; one enabled profile locks that language. Switch from Settings, a long-press on the bubble, or the Quick Settings tile.
 - **TranscriptGuard** — filters runaway repeats and words in a script outside your selected languages before anything is inserted (on by default).
 - **Cleanup, styles and snippets** — optional LLM cleanup via `POST {llm_url}/v1/chat/completions` (falls back to the raw transcript on error or after 3 seconds), writing styles for different apps, a custom dictionary, and snippet expansion.
-- **Safe around secrets** — the droplet hides and Dewtype never records, inserts or reads text in password, card, PIN or one-time-code fields.
+- **Safe around secrets** — the droplet hides and TipVoice never records, inserts or reads text in password, card, PIN or one-time-code fields.
 - **Yours to keep** — optional local history, quiet-speech controls, and export or import of dictionary, snippets, profiles and settings as JSON (secrets excluded unless you opt in). No analytics, telemetry, crash reporters or Google Play services.
 
 ## How it works
@@ -155,7 +155,7 @@ Right-to-left text stays right-to-left. Packs are pinned to a tinyasr commit and
 
 ## Install
 
-1. Download the signed APK (`dewtype-v0.6.1.apk`) from the [v0.6.1 GitHub Release](https://github.com/PouryaFA81/Dewtype/releases/tag/v0.6.1).
+1. Download the signed APK (`tipvoice-v0.6.1.apk`) from the [v0.6.1 GitHub Release](https://github.com/PouryaFA81/TipVoice/releases/tag/v0.6.1).
 2. Sideload it, then walk through first-run setup: choose your languages, download a pack, and grant overlay, accessibility and microphone access. On Android 13+ a sideloaded build may need the “restricted settings” toggle for accessibility; onboarding explains this.
 3. Open a text field so a real keyboard — and the droplet — appear. Tap the droplet and speak.
 
@@ -176,7 +176,7 @@ The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. CI runs
 
 ## Compatible servers
 
-On-device profiles need no server. For an Own server profile, point Dewtype at a server you control that implements the OpenAI-compatible APIs above. In practice that includes stacks such as **Speaches** (faster-whisper) for STT and **Ollama**, or any other OpenAI-compatible chat endpoint, for optional cleanup. The default STT model name is `whisper-large-v3-turbo` and is configurable.
+On-device profiles need no server. For an Own server profile, point TipVoice at a server you control that implements the OpenAI-compatible APIs above. In practice that includes stacks such as **Speaches** (faster-whisper) for STT and **Ollama**, or any other OpenAI-compatible chat endpoint, for optional cleanup. The default STT model name is `whisper-large-v3-turbo` and is configurable.
 
 URL rules enforced by the app:
 
@@ -216,14 +216,14 @@ You can optionally trust a user-installed CA per profile. Vendor cloud STT SDKs 
 
 ## Contributing
 
-Contributions are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md) and look for issues labelled [good first issue](https://github.com/PouryaFA81/Dewtype/labels/good%20first%20issue).
+Contributions are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md) and look for issues labelled [good first issue](https://github.com/PouryaFA81/TipVoice/labels/good%20first%20issue).
 
 ## License
 
-Dewtype is free software, released under the [GNU General Public License v3.0 or later](LICENSE) (GPL-3.0-or-later). Versions up to 0.4.0 were released under the MIT License; those releases stay MIT. Third-party notices live in [NOTICE](NOTICE).
+TipVoice is free software, released under the [GNU General Public License v3.0 or later](LICENSE) (GPL-3.0-or-later). Versions up to 0.4.0 were released under the MIT License; those releases stay MIT. Third-party notices live in [NOTICE](NOTICE).
 
 ## Credits
 
 - [tinyasr](https://github.com/dkaraush/tinyasr) by Dmitry Karaush (GPL-3.0-or-later) — on-device speech recognition, including the downloadable language packs
 - [Silero VAD](https://github.com/snakers4/silero-vad) (MIT) — voice activity detection
-- [cjpais/Handy](https://github.com/cjpais/Handy) (MIT) — inspiration for the dictation pipeline and prompts; Dewtype is not affiliated
+- [cjpais/Handy](https://github.com/cjpais/Handy) (MIT) — inspiration for the dictation pipeline and prompts; TipVoice is not affiliated

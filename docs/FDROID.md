@@ -12,7 +12,7 @@ Status: **ready to submit, not yet submitted.** Nothing here has been sent to F-
 | Fastlane metadata | [`fastlane/metadata/android/en-US`](../fastlane/metadata/android/en-US): title, short and full description, changelogs named after the versionCode, phone screenshots |
 | Dependency metadata blocks | Removed from the APK and AAB (`dependenciesInfo` in `app/build.gradle.kts`), as F-Droid and reproducible builds require |
 | Source build without secrets | `./gradlew assembleRelease` works without signing secrets and produces an unsigned APK |
-| Version | `dewtype.versionName` and `dewtype.versionCode` in `gradle.properties`; a tag `vX.Y.Z` yields versionCode `X*10000 + Y*100 + Z` |
+| Version | `tipvoice.versionName` and `tipvoice.versionCode` in `gradle.properties`; a tag `vX.Y.Z` yields versionCode `X*10000 + Y*100 + Z` |
 
 ## Anti-features to declare
 
@@ -29,22 +29,22 @@ Status: **ready to submit, not yet submitted.** Nothing here has been sent to F-
 
 ## Draft F-Droid recipe
 
-For a merge request to [fdroiddata](https://gitlab.com/fdroid/fdroiddata) as `metadata/app.dewtype.yml`. Review before use.
+For a merge request to [fdroiddata](https://gitlab.com/fdroid/fdroiddata) as `metadata/ir.tipstopnetwork.tipvoice.yml`. Review before use.
 
 ```yaml
 Categories:
   - Writing
   - Multimedia
 License: GPL-3.0-or-later
-WebSite: https://pouryafa81.github.io/Dewtype/
-SourceCode: https://github.com/PouryaFA81/Dewtype
-IssueTracker: https://github.com/PouryaFA81/Dewtype/issues
-Changelog: https://github.com/PouryaFA81/Dewtype/releases
+WebSite: https://pouryafa81.github.io/TipVoice/
+SourceCode: https://github.com/PouryaFA81/TipVoice
+IssueTracker: https://github.com/PouryaFA81/TipVoice/issues
+Changelog: https://github.com/PouryaFA81/TipVoice/releases
 
-AutoName: Dewtype
+AutoName: TipVoice
 
 RepoType: git
-Repo: https://github.com/PouryaFA81/Dewtype.git
+Repo: https://github.com/PouryaFA81/TipVoice.git
 
 Builds:
   - versionName: 0.3.0

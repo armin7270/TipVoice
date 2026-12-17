@@ -4,15 +4,15 @@
 
 - Fixed: every recording that was not a plain WAV (m4a, mp3, ogg/opus, amr, flac, and so on) failed in the Files tab with "Could not open the file". The decoder gave up before it reached the phone's audio codecs. These files now transcribe. A job that already failed can be resumed from its screen.
 - Fixed: the keyboard-aware bubble could stop working right after an install or update because the accessibility service crashed while starting. It now starts normally.
-- Recordings shared to Dewtype from another app are copied into Dewtype's own storage first, so a job still has its file when it starts later in the background. A lost file now says so, with what to do, instead of a generic error.
+- Recordings shared to TipVoice from another app are copied into TipVoice's own storage first, so a job still has its file when it starts later in the background. A lost file now says so, with what to do, instead of a generic error.
 
 ## 0.6.0 (2026-12-05)
 
 - The bubble no longer asks for a server when you tap or hold it to dictate. On-device recognition is enough, including after an upgrade that still has old Own-server profiles. If nothing usable is set up, the bubble opens **Download a language** instead of a server prompt.
-- New **Files** tab: transcribe a recording, such as a meeting, a lecture or a voice note. Pick it in the tab or share it to Dewtype from a recorder or file app. Reads m4a/aac, mp3, ogg/opus, wav, flac, amr, 3gp and webm, and videos with sound.
+- New **Files** tab: transcribe a recording, such as a meeting, a lecture or a voice note. Pick it in the tab or share it to TipVoice from a recorder or file app. Reads m4a/aac, mp3, ogg/opus, wav, flac, amr, 3gp and webm, and videos with sound.
 - Each job uses a profile, on this phone with tinyasr or on your own server, and can be locked to one language. Long files are split at pauses, transcribed piece by piece with the transcript filter, and keep a timestamp for each paragraph. Cleanup through the profile's model is optional and off by default.
-- Jobs run in the background with a progress notification and Cancel. If Dewtype is stopped, the job resumes from the last finished piece.
-- The result can be edited, shown with or without [hh:mm:ss] timestamps, copied or shared, and exported as TXT, Markdown (with timestamps as headings or inline) or Word (.docx). Right-to-left text such as Persian is laid out correctly in all three. The DOCX writer is Dewtype's own, with no extra libraries.
+- Jobs run in the background with a progress notification and Cancel. If TipVoice is stopped, the job resumes from the last finished piece.
+- The result can be edited, shown with or without [hh:mm:ss] timestamps, copied or shared, and exported as TXT, Markdown (with timestamps as headings or inline) or Word (.docx). Right-to-left text such as Persian is laid out correctly in all three. The DOCX writer is TipVoice's own, with no extra libraries.
 - Past jobs stay in the Files tab, where you can rename and delete them.
 
 ## 0.5.0 (2026-12-05)
@@ -20,4 +20,4 @@
 - On-device speech recognition is now the default, with tinyasr built into the app. First run asks for your languages and downloads the matching pack; packs can be downloaded, cancelled and deleted in Settings → Language packs. 23 languages in 12 packs.
 - Each profile chooses its engine: On this phone or Own server. Server fields show only for Own server; existing server profiles keep working.
 - The bubble follows the soft keyboard: it shows when the keyboard is open, so web text boxes that never report themselves as editable get it too.
-- License: Dewtype is now released under the GNU General Public License v3.0 or later (GPL-3.0-or-later). Releases up to and including 0.4.0 stay available under the MIT License. The MIT notice for the Handy-inspired design is kept in NOTICE, and the dependency audit is in docs/THIRD_PARTY.md.
+- License: TipVoice is now released under the GNU General Public License v3.0 or later (GPL-3.0-or-later). Releases up to and including 0.4.0 stay available under the MIT License. The MIT notice for the Handy-inspired design is kept in NOTICE, and the dependency audit is in docs/THIRD_PARTY.md.

@@ -12,7 +12,7 @@ body:
     validations: {required: true}
   - type: input
     id: version
-    attributes: {label: Dewtype version}
+    attributes: {label: TipVoice version}
   - type: input
     id: device
     attributes: {label: Android version and device (optional)}

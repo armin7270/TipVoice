@@ -1,0 +1,215 @@
+package ir.tipstopnetwork.tipvoice
+
+import ir.tipstopnetwork.tipvoice.service.BubbleVisibility
+import ir.tipstopnetwork.tipvoice.service.BubbleVisibility.WindowSnapshot
+import ir.tipstopnetwork.tipvoice.service.KeyboardVisibilityDebounce
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BubbleVisibilityTest {
+
+    private fun show(
+        keyboardVisible: Boolean = true,
+        accessibilityConnected: Boolean = true,
+        autoHide: Boolean = true,
+        sensitiveFocused: Boolean = false,
+        protectSensitive: Boolean = true,
+        isIdle: Boolean = true,
+    ): Boolean = BubbleVisibility.shouldShow(
+        keyboardVisible = keyboardVisible,
+        accessibilityConnected = accessibilityConnected,
+        autoHide = autoHide,
+        sensitiveFocused = sensitiveFocused,
+        protectSensitive = protectSensitive,
+        isIdle = isIdle,
+    )
+
+    private fun window(
+        type: Int,
+        width: Int = 1080,
+        height: Int = 400,
+        displayId: Int? = 0,
+    ) = WindowSnapshot(type = type, width = width, height = height, displayId = displayId)
+
+    private fun resolved(
+        windows: List<WindowSnapshot>?,
+        currentDisplayId: Int? = 0,
+        inputFocused: Boolean = false,
+        screenHeight: Int = 1000,
+        appWindowHeight: Int? = 1000,
+    ) = BubbleVisibility.resolvedKeyboardVisible(
+        windows = windows,
+        currentDisplayId = currentDisplayId,
+        inputFocused = inputFocused,
+        screenHeight = screenHeight,
+        appWindowHeight = appWindowHeight,
+    )
+
+    @Test
+    fun keyboardShown_showsBubble() {
+        assertTrue(show(keyboardVisible = true))
+    }
+
+    @Test
+    fun keyboardHidden_hidesBubbleWhenAutoHideOn() {
+        assertFalse(show(keyboardVisible = false, autoHide = true))
+    }
+
+    @Test
+    fun keyboardHidden_keepsBubbleWhenAutoHideOff() {
+        assertTrue(show(keyboardVisible = false, autoHide = false))
+    }
+
+    @Test
+    fun accessibilityDisconnected_keepsBubble() {
+        assertTrue(show(keyboardVisible = false, accessibilityConnected = false, autoHide = true))
+    }
+
+    @Test
+    fun sensitiveField_hidesIdleBubbleEvenIfKeyboardIsUp() {
+        assertFalse(show(keyboardVisible = true, sensitiveFocused = true, isIdle = true))
+    }
+
+    @Test
+    fun sensitiveField_staysHiddenWhenProtectionIsOnAndAutoHideIsOff() {
+        assertFalse(show(keyboardVisible = true, autoHide = false, sensitiveFocused = true))
+    }
+
+    @Test
+    fun sensitiveField_isIgnoredWhenProtectionIsOff() {
+        assertTrue(show(keyboardVisible = true, sensitiveFocused = true, protectSensitive = false))
+    }
+
+    @Test
+    fun recordingOrProcessing_keepsBubbleIfKeyboardHides() {
+        assertTrue(show(keyboardVisible = false, autoHide = true, isIdle = false))
+    }
+
+    @Test
+    fun imePresent_requiresVisibleInputMethodWindow() {
+        val ime = window(BubbleVisibility.TYPE_INPUT_METHOD)
+        val app = window(BubbleVisibility.TYPE_APPLICATION, height = 1000)
+        val system = window(BubbleVisibility.TYPE_SYSTEM, height = 1000)
+        assertTrue(BubbleVisibility.imePresent(listOf(app, ime, system)) == true)
+        assertEquals(false, BubbleVisibility.imePresent(emptyList()))
+        assertEquals(false, BubbleVisibility.imePresent(listOf(app, system)))
+        assertNull(BubbleVisibility.imePresent(null))
+    }
+
+    @Test
+    fun progressOverlayWithoutIme_hidesBubble() {
+        // Galaxy Store (and similar) show a circling reload as a system or
+        // application dialog. That is not a keyboard, even if the app window shrinks.
+        val app = window(BubbleVisibility.TYPE_APPLICATION, height = 600)
+        val spinner = window(BubbleVisibility.TYPE_SYSTEM, width = 1080, height = 1080)
+        assertFalse(resolved(listOf(app, spinner), appWindowHeight = 600))
+        assertFalse(
+            resolved(
+                listOf(window(BubbleVisibility.TYPE_APPLICATION, height = 400)),
+                inputFocused = false,
+                appWindowHeight = 400,
+            )
+        )
+        assertFalse(
+            resolved(
+                listOf(
+                    window(BubbleVisibility.TYPE_APPLICATION, height = 500),
+                    window(BubbleVisibility.TYPE_ACCESSIBILITY_OVERLAY, height = 1000),
+                ),
+                inputFocused = true,
+                appWindowHeight = 500,
+            )
+        )
+    }
+
+    @Test
+    fun emptyOrOffDisplayImeWindow_isIgnored() {
+        assertFalse(
+            resolved(listOf(window(BubbleVisibility.TYPE_INPUT_METHOD, width = 0, height = 0)))
+        )
+        assertFalse(
+            resolved(
+                windows = listOf(window(BubbleVisibility.TYPE_INPUT_METHOD, displayId = 2)),
+                currentDisplayId = 0,
+            )
+        )
+        assertTrue(
+            resolved(
+                windows = listOf(window(BubbleVisibility.TYPE_INPUT_METHOD, displayId = 0)),
+                currentDisplayId = 0,
+            )
+        )
+    }
+
+    @Test
+    fun realImeWindow_showsEvenIfAppWindowWasNotResized() {
+        assertTrue(
+            resolved(
+                windows = listOf(
+                    window(BubbleVisibility.TYPE_APPLICATION, height = 1000),
+                    window(BubbleVisibility.TYPE_INPUT_METHOD, height = 400),
+                ),
+                appWindowHeight = 1000,
+            )
+        )
+    }
+
+    @Test
+    fun heightFallback_onlyWhenWindowsUnavailableAndInputIsFocused() {
+        // Windows list unavailable, no focused input: stay hidden even if the window looks short.
+        assertFalse(resolved(windows = null, inputFocused = false, appWindowHeight = 600))
+        // Windows list unavailable and a focused input: height fallback may apply.
+        assertTrue(resolved(windows = null, inputFocused = true, appWindowHeight = 600))
+        assertFalse(resolved(windows = null, inputFocused = true, appWindowHeight = 1000))
+        assertFalse(resolved(windows = null, inputFocused = true, appWindowHeight = null))
+        // A usable list without an IME never uses the height fallback.
+        assertFalse(
+            resolved(
+                windows = listOf(window(BubbleVisibility.TYPE_APPLICATION, height = 600)),
+                inputFocused = true,
+                appWindowHeight = 600,
+            )
+        )
+    }
+
+    @Test
+    fun fallbackUsesShorterAppWindowAsKeyboard() {
+        assertTrue(BubbleVisibility.fallbackFromWindowHeight(1000, 600))
+        assertFalse(BubbleVisibility.fallbackFromWindowHeight(1000, 950))
+        assertFalse(BubbleVisibility.fallbackFromWindowHeight(1000, null))
+        assertFalse(BubbleVisibility.fallbackFromWindowHeight(0, 100))
+    }
+
+    @Test
+    fun rotation_briefImeGapWithinDebounceKeepsBubbleShown() {
+        val debounce = KeyboardVisibilityDebounce(debounceMs = 150L)
+        debounce.observe(true, nowMs = 0)
+        assertTrue(debounce.applyDue(150))
+        assertTrue(debounce.visible)
+
+        // Rotation rebuilds windows: IME vanishes, then returns before the hide applies.
+        debounce.observe(false, nowMs = 200)
+        assertFalse(debounce.applyDue(280))
+        assertTrue(debounce.visible)
+        debounce.observe(true, nowMs = 280)
+        assertTrue(debounce.applyDue(430))
+        assertTrue(debounce.visible)
+    }
+
+    @Test
+    fun appSwitch_imeGonePastDebounceHidesBubble() {
+        val debounce = KeyboardVisibilityDebounce(debounceMs = 150L)
+        debounce.observe(true, nowMs = 0)
+        assertTrue(debounce.applyDue(150))
+        assertTrue(debounce.visible)
+
+        debounce.observe(false, nowMs = 400)
+        assertFalse(debounce.applyDue(500))
+        assertTrue(debounce.visible)
+        assertTrue(debounce.applyDue(550))
+        assertFalse(debounce.visible)
+    }
+}

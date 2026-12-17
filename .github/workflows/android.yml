@@ -10,7 +10,7 @@ jobs:
   build-and-test:
     runs-on: ubuntu-latest
     env:
-      HAS_SIGNING: ${{ secrets.DEWTYPE_KEYSTORE_BASE64 != '' }}
+      HAS_SIGNING: ${{ secrets.TIPVOICE_KEYSTORE_BASE64 != '' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -33,13 +33,13 @@ jobs:
       - name: Restore signing key (skipped for forks)
         if: env.HAS_SIGNING == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         env:
-          KEYSTORE_B64: ${{ secrets.DEWTYPE_KEYSTORE_BASE64 }}
+          KEYSTORE_B64: ${{ secrets.TIPVOICE_KEYSTORE_BASE64 }}
         run: |
-          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/dewtype.jks"
-          echo "DEWTYPE_KEYSTORE_FILE=$RUNNER_TEMP/dewtype.jks" >> "$GITHUB_ENV"
-          echo "DEWTYPE_KEYSTORE_PASSWORD=${{ secrets.DEWTYPE_KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
-          echo "DEWTYPE_KEY_ALIAS=${{ secrets.DEWTYPE_KEY_ALIAS }}" >> "$GITHUB_ENV"
-          echo "DEWTYPE_KEY_PASSWORD=${{ secrets.DEWTYPE_KEY_PASSWORD }}" >> "$GITHUB_ENV"
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/tipvoice.jks"
+          echo "TIPVOICE_KEYSTORE_FILE=$RUNNER_TEMP/tipvoice.jks" >> "$GITHUB_ENV"
+          echo "TIPVOICE_KEYSTORE_PASSWORD=${{ secrets.TIPVOICE_KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
+          echo "TIPVOICE_KEY_ALIAS=${{ secrets.TIPVOICE_KEY_ALIAS }}" >> "$GITHUB_ENV"
+          echo "TIPVOICE_KEY_PASSWORD=${{ secrets.TIPVOICE_KEY_PASSWORD }}" >> "$GITHUB_ENV"
 
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest --stacktrace
@@ -50,13 +50,13 @@ jobs:
       - name: Check the native engine is in the APK
         run: |
           for abi in arm64-v8a armeabi-v7a x86_64; do
-            unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -q "lib/$abi/libdewtype_asr.so" || { echo "missing $abi"; exit 1; }
+            unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -q "lib/$abi/libtipvoice_asr.so" || { echo "missing $abi"; exit 1; }
           done
 
       - name: On-device engine smoke test (real JNI library, real pack)
         run: |
           set -euo pipefail
-          C=$(grep -o 'SOURCE_COMMIT = "[0-9a-f]*"' app/src/main/java/app/dewtype/engine/ModelPacks.kt | cut -d'"' -f2)
+          C=$(grep -o 'SOURCE_COMMIT = "[0-9a-f]*"' app/src/main/java/ir/tipstopnetwork/tipvoice/engine/ModelPacks.kt | cut -d'"' -f2)
           mkdir -p "$RUNNER_TEMP/asr" && cd "$RUNNER_TEMP/asr"
           curl -fsSL -o en-fa.tzf.gz "https://raw.githubusercontent.com/dkaraush/tinyasr/$C/models/en-fa.tzf.gz"
           curl -fsSL -o silero_vad.onnx.gz "https://raw.githubusercontent.com/dkaraush/tinyasr/$C/models/silero_vad.onnx.gz"
@@ -68,11 +68,11 @@ jobs:
           gunzip en-fa.tzf.gz silero_vad.onnx.gz
           cd "$GITHUB_WORKSPACE"
           ./native/host-smoke.sh "$RUNNER_TEMP/asr" "$RUNNER_TEMP/asr/jfk.wav" -i
-          grep -q 'fellow Americans' app/build/test-results/testDebugUnitTest/TEST-app.dewtype.TinyAsrHostSmokeTest.xml
+          grep -q 'fellow Americans' app/build/test-results/testDebugUnitTest/TEST-ir.tipstopnetwork.tipvoice.TinyAsrHostSmokeTest.xml
 
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: dewtype-debug-apk
+          name: tipvoice-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 14

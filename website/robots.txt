@@ -1,4 +1,0 @@
-User-agent: *
-Allow: /
-
-Sitemap: https://pouryafa81.github.io/Dewtype/sitemap.xml

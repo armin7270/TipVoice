@@ -1,8 +1,8 @@
 # Design
 
-This document belongs to [Dewtype](https://github.com/PouryaFA81/Dewtype).
+This document belongs to [TipVoice](https://github.com/PouryaFA81/TipVoice).
 
-Dewtype shares its design language with the author's other app, Scrollback: calm neutral
+TipVoice shares its design language with the author's other app, Scrollback: calm neutral
 surfaces, an aqua accent from the droplet icon, glass chrome, large radii, springy motion and
 crisp haptics. Unlike Scrollback it is **not** forced black: it has a light and a dark palette that
 follow the system setting.
@@ -28,7 +28,7 @@ follow the system setting.
 - Accent: the aqua of the launcher droplet (same stops as `BubbleView`). Dark uses the highlight
   `#7FE0CC`; light uses the deeper body `#2FA791` so the chip or button is visible on cream.
   Label text on both is `#0F0F11`, which meets WCAG AA (12.3:1 dark, 6.3:1 light). Material You
-  stays off by default; `DewtypeTheme(dynamicColor = true)` can still swap in the system scheme,
+  stays off by default; `TipVoiceTheme(dynamicColor = true)` can still swap in the system scheme,
   but there is no setting for it yet.
 
 ## What was ported from Scrollback
@@ -76,6 +76,6 @@ level used for the bubble animation; recording, VAD, pipeline and text insertion
 
 Real screens can be rendered without an emulator (Robolectric native graphics + Roborazzi capture):
 
-    ./gradlew testDebugUnitTest --tests '*Screenshots*' -Ddewtype.screenshots.dir=/tmp/shots
+    ./gradlew testDebugUnitTest --tests '*Screenshots*' -Dtipvoice.screenshots.dir=/tmp/shots
 
 Without the property those tests are skipped, so normal CI runs are unaffected.
