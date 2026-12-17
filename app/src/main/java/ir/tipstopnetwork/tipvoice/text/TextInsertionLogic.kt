@@ -166,6 +166,17 @@ object TextInsertionLogic {
         return after.contains(insertedText)
     }
 
+    /** What currently sits on the user's clipboard, as far as we may safely replace it. */
+    enum class ClipboardState { EMPTY, SAVED_TEXT, UNSAVED_CONTENT }
+
+    /**
+     * The clipboard may only be taken over when it is empty or its text was saved for
+     * restore. The 0.1.7 log overwrote the user's clip with previousClipSaved=false
+     * (a non-text or unreadable clip cannot be snapshotted) — that must never happen.
+     */
+    fun mayTakeOverClipboard(state: ClipboardState): Boolean =
+        state == ClipboardState.EMPTY || state == ClipboardState.SAVED_TEXT
+
     fun shouldRestoreClipboard(
         currentClipText: String?,
         pastedText: String

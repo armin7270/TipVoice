@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.8 (2026-12-18)
+
+- Insertion target is pinned at record-start and retried in fast safe rounds (pinned/cached/tree/live-focus) before any clipboard use; the user's clipboard is never overwritten when it could not be saved, and the pending card auto-retries immediately instead of waiting for a manual tap.
+- Live pushes use an adaptive batch (300/450/600 ms by push cost) so the preview queue cannot run away; log metrics renamed for clarity (settledWords vs nativeCommittedWords, queuedPeakMs, batchMs, openTailWords).
+- Focus-loss grace widened to 800 ms so the bubble flickers less; real keyboard close and app switch still collect it at once.
+
 ## 0.1.7 (2026-12-18)
 
 From Armin's 0.1.6 device log (branches 1 bubble, 3 voice/live text, 4 brand design,

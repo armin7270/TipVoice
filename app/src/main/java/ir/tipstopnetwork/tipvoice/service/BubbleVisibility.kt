@@ -23,8 +23,13 @@ object BubbleVisibility {
      */
     const val HIDE_DEBOUNCE_MS = 900L
 
-    /** Hold through a momentary editable-focus gap (web fields, window rebuilds), then re-confirm. */
-    const val FOCUS_LOSS_GRACE_MS = 500L
+    /**
+     * Hold through a momentary editable-focus gap (web fields, window rebuilds), then
+     * re-confirm. 800 ms (was 500): the 0.1.7 log showed focus-grace holds expiring and
+     * hiding the bubble right before focus returned. A real keyboard close or app switch
+     * still collects at once — those bypass the grace entirely.
+     */
+    const val FOCUS_LOSS_GRACE_MS = 800L
 
     /** An IME window shorter than this fraction of the screen is a closing remnant, not a keyboard. */
     const val IME_MIN_HEIGHT_FRACTION = 0.08f

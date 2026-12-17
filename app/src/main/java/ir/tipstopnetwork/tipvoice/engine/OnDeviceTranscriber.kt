@@ -120,6 +120,10 @@ class TinyAsrTranscriber(
     /** Samples merged into native pushes this session; the live-final coverage check. */
     private var liveAudioSamples = 0L
     private var liveCoalescedChunks = 0
+    /** Peak queued live audio in samples (chunk counts mislead: batching coalesces on purpose). */
+    private val liveQueuedPeakSamples = AtomicInteger(0)
+    /** Adaptive batch target: grows when native pushes run slow, shrinks back when they are fast. */
+    @Volatile private var liveBatchSamples = MIN_LIVE_PUSH_SAMPLES
 
     // A pre-created live session waiting for the next dictation, so the first tap never pays
     // model/session setup (Armin: "when it appears, until I tap it does not start" — the tap
@@ -315,6 +319,8 @@ class TinyAsrTranscriber(
                 liveAudioSamples = 0
                 liveCoalescedChunks = 0
                 liveQueuedPeak.set(0)
+                liveQueuedPeakSamples.set(0)
+                liveBatchSamples = MIN_LIVE_PUSH_SAMPLES
                 LiveLog.add(
                     "asr",
                     "live session started beam=$LIVE_BEAM standby=$adopted " +
@@ -345,9 +351,10 @@ class TinyAsrTranscriber(
             }
             liveQueuedPushes.set(pendingChunks.size)
             if (pendingChunks.size > liveQueuedPeak.get()) liveQueuedPeak.set(pendingChunks.size)
+            if (pendingSamples > liveQueuedPeakSamples.get()) liveQueuedPeakSamples.set(pendingSamples)
             // First push immediately (fast first preview); afterwards one native push per
-            // ~200 ms batch instead of one per 50 ms chunk.
-            val ready = livePushCount == 0 || pendingSamples >= MIN_LIVE_PUSH_SAMPLES
+            // adaptive batch (~300 ms, more when pushes run slow) instead of one per chunk.
+            val ready = livePushCount == 0 || pendingSamples >= liveBatchSamples
             if (ready && !drainScheduled) {
                 drainScheduled = true
                 scheduleNow = true
@@ -363,7 +370,7 @@ class TinyAsrTranscriber(
                     synchronized(pendingLock) { batchTimerScheduled = false }
                     executor.execute { drainPendingLive() }
                 },
-                LIVE_PUSH_BATCH_MS,
+                liveBatchSamples * 1000L / 16_000,
                 TimeUnit.MILLISECONDS,
             )
         }
@@ -409,6 +416,15 @@ class TinyAsrTranscriber(
             livePushCount++
             livePushTotalMs += pushMs
             if (pushMs > livePushMaxMs) livePushMaxMs = pushMs
+            // Adapt the batch to push cost: a slow re-decode (open segment growing) gets
+            // fewer, bigger pushes so the queue cannot run away (0.1.7: avgMs=64,
+            // maxMs=594, queuedPeak=11); fast pushes return to the base cadence so the
+            // card stays lively. First preview is unaffected (first push is immediate).
+            liveBatchSamples = when {
+                pushMs > SLOW_PUSH_MS -> MAX_LIVE_PUSH_SAMPLES
+                pushMs > MEDIUM_PUSH_MS -> MEDIUM_LIVE_PUSH_SAMPLES
+                else -> MIN_LIVE_PUSH_SAMPLES
+            }
             val before = livePreview.text
             val beforeStable = livePreview.stableCharCount
             val text = livePreview.apply(events)
@@ -417,8 +433,9 @@ class TinyAsrTranscriber(
                     "asr",
                     "live partial pushes=$livePushCount avgMs=${livePushTotalMs / livePushCount} " +
                         "maxMs=$livePushMaxMs queued=${liveQueuedPushes.get()} " +
-                        "queuedPeak=${liveQueuedPeak.get()} coalesced=$liveCoalescedChunks " +
-                        "committedWords=${livePreview.committedWordCount} " +
+                        "queuedPeak=${liveQueuedPeak.get()} queuedPeakMs=${liveQueuedPeakSamples.get() / 16} " +
+                        "coalesced=$liveCoalescedChunks batchMs=${liveBatchSamples / 16} " +
+                        "settledWords=${livePreview.shownSettledWordCount} " +
                         "nativeCommittedWords=${livePreview.nativeCommittedWordCount} " +
                         "stableWords=${livePreview.stableWordCount} " +
                         "partialWords=${livePreview.partialWordCount}"
@@ -433,7 +450,7 @@ class TinyAsrTranscriber(
         // More audio may have arrived while this push ran; drain again immediately only
         // when a full batch is waiting, otherwise the batch timer (or finish) collects it.
         val more = synchronized(pendingLock) {
-            if (pendingSamples >= MIN_LIVE_PUSH_SAMPLES && !drainScheduled) {
+            if (pendingSamples >= liveBatchSamples && !drainScheduled) {
                 drainScheduled = true
                 true
             } else {
@@ -486,7 +503,8 @@ class TinyAsrTranscriber(
                 "asr",
                 "final source=live-finish reason=incremental-commits beam=$LIVE_BEAM " +
                     "drainMs=$drainMs finishMs=$finishMs audioMs=${result.audioMs} pushes=$livePushCount " +
-                    "queuedPeak=${liveQueuedPeak.get()} coalesced=$liveCoalescedChunks " +
+                    "queuedPeak=${liveQueuedPeak.get()} queuedPeakMs=${liveQueuedPeakSamples.get() / 16} " +
+                    "coalesced=$liveCoalescedChunks openTailWords=${livePreview.partialWordCount} " +
                     "liveCharsBeforeFinish=$liveCharsBefore finalChars=${text.length} " +
                     "committedWords=${result.committedWords}"
             )
@@ -585,11 +603,14 @@ class TinyAsrTranscriber(
         /** Pending live audio cap (1 s at 16 kHz); older chunks drop instead of lagging behind the voice. */
         const val MAX_PENDING_SAMPLES = 16_000
 
-        /** Audio accumulated before one native live push (200 ms at 16 kHz). */
-        const val MIN_LIVE_PUSH_SAMPLES = 3_200
+        /** Audio accumulated before one native live push at base cadence (300 ms at 16 kHz). */
+        const val MIN_LIVE_PUSH_SAMPLES = 4_800
 
-        /** Batch timer for a partial batch; finish always drains immediately regardless. */
-        const val LIVE_PUSH_BATCH_MS = 200L
+        /** Batch when pushes run medium-slow (450 ms) / slow (600 ms): fewer re-decodes. */
+        const val MEDIUM_LIVE_PUSH_SAMPLES = 7_200
+        const val MAX_LIVE_PUSH_SAMPLES = 9_600
+        const val MEDIUM_PUSH_MS = 120L
+        const val SLOW_PUSH_MS = 280L
 
         /** Log aggregated partial latency every this many pushes. */
         const val LIVE_LOG_EVERY_PUSHES = 20

@@ -218,6 +218,14 @@ class TextInsertionLogicTest {
     }
 
     @Test
+    fun mayTakeOverClipboard_neverOverwritesUnsavedClip() {
+        // 0.1.7 log: previousClipSaved=false yet the user's clip was overwritten.
+        assertTrue(TextInsertionLogic.mayTakeOverClipboard(TextInsertionLogic.ClipboardState.EMPTY))
+        assertTrue(TextInsertionLogic.mayTakeOverClipboard(TextInsertionLogic.ClipboardState.SAVED_TEXT))
+        assertFalse(TextInsertionLogic.mayTakeOverClipboard(TextInsertionLogic.ClipboardState.UNSAVED_CONTENT))
+    }
+
+    @Test
     fun shouldRestoreClipboard_restoresOnlyWhenUnchanged() {
         assertTrue(TextInsertionLogic.shouldRestoreClipboard("dictated text", "dictated text"))
         assertFalse(TextInsertionLogic.shouldRestoreClipboard("user copied something else", "dictated text"))

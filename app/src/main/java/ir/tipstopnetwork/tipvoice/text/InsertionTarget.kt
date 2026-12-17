@@ -90,6 +90,13 @@ object InsertionTarget {
             .take(MAX_ATTEMPTS)
     }
 
+    /**
+     * Immediate automatic pending-retry delays (ms) after a failed insert. The 0.1.7 log
+     * waited ~4 s for a manual retry while the keyboard reopened; the field usually comes
+     * back within a few hundred ms once focus settles, so retry fast, then back off.
+     */
+    val PENDING_AUTO_RETRY_DELAYS_MS = longArrayOf(300L, 900L, 2_000L)
+
     /** True when a failed insert must keep the text on the pending card instead of dropping it. */
     fun shouldKeepPending(inserted: Boolean, text: String): Boolean =
         !inserted && text.isNotBlank()

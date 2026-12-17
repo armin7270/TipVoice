@@ -117,6 +117,13 @@ class InsertionTargetTest {
         assertFalse(InsertionTarget.shouldKeepPending(inserted = false, text = "  "))
     }
 
+    @Test fun pendingAutoRetryIsImmediateThenBacksOff() {
+        val delays = InsertionTarget.PENDING_AUTO_RETRY_DELAYS_MS
+        assertTrue(delays.first() <= 300L)
+        assertTrue(delays.toList() == delays.sorted())
+        assertTrue(delays.sum() < 4_000L) // never the ~4 s manual wait of the 0.1.7 log
+    }
+
     /** Silence auto-stop (which auto-inserts) fires at the balanced 1.5 s default endpoint. */
     @Test fun defaultSilenceEndpointAutoStopsAt1500ms_notBefore() {
         assertEquals(1_500, EnergyVad.DEFAULT_TRAILING_SILENCE_MS)

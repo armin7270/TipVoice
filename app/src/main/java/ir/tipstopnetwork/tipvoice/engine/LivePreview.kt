@@ -57,9 +57,18 @@ class LivePreview {
     val stableCharCount: Int
         get() = AsrText.joinWords(committed + partial.take(stableWordCount)).length
 
-    /** Word counts for diagnostics; safe to log (never the words themselves). */
+    /**
+     * Word counts for diagnostics; safe to log (never the words themselves).
+     * [nativeCommittedWordCount] = words tinyasr itself committed (final).
+     * [stableWordCount] = extra head words of the partial two re-decodes agree on
+     * (display-only, shown bold on the card). [shownSettledWordCount] is their sum —
+     * the card's bold boundary. The old log name committedWords mixed the two, which
+     * read as committed=22 vs stable=12 in the 0.1.7 log and misled the audit.
+     */
     val nativeCommittedWordCount: Int get() = committed.size
-    val committedWordCount: Int get() = committed.size + minOf(stableWordCount, partial.size)
+    val shownSettledWordCount: Int get() = committed.size + minOf(stableWordCount, partial.size)
+    @Deprecated("Use shownSettledWordCount; this mixed native commits with stable display words")
+    val committedWordCount: Int get() = shownSettledWordCount
     val partialWordCount: Int get() = (partial.size - stableWordCount).coerceAtLeast(0)
 
     /**

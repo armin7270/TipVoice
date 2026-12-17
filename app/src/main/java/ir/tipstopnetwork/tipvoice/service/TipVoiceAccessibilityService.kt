@@ -73,6 +73,12 @@ class TipVoiceAccessibilityService : AccessibilityService() {
     @Volatile private var cachedNode: AccessibilityNodeInfo? = null
     @Volatile private var cachedAtMs: Long = 0L
 
+    // Target pinned at record-start: held until insertion completes, even if focus and
+    // window events churn during dictation (0.1.7 log 01:17:02: focus=null, cached
+    // refresh=false, tree empty -> insert failed and the clipboard was overwritten).
+    @Volatile private var pinnedNode: AccessibilityNodeInfo? = null
+    @Volatile private var pinnedAtMs: Long = 0L
+
     // Clipboard taken over by the last-resort fallback, restored after a later successful insert.
     private var clipboardBackup: SavedTextClip? = null
     private var clipboardFallbackText: String? = null
@@ -151,6 +157,7 @@ class TipVoiceAccessibilityService : AccessibilityService() {
         focusRecheck = null
         focusGrace.reset()
         cachedNode = null
+        pinnedNode = null
         if (instance === this) instance = null
         _isConnected.value = false
         _isKeyboardVisible.value = false
@@ -259,12 +266,14 @@ class TipVoiceAccessibilityService : AccessibilityService() {
         val focused = runCatching { findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
         if (focused != null && focused.isEditable) {
             cacheTarget(focused, reason)
+            pinTarget(focused)
             LiveLog.add("insert", "target capture ($reason) source=focus package=${focused.packageName}")
             return
         }
         val tree = collectTreeEditables().firstOrNull()
         if (tree != null) {
             cacheTarget(tree, reason)
+            pinTarget(tree)
             LiveLog.add("insert", "target capture ($reason) source=tree package=${tree.packageName}")
             return
         }
@@ -273,6 +282,13 @@ class TipVoiceAccessibilityService : AccessibilityService() {
             "target capture ($reason) source=none cached=${cachedNode != null} " +
                 "cachedAgeMs=${if (cachedAtMs == 0L) -1 else SystemClock.elapsedRealtime() - cachedAtMs}"
         )
+    }
+
+    /** Pins [node] as this dictation's insertion target until the insert lands. */
+    private fun pinTarget(node: AccessibilityNodeInfo) {
+        if (node.packageName?.toString() == packageName || isSensitive(node)) return
+        pinnedNode = node
+        pinnedAtMs = SystemClock.elapsedRealtime()
     }
 
     private fun scheduleKeyboardUpdate() {
@@ -378,12 +394,12 @@ class TipVoiceAccessibilityService : AccessibilityService() {
         return TargetCandidate(
             id = id,
             source = source,
-            packageName = node.packageName?.toString(),
-            className = node.className?.toString(),
-            viewId = node.viewIdResourceName,
-            isEditable = node.isEditable,
-            isFocused = node.isFocused,
-            isSelected = node.isSelected,
+            packageName = runCatching { node.packageName?.toString() }.getOrNull(),
+            className = runCatching { node.className?.toString() }.getOrNull(),
+            viewId = runCatching { node.viewIdResourceName }.getOrNull(),
+            isEditable = runCatching { node.isEditable }.getOrDefault(false),
+            isFocused = runCatching { node.isFocused }.getOrDefault(false),
+            isSelected = runCatching { node.isSelected }.getOrDefault(false),
             isSensitive = isSensitive(node),
             windowType = windowType,
             boundsArea = bounds.width().toLong() * bounds.height().toLong(),
@@ -483,80 +499,119 @@ class TipVoiceAccessibilityService : AccessibilityService() {
             )
         }
 
-        val nodesById = HashMap<String, AccessibilityNodeInfo>()
-        val candidates = ArrayList<TargetCandidate>()
-        cachedNode?.let { cached ->
-            val refreshed = runCatching { cached.refresh() }.getOrDefault(false)
-            val age = SystemClock.elapsedRealtime() - cachedAtMs
-            LiveLog.add("insert", "cached target refreshed=$refreshed ageMs=$age package=${cached.packageName}")
-            if (refreshed) {
-                nodesById["cached"] = cached
-                candidates.add(descriptor("cached", TargetSource.CACHED, cached, capturedAgeMs = age))
-            }
-        }
-        collectTreeEditables().forEachIndexed { index, node ->
-            val id = "tree$index"
-            nodesById[id] = node
-            candidates.add(descriptor(id, TargetSource.TREE, node))
-        }
-
-        val ranked = InsertionTarget.rank(candidates, ownPackage = packageName)
-        LiveLog.add(
-            "insert",
-            "candidates focus=${focused != null} total=${candidates.size} attempts=" +
-                ranked.joinToString(",") { "${it.source.name.lowercase()}:${it.packageName}" } +
-                " targetMs=${SystemClock.elapsedRealtime() - insertStartedAt}"
-        )
-
-        for (candidate in ranked) {
-            val node = nodesById[candidate.id] ?: continue
-            if (candidate.source != TargetSource.FOCUS) {
-                // The field lost input focus (the 0.1.1 failure): ask for it back before inserting.
-                val refocused = runCatching { node.performAction(AccessibilityNodeInfo.ACTION_FOCUS) }
-                    .getOrDefault(false)
-                LiveLog.add("insert", "refocus source=${candidate.source.name.lowercase()} ok=$refocused")
-                if (refocused) delay(REFOCUS_DELAY_MS)
-                runCatching { node.refresh() }
-            }
-            val outcome = tryInsertIntoNode(node, textToInsert)
-            if (outcome.inserted) {
-                cacheTarget(node, "inserted")
-                restoreClipboardAfterFallback()
-                LiveLog.add(
-                    "insert",
-                    "inserted source=${candidate.source.name.lowercase()} path=${outcome.nodeInfo?.insertionPath}"
+        // Safe routes before any clipboard use, retried in fast rounds: focus can return
+        // a few hundred ms after the endpoint shuffle, and the pinned record-start target
+        // is tried even when refresh() fails (ACTION_FOCUS often revives it). The 0.1.7
+        // failure gave up after one round with total=0 candidates.
+        for ((round, waitMs) in INSERT_RETRY_WAITS_MS.withIndex()) {
+            if (waitMs > 0) delay(waitMs)
+            val nodesById = HashMap<String, AccessibilityNodeInfo>()
+            val candidates = ArrayList<TargetCandidate>()
+            val pinned = pinnedNode
+            if (pinned != null) {
+                val refreshed = runCatching { pinned.refresh() }.getOrDefault(false)
+                val age = SystemClock.elapsedRealtime() - pinnedAtMs
+                if (round == 0) {
+                    LiveLog.add(
+                        "insert",
+                        "pinned target refreshed=$refreshed ageMs=$age " +
+                            "package=${runCatching { pinned.packageName }.getOrNull()}"
+                    )
+                }
+                nodesById["pinned"] = pinned
+                candidates.add(
+                    descriptor("pinned", TargetSource.CACHED, pinned, capturedAgeMs = age)
+                        .copy(isEditable = true)
                 )
-                return outcome
             }
-            lastOutcome = outcome
+            cachedNode?.takeIf { it !== pinned }?.let { cached ->
+                val refreshed = runCatching { cached.refresh() }.getOrDefault(false)
+                val age = SystemClock.elapsedRealtime() - cachedAtMs
+                if (round == 0) {
+                    LiveLog.add("insert", "cached target refreshed=$refreshed ageMs=$age package=${cached.packageName}")
+                }
+                nodesById["cached"] = cached
+                candidates.add(
+                    descriptor("cached", TargetSource.CACHED, cached, capturedAgeMs = age)
+                        .copy(isEditable = true)
+                )
+            }
+            collectTreeEditables().forEachIndexed { index, node ->
+                val id = "tree$index"
+                nodesById[id] = node
+                candidates.add(descriptor(id, TargetSource.TREE, node))
+            }
+            // A live focused node may also have (re)appeared since the fast path.
+            runCatching { findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
+                ?.takeIf { it.packageName?.toString() != packageName }
+                ?.let { live ->
+                    nodesById["livefocus"] = live
+                    candidates.add(descriptor("livefocus", TargetSource.FOCUS, live))
+                }
+
+            val ranked = InsertionTarget.rank(candidates, ownPackage = packageName)
             LiveLog.add(
                 "insert",
-                "attempt failed source=${candidate.source.name.lowercase()} " +
-                    "path=${outcome.nodeInfo?.insertionPath} reason=${outcome.nodeInfo?.failureReason}"
+                "candidates round=$round focus=${focused != null} total=${candidates.size} attempts=" +
+                    ranked.joinToString(",") { "${it.source.name.lowercase()}:${it.packageName}" } +
+                    " targetMs=${SystemClock.elapsedRealtime() - insertStartedAt}"
             )
+
+            for (candidate in ranked) {
+                val node = nodesById[candidate.id] ?: continue
+                if (candidate.source != TargetSource.FOCUS) {
+                    val refocused = runCatching { node.performAction(AccessibilityNodeInfo.ACTION_FOCUS) }
+                        .getOrDefault(false)
+                    LiveLog.add("insert", "refocus source=${candidate.source.name.lowercase()} ok=$refocused")
+                    if (refocused) delay(REFOCUS_DELAY_MS)
+                    runCatching { node.refresh() }
+                }
+                val outcome = tryInsertIntoNode(node, textToInsert)
+                if (outcome.inserted) {
+                    cacheTarget(node, "inserted")
+                    pinnedNode = null
+                    restoreClipboardAfterFallback()
+                    LiveLog.add(
+                        "insert",
+                        "inserted source=${candidate.source.name.lowercase()} round=$round " +
+                            "path=${outcome.nodeInfo?.insertionPath}"
+                    )
+                    return outcome
+                }
+                lastOutcome = outcome
+                LiveLog.add(
+                    "insert",
+                    "attempt failed source=${candidate.source.name.lowercase()} round=$round " +
+                        "path=${outcome.nodeInfo?.insertionPath} reason=${outcome.nodeInfo?.failureReason}"
+                )
+            }
         }
 
-        // Last resort only: clipboard, clearly logged, previous clip kept for later restore.
-        // The pending card in the bubble keeps the text visible for manual retry/copy.
+        // Last resort only: clipboard, clearly logged — and only when the user's current
+        // clip is empty or was saved for restore. A non-text/unreadable clip is never
+        // overwritten (0.1.7: previousClipSaved=false and the clip was lost). The pending
+        // card keeps the text and auto-retries insertion immediately.
         if (clipboardFallbackText == null) clipboardBackup = snapshotTextClipboard()
-        val copied = copyToClipboard(textToInsert)
+        val clipState = clipboardState(clipboardBackup)
+        val copied = if (TextInsertionLogic.mayTakeOverClipboard(clipState)) {
+            copyToClipboard(textToInsert)
+        } else {
+            LiveLog.add("insert", "clipboard fallback skipped reason=previous-clip-not-saved")
+            false
+        }
         if (copied) clipboardFallbackText = textToInsert
         LiveLog.add(
             "insert",
             "clipboard fallback (last resort) copied=$copied previousClipSaved=${clipboardBackup != null} " +
-                "attempts=${ranked.size}"
+                "clipState=$clipState"
         )
         return InsertionOutcome(
             inserted = false,
             copiedToClipboard = copied,
-            failureReason = "درج نشد؛ متن روی کارت ماند و در کلیپ‌بورد هم هست.",
+            failureReason = "درج نشد؛ متن روی کارت ماند و خودش دوباره تلاش می‌کند.",
             nodeInfo = (lastOutcome?.nodeInfo ?: FocusedNodeDebugInfo()).copy(
                 insertionPath = PATH_FAILED,
-                failureReason = if (ranked.isEmpty()) {
-                    "no insertion target (focus=null, cached/tree empty)"
-                } else {
-                    "all ${ranked.size} target attempts failed"
-                }
+                failureReason = "all safe insertion rounds failed"
             )
         )
     }
@@ -686,6 +741,23 @@ class TipVoiceAccessibilityService : AccessibilityService() {
         textAfterSetText: String?
     ): InsertionOutcome {
         val previousClip = snapshotTextClipboard()
+        // Never overwrite a clip we could not save (image/uri/unreadable): paste is
+        // skipped and the caller keeps trying safe routes / the pending card.
+        if (!TextInsertionLogic.mayTakeOverClipboard(clipboardState(previousClip))) {
+            LiveLog.add("insert", "paste skipped reason=previous-clip-not-saved")
+            return InsertionOutcome(
+                inserted = false,
+                copiedToClipboard = false,
+                failureReason = InsertionFallback.COPIED_TOAST,
+                nodeInfo = baseDebug.copy(
+                    insertionPath = PATH_FAILED,
+                    setTextResult = setTextResult,
+                    textAfterSetTextChars = textAfterSetText?.length,
+                    pasteResult = false,
+                    failureReason = "paste skipped: previous clipboard not savable"
+                )
+            )
+        }
         val copied = copyToClipboard(textToInsert)
         val pasteActionOk = if (copied) {
             node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
@@ -757,6 +829,20 @@ class TipVoiceAccessibilityService : AccessibilityService() {
         }.getOrNull()
     }
 
+    /** EMPTY when nothing is on the clipboard; SAVED_TEXT when [saved] holds it; else UNSAVED. */
+    private fun clipboardState(saved: SavedTextClip?): TextInsertionLogic.ClipboardState {
+        if (saved != null) return TextInsertionLogic.ClipboardState.SAVED_TEXT
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            ?: return TextInsertionLogic.ClipboardState.UNSAVED_CONTENT
+        val clip = runCatching { clipboard.primaryClip }.getOrNull()
+            ?: return TextInsertionLogic.ClipboardState.EMPTY
+        return if (clip.itemCount <= 0) {
+            TextInsertionLogic.ClipboardState.EMPTY
+        } else {
+            TextInsertionLogic.ClipboardState.UNSAVED_CONTENT
+        }
+    }
+
     private fun snapshotTextClipboard(): SavedTextClip? {
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return null
         val clip = runCatching { clipboard.primaryClip }.getOrNull() ?: return null
@@ -808,6 +894,9 @@ class TipVoiceAccessibilityService : AccessibilityService() {
         // Verify now, then after short waits; most apps apply SET_TEXT synchronously.
         private val VERIFY_WAITS_MS = longArrayOf(0L, 60L, 120L)
         private const val REFOCUS_DELAY_MS = 80L
+        // Fast safe-insert retry rounds before any clipboard use (focus often returns
+        // within a few hundred ms of the endpoint/window shuffle).
+        private val INSERT_RETRY_WAITS_MS = longArrayOf(0L, 150L, 400L)
         private const val CLIPBOARD_RESTORE_DELAY_MS = 500L
         private const val MAX_TREE_NODES = 500
         private const val KEYBOARD_WATCHDOG_MS = 700L

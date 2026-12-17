@@ -100,6 +100,7 @@ class FloatingBubbleService : Service() {
     // Dictated text whose insert failed: kept on a card with retry/copy so it is never lost.
     private var pendingCardView: View? = null
     @Volatile private var pendingText: String = ""
+    private var pendingRetryJob: kotlinx.coroutines.Job? = null
 
     // Temporary hide for this keyboard session only (drag onto the ✕); never the permanent setting.
     private val sessionHide = BubbleSessionHide()
@@ -1135,6 +1136,36 @@ class FloatingBubbleService : Service() {
         pendingCardView = card
         runCatching { wm.addView(card, params) }.onFailure { pendingCardView = null }
         LiveLog.add("insert", "pending card shown chars=${text.length}")
+        schedulePendingAutoRetry(text)
+    }
+
+    /**
+     * Immediate automatic retries after a failed insert (0.1.7: the text waited ~4 s for a
+     * manual tap while the keyboard reopened). Fast rounds, then the card stays for the
+     * user. Cancelled when the card is dismissed or a retry lands.
+     */
+    private fun schedulePendingAutoRetry(text: String) {
+        pendingRetryJob?.cancel()
+        pendingRetryJob = serviceScope.launch {
+            for (waitMs in ir.tipstopnetwork.tipvoice.text.InsertionTarget.PENDING_AUTO_RETRY_DELAYS_MS) {
+                kotlinx.coroutines.delay(waitMs)
+                if (pendingText != text) return@launch
+                TipVoiceAccessibilityService.captureTarget("pending-auto-retry")
+                val startedAt = android.os.SystemClock.elapsedRealtime()
+                val outcome = TipVoiceAccessibilityService.insertText(text)
+                LiveLog.add(
+                    "insert",
+                    "pending auto-retry inserted=${outcome.inserted} insertMs=" +
+                        "${android.os.SystemClock.elapsedRealtime() - startedAt} chars=${text.length}"
+                )
+                if (outcome.inserted) {
+                    dismissPendingCard()
+                    bubbleView?.flash(BubbleView.Visual.DONE)
+                    showToast("درج شد.")
+                    return@launch
+                }
+            }
+        }
     }
 
     private fun retryPendingInsert() {
@@ -1161,7 +1192,9 @@ class FloatingBubbleService : Service() {
     }
 
     private fun dismissPendingCard() {
-        val view = pendingCardView ?: return
+        pendingRetryJob?.cancel()
+        pendingRetryJob = null
+        val view = pendingCardView ?: run { pendingText = ""; return }
         runCatching { windowManager?.removeView(view) }
         pendingCardView = null
         pendingText = ""
