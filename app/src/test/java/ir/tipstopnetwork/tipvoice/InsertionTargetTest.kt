@@ -30,8 +30,10 @@ class InsertionTargetTest {
         boundsArea: Long = 100_000L,
         capturedAgeMs: Long = 0L,
     ) = TargetCandidate(
-        id, source, packageName, className, viewId, isEditable, isFocused, isSelected,
-        isSensitive, windowType, boundsArea, capturedAgeMs
+        id = id, source = source, packageName = packageName, className = className,
+        viewId = viewId, isEditable = isEditable, isFocused = isFocused, isSelected = isSelected,
+        isSensitive = isSensitive, windowType = windowType, boundsArea = boundsArea,
+        capturedAgeMs = capturedAgeMs
     )
 
     @Test fun cachedTargetUsedWhenFocusIsNull() {
