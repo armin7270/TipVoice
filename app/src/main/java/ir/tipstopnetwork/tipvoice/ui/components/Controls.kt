@@ -265,14 +265,17 @@ fun GlassScreen(
                 }
                 actions()
             }
-            Text(
-                title,
-                style = MaterialTheme.typography.displaySmall,
-                color = Hd.colors.textPrimary,
-                modifier = Modifier.graphicsLayer {
-                    alpha = (1f - scrollState.value / 220f).coerceIn(0f, 1f)
-                },
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.displaySmall,
+                    color = Hd.colors.textPrimary,
+                    modifier = Modifier.weight(1f).graphicsLayer {
+                        alpha = (1f - scrollState.value / 220f).coerceIn(0f, 1f)
+                    },
+                )
+                BrandMark(compact = true)
+            }
             content()
             Box(Modifier.height(HdSpace.xxl))
         }
@@ -301,6 +304,8 @@ fun GlassScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (onBack != null) BackButton(onBack)
+                PeakMark(size = 24.dp)
+                Spacer(Modifier.width(8.dp))
                 Text(
                     title,
                     style = MaterialTheme.typography.titleLarge,
@@ -323,7 +328,7 @@ fun BackButton(onBack: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
-/** Themed slider: aqua active track and thumb on a quiet inactive track. */
+/** Themed slider: brand-blue active track and thumb on a quiet inactive track. */
 @Composable
 fun Slider(
     value: Float,

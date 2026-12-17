@@ -678,9 +678,9 @@ class FloatingBubbleService : Service() {
                     val outcome = TipVoiceAccessibilityService.insertText(result.finalText)
                     LastDictationDebugStore.update(
                         LastDictationDebug(
-                            rawServerText = result.rawText,
-                            textAfterCleanup = result.textAfterCleanup,
-                            textInserted = if (outcome.inserted) result.finalText else "",
+                            rawChars = result.rawText.length,
+                            cleanedChars = result.textAfterCleanup.length,
+                            insertedChars = if (outcome.inserted) result.finalText.length else 0,
                             nodeInfo = outcome.nodeInfo
                         )
                     )

@@ -57,7 +57,7 @@ class BubbleView(context: Context) : View(context) {
     }
     private var flashRunnable: Runnable? = null
 
-    private var colorMix = 0f          // 0 = aqua glass, 1 = tinted (done / error)
+    private var colorMix = 0f          // 0 = brand-blue glass, 1 = fully state-tinted
     private var tintColor = Color.TRANSPARENT
     private var level = 0f
     private var pop = 1f
@@ -189,10 +189,21 @@ class BubbleView(context: Context) : View(context) {
         applyAlpha(animated = true)
         wake()
         val c = palette()
-        if (next == Visual.ERROR) tintColor = c.danger.toArgb()
-        if (next == Visual.DONE) tintColor = c.success.toArgb()
-        val tinted = next == Visual.DONE || next == Visual.ERROR
-        animateValue(colorMix, if (tinted) 1f else 0f, 240) { colorMix = it }
+        // Brand state colors: recording amber, processing blue, done green, error red.
+        tintColor = when (next) {
+            Visual.RECORDING -> c.connecting.toArgb()
+            Visual.PROCESSING -> c.accent.toArgb()
+            Visual.DONE -> c.success.toArgb()
+            Visual.ERROR -> c.danger.toArgb()
+            Visual.IDLE -> Color.TRANSPARENT
+        }
+        val tintTarget = when (next) {
+            Visual.DONE, Visual.ERROR -> 1f
+            Visual.RECORDING -> 0.85f
+            Visual.PROCESSING -> 0.55f
+            Visual.IDLE -> 0f
+        }
+        animateValue(colorMix, tintTarget, 240) { colorMix = it }
         animateValue(ringAlpha, if (next == Visual.RECORDING) 1f else 0f, 220) { ringAlpha = it }
         animateValue(checkProgress, if (next == Visual.DONE) 1f else 0f, if (next == Visual.DONE) 320 else 120) { checkProgress = it }
         animateValue(crossProgress, if (next == Visual.ERROR) 1f else 0f, if (next == Visual.ERROR) 260 else 120) { crossProgress = it }
@@ -223,11 +234,18 @@ class BubbleView(context: Context) : View(context) {
         visual = next
         val c = palette()
         tintColor = when (next) {
-            Visual.ERROR -> c.danger.toArgb()
+            Visual.RECORDING -> c.connecting.toArgb()
+            Visual.PROCESSING -> c.accent.toArgb()
             Visual.DONE -> c.success.toArgb()
-            else -> Color.TRANSPARENT
+            Visual.ERROR -> c.danger.toArgb()
+            Visual.IDLE -> Color.TRANSPARENT
         }
-        colorMix = if (next == Visual.DONE || next == Visual.ERROR) 1f else 0f
+        colorMix = when (next) {
+            Visual.DONE, Visual.ERROR -> 1f
+            Visual.RECORDING -> 0.85f
+            Visual.PROCESSING -> 0.55f
+            Visual.IDLE -> 0f
+        }
         ringAlpha = if (next == Visual.RECORDING) 1f else 0f
         checkProgress = if (next == Visual.DONE) 1f else 0f
         crossProgress = if (next == Visual.ERROR) 1f else 0f
@@ -303,8 +321,6 @@ class BubbleView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        val c = palette()
-        val night = c.isDark
         val cx = width / 2f
         val cy = height / 2f
         val k = appearance.sizeScale * (1f - dot * (1f - BubbleAppearance.DOT_SCALE))
@@ -317,7 +333,7 @@ class BubbleView(context: Context) : View(context) {
 
         // Ripple rings that follow the droplet silhouette (recording)
         if (ringAlpha > 0.01f) {
-            val ringColor = if (night) AQUA_DARK_EDGE else AQUA_EDGE
+            val ringColor = BRAND_GLOW
             for (k in 1..2) {
                 val grow = 1f + (ringMax * (0.35f + level) * k * 0.55f) / dropW
                 m.setScale(grow, grow)
@@ -327,16 +343,16 @@ class BubbleView(context: Context) : View(context) {
             }
         }
 
-        // Glass droplet body
-        val top = if (night) 0xFF7FE0CC.toInt() else 0xFFCFF5EC.toInt()
-        val bottom = if (night) 0xFF2FA791.toInt() else 0xFF86DCC9.toInt()
+        // Glass droplet body: brand-blue gradient #2196F3 -> #0B2A5B.
+        val top = 0xFF2196F3.toInt()
+        val bottom = 0xFF0B2A5B.toInt()
         val tintTop = ColorUtils.blendARGB(top, tintColor, colorMix)
         val tintBottom = ColorUtils.blendARGB(bottom, tintColor, colorMix)
         fillPaint.shader = LinearGradient(0f, -dropH / 2, 0f, dropH / 2, tintTop, tintBottom, Shader.TileMode.CLAMP)
         canvas.drawPath(dropPath, fillPaint)
         borderPaint.shader = LinearGradient(
             0f, -dropH / 2, 0f, dropH / 2,
-            0xB3FFFFFF.toInt(), if (night) 0x22FFFFFF else 0x55FFFFFF, Shader.TileMode.CLAMP
+            0xCC38BDF8.toInt(), 0x5538BDF8, Shader.TileMode.CLAMP
         )
         canvas.drawPath(dropPath, borderPaint)
 
@@ -397,8 +413,8 @@ class BubbleView(context: Context) : View(context) {
         const val WINDOW_W_DP = DROP_W_DP + 2 * PAD_DP
         const val WINDOW_H_DP = DROP_H_DP + 2 * PAD_DP
         private const val IDLE_SCALE = 0.6f
-        private const val AQUA_EDGE = 0xFF5CCBB5.toInt()
-        private const val AQUA_DARK_EDGE = 0xFF8FE8D6.toInt()
+        /** Icy glow / ring color of the TipsTopNetwork double peak. */
+        private const val BRAND_GLOW = 0xFF38BDF8.toInt()
 
         /** Relative heights of the 7 bars, same pattern as the app icon. */
         val BAR_BASE = floatArrayOf(0.25f, 0.43f, 0.68f, 1f, 0.68f, 0.43f, 0.25f)

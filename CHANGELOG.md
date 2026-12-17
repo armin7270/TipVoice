@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.0 (2026-12-17)
+
+- TipVoice starts as its own project: a fork of Dewtype (GPL-3.0-or-later) that keeps your own keyboard (for example Gboard) and adds a floating dictation bubble beside it.
+- Live text preview on the bubble while you speak; the final text is inserted once, cleanly.
+- Persian by default: one offline Persian profile (en-fa pack, Persian locked), no server profile created. Spoken punctuation, ZWNJ half-spaces and Persian digits are cleaned before insertion.
+- TipsTopNetwork brand design: double-peak logo, brand tokens, Vazirmatn/Rubik fonts, dark and light themes, Persian strings.
+- Diagnostics contain counts and insertion path only; dictated or field text is never stored in them.
+- In-app updates from the rolling `latest` GitHub release, verified by SHA-256 before the system installer opens.
+
 ## 0.6.1 (2026-12-05)
 
 - Fixed: every recording that was not a plain WAV (m4a, mp3, ogg/opus, amr, flac, and so on) failed in the Files tab with "Could not open the file". The decoder gave up before it reached the phone's audio codecs. These files now transcribe. A job that already failed can be resumed from its screen.

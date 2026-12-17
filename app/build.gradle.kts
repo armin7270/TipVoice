@@ -47,6 +47,7 @@ android {
         signingConfigs {
             create("tipvoice") {
                 storeFile = file(keystorePath!!)
+                if (keystorePath.endsWith(".p12") || keystorePath.endsWith(".pfx")) storeType = "PKCS12"
                 storePassword = System.getenv("TIPVOICE_KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("TIPVOICE_KEY_ALIAS")
                 keyPassword = System.getenv("TIPVOICE_KEY_PASSWORD")

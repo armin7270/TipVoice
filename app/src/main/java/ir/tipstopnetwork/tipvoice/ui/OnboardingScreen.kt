@@ -85,7 +85,7 @@ fun OnboardingScreen(
     profiles: List<ir.tipstopnetwork.tipvoice.data.ServerProfile> = emptyList(),
     packStatus: Map<String, ir.tipstopnetwork.tipvoice.engine.PackStatus> = emptyMap(),
     onDownloadLanguages: (Set<String>) -> Unit = {},
-    initialLanguages: Set<String> = emptySet(),
+    initialLanguages: Set<String> = setOf("fa"),
     checkPermissions: Boolean = true,
 ) {
     var chosenLanguages by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(initialLanguages.sorted().joinToString(",")) }

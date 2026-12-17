@@ -25,7 +25,7 @@ data class AppSettings(
     val profiles: List<ServerProfile> = emptyList(),
     val activeProfileId: String? = null,
     val activeSecrets: ProfileSecrets = ProfileSecrets(),
-    val language: LanguageOption = LanguageOption.AUTO,
+    val language: LanguageOption = LanguageOption.PERSIAN,
     val dictionaryTerms: List<String> = emptyList(),
     val snippets: List<Snippet> = emptyList(),
     val autoHideBubble: Boolean = AutoHideBubblePreference.DEFAULT,
@@ -41,7 +41,7 @@ data class AppSettings(
     val historyEnabled: Boolean = false,
     val audio: AudioTuning = AudioTuning(),
     /** Selected dictation languages (ISO codes). Empty means auto-detect. */
-    val languages: Set<String> = emptySet(),
+    val languages: Set<String> = setOf("fa"),
     val bubbleControls: Boolean = false,
     /** Collapse runaway repeats and drop words in scripts outside the selected languages. */
     val transcriptGuard: Boolean = true

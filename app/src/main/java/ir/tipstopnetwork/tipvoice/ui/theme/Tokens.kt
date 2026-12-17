@@ -9,9 +9,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 /**
- * TipVoice design tokens. Same design language as the Scrollback app (calm surfaces,
- * glass chrome, big radii, springy motion), but with a light and a dark palette that follow
- * the system, and an aqua accent taken from the droplet icon rather than a near-monochrome one.
+ * TipVoice design tokens: the single TipsTopNetwork brand language. Icy-blue double peak
+ * (#9BE7FB->#35B6E9 small, #FFFFFF->#C9EFFF large, glow #38BDF8) on deep brand blue
+ * (#0B2A5B->#071A3A), mild Liquid Glass surfaces, 20dp card radius, light and dark
+ * palettes that follow the system. No second logo, no icon fonts.
  */
 @Immutable
 class HdColors(
@@ -33,48 +34,53 @@ class HdColors(
     /** Near-opaque fixed surface for persistent chrome (top bar, bubble menu). */
     val chrome: Color,
     val shadow: Color,
+    /** Amber "connecting / recording" state color. */
+    val connecting: Color = Color(0xFFF59E0B),
+    /** Deep brand blue (logo tile / bubble gradient foot). */
+    val brandDeep: Color = Color(0xFF0B2A5B),
+    /** Icy glow / ring color of the double peak. */
+    val brandGlow: Color = Color(0xFF38BDF8),
 ) {
     companion object {
         val Dark = HdColors(
             isDark = true,
-            background = Color(0xFF0F0F11),
-            surface = Color(0xFF17171A),
-            surfaceHigh = Color(0xFF212125),
-            textPrimary = Color(0xFFF2F2F3),
-            textSecondary = Color(0xFFA0A0A6),
-            textTertiary = Color(0xFF66666C),
-            divider = Color(0x1FFFFFFF),
-            // Brighter stop of the droplet glass, so the accent holds up on charcoal.
-            accent = Color(0xFF7FE0CC),
-            onAccent = Color(0xFF0F0F11),
-            danger = Color(0xFFFF5A52),
-            success = Color(0xFF3DD68C),
-            glassFill = Color(0x1FFFFFFF),
-            glassBorderTop = Color(0x33FFFFFF),
-            glassBorderBottom = Color(0x0DFFFFFF),
-            chrome = Color(0xF01A1A1D),
-            shadow = Color.Black,
+            background = Color(0xFF0B1220),
+            surface = Color(0xFF131C2E),
+            surfaceHigh = Color(0xFF1B2740),
+            textPrimary = Color(0xFFE8EEF7),
+            textSecondary = Color(0xFF8CA3BF),
+            textTertiary = Color(0xFF5F7794),
+            divider = Color(0x1FE8EEF7),
+            accent = Color(0xFF2196F3),
+            onAccent = Color(0xFFFFFFFF),
+            danger = Color(0xFFFF3344),
+            success = Color(0xFF22C55E),
+            glassFill = Color(0xCC131C2E),
+            glassBorderTop = Color(0x4038BDF8),
+            glassBorderBottom = Color(0x1438BDF8),
+            chrome = Color(0xF0131C2E),
+            shadow = Color(0xFF071A3A),
+            connecting = Color(0xFFF59E0B),
         )
         val Light = HdColors(
             isDark = false,
-            background = Color(0xFFF6F6F7),
+            background = Color(0xFFF6F8FB),
             surface = Color(0xFFFFFFFF),
-            surfaceHigh = Color(0xFFECECEE),
-            textPrimary = Color(0xFF111113),
-            textSecondary = Color(0xFF5E5E64),
-            textTertiary = Color(0xFF9A9AA0),
-            divider = Color(0x1A000000),
-            // Deeper stop of the droplet glass, so the button is visible on cream and
-            // dark label text meets WCAG AA (6.3:1). White-on-this-aqua would fail AA.
-            accent = Color(0xFF2FA791),
-            onAccent = Color(0xFF0F0F11),
-            danger = Color(0xFFD92D20),
-            success = Color(0xFF1A9E62),
-            glassFill = Color(0x99FFFFFF),
-            glassBorderTop = Color(0xCCFFFFFF),
-            glassBorderBottom = Color(0x14000000),
+            surfaceHigh = Color(0xFFE8EEF7),
+            textPrimary = Color(0xFF0E1A2B),
+            textSecondary = Color(0xFF5B718C),
+            textTertiary = Color(0xFF8CA3BF),
+            divider = Color(0x1A0E1A2B),
+            accent = Color(0xFF2196F3),
+            onAccent = Color(0xFFFFFFFF),
+            danger = Color(0xFFFF3344),
+            success = Color(0xFF16A34A),
+            glassFill = Color(0xCCFFFFFF),
+            glassBorderTop = Color(0xFFFFFFFF),
+            glassBorderBottom = Color(0x1A2196F3),
             chrome = Color(0xF0FFFFFF),
-            shadow = Color(0xFF1B1B1F),
+            shadow = Color(0xFF0B2A5B),
+            connecting = Color(0xFFF59E0B),
         )
     }
 }

@@ -4,74 +4,62 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+/**
+ * Text-free insertion diagnostics. Counts and paths only: never the dictated text,
+ * never the field text, never hint text. Safe to copy and share for support.
+ */
 data class FocusedNodeDebugInfo(
     val packageName: String? = null,
     val className: String? = null,
     val isEditable: Boolean? = null,
-    val text: String? = null,
-    val hintText: String? = null,
+    val textChars: Int? = null,
+    val hintChars: Int? = null,
     val isShowingHintText: Boolean? = null,
     val textSelectionStart: Int? = null,
     val textSelectionEnd: Int? = null,
     val insertionPath: String = "failed",
     val setTextResult: Boolean? = null,
-    val textAfterSetText: String? = null,
+    val textAfterSetTextChars: Int? = null,
     val pasteResult: Boolean? = null,
-    val textAfterPaste: String? = null,
+    val textAfterPasteChars: Int? = null,
     val failureReason: String? = null
 )
 
 data class LastDictationDebug(
-    val rawServerText: String = "",
-    val textAfterCleanup: String = "",
-    val textInserted: String = "",
+    val rawChars: Int = 0,
+    val cleanedChars: Int = 0,
+    val insertedChars: Int = 0,
     val nodeInfo: FocusedNodeDebugInfo? = null
 ) {
     fun formatForClipboard(): String = buildString {
-        appendLine("=== TipVoice Last Dictation Debug ===")
-        appendLine("rawServerText: $rawServerText")
-        appendLine("textAfterCleanup: $textAfterCleanup")
-        appendLine("textInserted: $textInserted")
+        appendLine("=== TipVoice diagnostics (no user text) ===")
+        appendLine("rawChars: $rawChars")
+        appendLine("cleanedChars: $cleanedChars")
+        appendLine("insertedChars: $insertedChars")
         val n = nodeInfo
         if (n == null) {
             appendLine("path: failed")
-            appendLine("nodeInfo: <none>")
         } else {
             appendLine("path: ${n.insertionPath}")
             appendLine("package: ${n.packageName}")
             appendLine("className: ${n.className}")
             appendLine("isEditable: ${n.isEditable}")
-            appendLine("text: ${n.text}")
-            appendLine("hintText: ${n.hintText}")
+            appendLine("fieldChars: ${n.textChars}")
+            appendLine("hintChars: ${n.hintChars}")
             appendLine("isShowingHintText: ${n.isShowingHintText}")
-            appendLine("textSelectionStart: ${n.textSelectionStart}")
-            appendLine("textSelectionEnd: ${n.textSelectionEnd}")
-            appendLine("ACTION_SET_TEXT result: ${n.setTextResult}")
-            appendLine("textAfterSetText (150ms): ${n.textAfterSetText}")
-            appendLine("ACTION_PASTE result: ${n.pasteResult}")
-            if (n.textAfterPaste != null) {
-                appendLine("textAfterPaste (150ms): ${n.textAfterPaste}")
-            }
-            if (!n.failureReason.isNullOrBlank()) {
-                appendLine("failureReason: ${n.failureReason}")
-            }
+            appendLine("selection: ${n.textSelectionStart}..${n.textSelectionEnd}")
+            appendLine("setTextResult: ${n.setTextResult}")
+            appendLine("charsAfterSetText: ${n.textAfterSetTextChars}")
+            appendLine("pasteResult: ${n.pasteResult}")
+            appendLine("charsAfterPaste: ${n.textAfterPasteChars}")
+            if (!n.failureReason.isNullOrBlank()) appendLine("failureReason: ${n.failureReason}")
         }
     }
 }
 
-/**
- * Strictly in-memory store for the most recent dictation attempt.
- * Cleared automatically on process restart; never persisted or logged to disk.
- */
 object LastDictationDebugStore {
     private val _lastDebug = MutableStateFlow<LastDictationDebug?>(null)
     val lastDebug: StateFlow<LastDictationDebug?> = _lastDebug.asStateFlow()
-
-    fun update(debug: LastDictationDebug) {
-        _lastDebug.value = debug
-    }
-
-    fun clear() {
-        _lastDebug.value = null
-    }
+    fun update(debug: LastDictationDebug) { _lastDebug.value = debug }
+    fun clear() { _lastDebug.value = null }
 }

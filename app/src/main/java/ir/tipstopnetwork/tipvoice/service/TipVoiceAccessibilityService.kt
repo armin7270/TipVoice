@@ -183,7 +183,7 @@ class TipVoiceAccessibilityService : AccessibilityService() {
 
         return TextInsertionLogic.extractSelectedText(
             text = node.text?.toString(),
-            hintText = hintText,
+            hintChars = hintText?.length,
             isShowingHintText = isShowingHint,
             contentDescription = node.contentDescription?.toString(),
             selectionStart = node.textSelectionStart,
@@ -229,8 +229,8 @@ class TipVoiceAccessibilityService : AccessibilityService() {
             packageName = node.packageName?.toString(),
             className = node.className?.toString(),
             isEditable = node.isEditable,
-            text = rawTextBefore,
-            hintText = hintText,
+            textChars = rawTextBefore?.length,
+            hintChars = hintText?.length,
             isShowingHintText = isShowingHint,
             textSelectionStart = selStart,
             textSelectionEnd = selEnd
@@ -241,7 +241,7 @@ class TipVoiceAccessibilityService : AccessibilityService() {
         // Always try SET_TEXT on the focused node (web boxes may not advertise it).
         val canSetText = true
         val preferPaste = TextInsertionLogic.chooseStrategy(
-            text = rawTextBefore,
+            textChars = rawTextBefore?.length,
             selectionStart = selStart,
             selectionEnd = selEnd
         ) == InsertionStrategy.PASTE
@@ -265,7 +265,7 @@ class TipVoiceAccessibilityService : AccessibilityService() {
         // Normal SET_TEXT path (selection >= 0 or empty field)
         val plan = TextInsertionLogic.computeInsertion(
             currentRawText = rawTextBefore,
-            hintText = hintText,
+            hintChars = hintText?.length,
             isShowingHintText = isShowingHint,
             contentDescription = contentDesc,
             selectionStart = selStart,
@@ -303,7 +303,7 @@ class TipVoiceAccessibilityService : AccessibilityService() {
                     nodeInfo = baseDebug.copy(
                         insertionPath = PATH_SET_TEXT,
                         setTextResult = true,
-                        textAfterSetText = textAfterSetText,
+                        textAfterSetTextChars = textAfterSetText?.length,
                         pasteResult = null
                     )
                 )
@@ -356,9 +356,9 @@ class TipVoiceAccessibilityService : AccessibilityService() {
                 nodeInfo = baseDebug.copy(
                     insertionPath = PATH_PASTE,
                     setTextResult = setTextResult,
-                    textAfterSetText = textAfterSetText,
+                    textAfterSetTextChars = textAfterSetText?.length,
                     pasteResult = true,
-                    textAfterPaste = textAfterPaste
+                    textAfterPasteChars = textAfterPaste?.length
                 )
             )
         }
@@ -372,9 +372,9 @@ class TipVoiceAccessibilityService : AccessibilityService() {
             nodeInfo = baseDebug.copy(
                 insertionPath = PATH_FAILED,
                 setTextResult = setTextResult,
-                textAfterSetText = textAfterSetText,
+                textAfterSetTextChars = textAfterSetText?.length,
                 pasteResult = pasteActionOk,
-                textAfterPaste = textAfterPaste,
+                textAfterPasteChars = textAfterPaste?.length,
                 failureReason = reason
             )
         )

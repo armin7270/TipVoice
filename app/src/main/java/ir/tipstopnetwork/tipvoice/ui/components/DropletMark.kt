@@ -13,10 +13,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.dp
 import ir.tipstopnetwork.tipvoice.service.BubbleView
-import ir.tipstopnetwork.tipvoice.ui.theme.Hd
 
 /**
- * Compose version of the floating droplet (same silhouette, aqua glass and seven white bars as
+ * Compose version of the floating droplet (same silhouette, brand-blue glass and seven white bars as
  * `BubbleView`), used for live previews inside the app. Never a square: it is only the droplet.
  *
  * @param scale 1f is the default overlay size (46 x 56 dp)
@@ -30,7 +29,6 @@ fun DropletMark(
     dot: Float = 0f,
     barLevels: List<Float> = BubbleView.BAR_BASE.map { it * 0.6f },
 ) {
-    val night = Hd.colors.isDark
     val w = BubbleView.DROP_W_DP
     val h = BubbleView.DROP_H_DP
     Canvas(modifier.size((w * 1.4f * scale).dp, (h * 1.4f * scale).dp)) {
@@ -49,8 +47,9 @@ fun DropletMark(
             cubicTo(8f, 38f, 26f, 2f, 50f, 2f)
             close()
         }
-        val top = if (night) Color(0xFF7FE0CC) else Color(0xFFCFF5EC)
-        val bottom = if (night) Color(0xFF2FA791) else Color(0xFF86DCC9)
+        // Brand-blue gradient #2196F3 -> #0B2A5B, icy #38BDF8 ring.
+        val top = Color(0xFF2196F3)
+        val bottom = Color(0xFF0B2A5B)
         withTransform({
             translate(cx, cy)
             scale(dw / 84f, dh / 96f, pivot = Offset.Zero)
@@ -60,7 +59,7 @@ fun DropletMark(
             drawPath(
                 path,
                 Brush.verticalGradient(
-                    listOf(Color(0xB3FFFFFF), if (night) Color(0x22FFFFFF) else Color(0x55FFFFFF)),
+                    listOf(Color(0xCC38BDF8), Color(0x5538BDF8)),
                     startY = 2f, endY = 98f
                 ),
                 alpha = alpha,

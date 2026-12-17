@@ -53,9 +53,10 @@ The export tests read the DOCX back with a trimmed port of the DOCX reader from 
 
 | Item | Source | License |
 |---|---|---|
-| Launcher icon, droplet artwork, website images | Made for TipVoice | Project license |
+| Launcher icon (TipsTopNetwork double peak), droplet artwork, website images | Made for TipsTopNetwork / TipVoice | Project license |
 | Material icons | Google, via material-icons-extended | Apache-2.0 |
-| Fonts | None bundled; the app uses system fonts | n/a |
+| Rubik (Latin, 400/500/600/700) | Bundled in `res/font` | SIL OFL-1.1 |
+| Vazirmatn UI FD (Persian, 400/500/600/700) | Bundled in `res/font` | SIL OFL-1.1 |
 | Pipeline design and cleanup prompt structure | Inspired by [Handy](https://github.com/cjpais/Handy) by CJ Pais | MIT, notice kept in NOTICE |
 
 ## Contributors

@@ -1,0 +1,25 @@
+<resources>
+    <string name="app_name">TipVoice</string>
+    <string name="accessibility_service_label">درج متن TipVoice</string>
+    <string name="accessibility_service_description">متن دیکته‌شده را در فیلد متنی فعال درج می‌کند و متن انتخاب‌شده را برای فرمان‌های صوتی می‌خواند. هرگز محتوای دیگری از صفحه را نمی‌خواند، ذخیره نمی‌کند و نمی‌فرستد.</string>
+    <string name="tile_label">TipVoice</string>
+    <string name="notification_channel_name">حباب دیکته</string>
+    <string name="notification_channel_description">حباب شناور دیکته را هنگام صحبت‌کردن فعال نگه می‌دارد.</string>
+    <string name="notification_title">TipVoice آماده است</string>
+    <string name="notification_text">برای دیکته روی حباب شناور بزن یا نگهش دار.</string>
+    <string name="notification_recording">در حال گوش‌دادن… برای توقف روی حباب بزن</string>
+    <string name="notification_processing">در حال تبدیل به متن…</string>
+    <!-- Files tab (v0.6.0) -->
+    <string name="files_share_label">تبدیل به متن با TipVoice</string>
+    <string name="files_channel_name">تبدیل فایل به متن</string>
+    <string name="files_channel_description">پیشرفت تبدیل ضبط به متن را نشان می‌دهد.</string>
+    <string name="files_notif_title">در حال تبدیل ضبط به متن</string>
+    <string name="files_notif_starting">در حال شروع…</string>
+    <string name="files_notif_decoding">در حال خواندن صدا…</string>
+    <string name="files_notif_cleaning">در حال پاک‌سازی متن…</string>
+    <string name="files_notif_progress">بخش %1$d از %2$d</string>
+    <string name="files_notif_done">متن آماده است</string>
+    <string name="files_cancel">لغو</string>
+    <string name="files_status_cancelled">لغو شد</string>
+    <string name="files_status_failed">ناموفق</string>
+</resources>

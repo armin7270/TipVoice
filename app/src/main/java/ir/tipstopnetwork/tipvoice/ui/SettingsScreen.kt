@@ -917,9 +917,9 @@ fun SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Last Dictation (Debug)", style = MaterialTheme.typography.titleLarge)
+                    Text("Diagnostics (no user text)", style = MaterialTheme.typography.titleLarge)
                     Text(
-                        "In-memory only, cleared on restart, never logged to disk.",
+                        "Counts and insertion path only. Your dictated text is never stored here.",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -928,9 +928,9 @@ fun SettingsScreen(
                         TextButton(onClick = {
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                             clipboard?.setPrimaryClip(
-                                ClipData.newPlainText("TipVoice debug", lastDebug!!.formatForClipboard())
+                                ClipData.newPlainText("TipVoice diagnostics", lastDebug!!.formatForClipboard())
                             )
-                            Toast.makeText(context, "Copied debug info to clipboard.", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Copied diagnostics to clipboard.", Toast.LENGTH_SHORT).show()
                         }) {
                             Text("Copy")
                         }
@@ -949,7 +949,7 @@ fun SettingsScreen(
                     val dbg = lastDebug
                     if (dbg == null) {
                         Text(
-                            "No dictation recorded in this session yet.",
+                            "No dictation yet in this session.",
                             style = MaterialTheme.typography.bodySmall
                         )
                     } else {
@@ -957,6 +957,63 @@ fun SettingsScreen(
                             text = dbg.formatForClipboard(),
                             style = MaterialTheme.typography.bodySmall
                         )
+                    }
+                }
+            }
+
+            SectionHeader("به‌روزرسانی · Update", "نسخه تازه از ریلیز رسمی TipVoice با بررسی SHA-256 نصب می‌شود.")
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    var updateInfo by remember { mutableStateOf<ir.tipstopnetwork.tipvoice.update.UpdateInfo?>(null) }
+                    var updateStatus by remember { mutableStateOf<String?>(null) }
+                    var updateBusy by remember { mutableStateOf(false) }
+                    Text(
+                        "TipVoice ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    updateStatus?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = Hd.colors.textSecondary)
+                    }
+                    val info = updateInfo
+                    if (info != null && info.isNewer) {
+                        Button(
+                            onClick = {
+                                updateBusy = true
+                                scope.launch {
+                                    runCatching {
+                                        ir.tipstopnetwork.tipvoice.update.AppUpdater.downloadAndInstall(context, info) { pct ->
+                                            updateStatus = "در حال دانلود… $pct٪"
+                                        }
+                                    }.onSuccess { updateStatus = "نصب‌کننده سیستم باز شد." }
+                                        .onFailure { updateStatus = "خطا: ${it.message}" }
+                                    updateBusy = false
+                                }
+                            },
+                            enabled = !updateBusy,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("دانلود و نصب ${info.versionName}") }
+                    } else {
+                        OutlinedButton(
+                            onClick = {
+                                updateBusy = true
+                                updateStatus = "در حال بررسی…"
+                                scope.launch {
+                                    runCatching { ir.tipstopnetwork.tipvoice.update.AppUpdater.check() }
+                                        .onSuccess {
+                                            updateInfo = it
+                                            updateStatus = if (it.isNewer) "نسخه ${it.versionName} آماده است."
+                                                else "همین نسخه، تازه‌ترین است."
+                                        }
+                                        .onFailure { updateStatus = "بررسی ناموفق: ${it.message}" }
+                                    updateBusy = false
+                                }
+                            },
+                            enabled = !updateBusy,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("بررسی به‌روزرسانی") }
                     }
                 }
             }

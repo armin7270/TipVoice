@@ -35,8 +35,8 @@ jobs:
         env:
           KEYSTORE_B64: ${{ secrets.TIPVOICE_KEYSTORE_BASE64 }}
         run: |
-          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/tipvoice.jks"
-          echo "TIPVOICE_KEYSTORE_FILE=$RUNNER_TEMP/tipvoice.jks" >> "$GITHUB_ENV"
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/tipvoice.p12"
+          echo "TIPVOICE_KEYSTORE_FILE=$RUNNER_TEMP/tipvoice.p12" >> "$GITHUB_ENV"
           echo "TIPVOICE_KEYSTORE_PASSWORD=${{ secrets.TIPVOICE_KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
           echo "TIPVOICE_KEY_ALIAS=${{ secrets.TIPVOICE_KEY_ALIAS }}" >> "$GITHUB_ENV"
           echo "TIPVOICE_KEY_PASSWORD=${{ secrets.TIPVOICE_KEY_PASSWORD }}" >> "$GITHUB_ENV"

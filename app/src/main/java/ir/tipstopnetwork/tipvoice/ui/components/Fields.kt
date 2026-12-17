@@ -59,7 +59,7 @@ fun SearchField(value: String, onValueChange: (String) -> Unit, placeholder: Str
     )
 }
 
-/** Round aqua floating action button with a plus. */
+/** Round brand-blue floating action button with a plus. */
 @Composable
 fun AddFab(onClick: () -> Unit, contentDescription: String) {
     val haptics = rememberHaptics()

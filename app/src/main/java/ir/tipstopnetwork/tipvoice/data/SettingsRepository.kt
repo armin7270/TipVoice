@@ -67,6 +67,7 @@ class SettingsRepository(
         val globalLangs = selectedLanguages(prefs)
         val langsMigrated = prefs[KEY_PROFILE_LANGS_MIGRATED] ?: false
         val profiles = applyLanguageMigration(rawProfiles, globalLangs, langsMigrated)
+            .ifEmpty { listOf(defaultPersianProfile()) }
 
         val requestedActiveId = prefs[KEY_ACTIVE_PROFILE_ID]
         val activeProfile = profiles.firstOrNull { it.id == requestedActiveId && it.enabled }
@@ -80,9 +81,9 @@ class SettingsRepository(
             activeProfileId = activeProfile?.id,
             activeSecrets = activeSecrets,
             language = selectedLanguages(prefs).let { sel ->
-                if (sel.isEmpty()) LanguageOption.fromCode(prefs[KEY_LANGUAGE]) else Languages.optionFor(sel)
+                if (sel.isEmpty()) LanguageOption.PERSIAN else Languages.optionFor(sel)
             },
-            languages = selectedLanguages(prefs),
+            languages = selectedLanguages(prefs).ifEmpty { setOf("fa") },
             bubbleControls = prefs[KEY_BUBBLE_CONTROLS] ?: false,
             dictionaryTerms = decodeDictionary(prefs[KEY_DICTIONARY]),
             snippets = decodeSnippets(prefs[KEY_SNIPPETS]),
@@ -367,6 +368,17 @@ class SettingsRepository(
         )
     }
 
+    /** TipVoice default: one enabled offline Persian profile; no server profile is created. */
+    private fun defaultPersianProfile() = ServerProfile(
+        id = DEFAULT_PROFILE_ID,
+        name = "فارسی آفلاین",
+        authType = AuthType.NONE,
+        languages = listOf("fa"),
+        enabled = true,
+        engine = SpeechEngine.ON_DEVICE,
+        packId = "en-fa",
+    )
+
     private fun selectedLanguages(prefs: Preferences): Set<String> {
         val raw = prefs[KEY_LANGUAGES]
         if (raw != null) return Languages.decode(raw)
@@ -542,6 +554,7 @@ class SettingsRepository(
     companion object {
         private const val SECRET_PREFS_NAME = "tipvoice_secret_prefs"
         private const val LEGACY_PROFILE_ID = "legacy-default-profile"
+        private const val DEFAULT_PROFILE_ID = "tipvoice-fa-offline"
         private const val LEGACY_KEY_STT_API_KEY = "stt_api_key"
         private const val LEGACY_KEY_LLM_API_KEY = "llm_api_key"
 

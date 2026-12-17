@@ -23,7 +23,7 @@
 
 <p align="center">
   <a href="https://pouryafa81.github.io/TipVoice/">Website</a> ·
-  <a href="https://github.com/PouryaFA81/TipVoice/releases/tag/v0.6.1">Download the APK</a> ·
+  <a href="https://github.com/armin7270/TipVoice/releases/download/latest/app-release.apk">Download the APK</a> ·
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
@@ -38,7 +38,7 @@
 
 TipVoice is an independent Android app inspired by [cjpais/Handy](https://github.com/cjpais/Handy); not affiliated. The recording → voice activity detection → speech-to-text → optional LLM cleanup → insert-text pipeline follows Handy's design (MIT). See [NOTICE](NOTICE).
 
-**Status:** early open-source release. Signed APKs are published on [GitHub Releases](https://github.com/PouryaFA81/TipVoice/releases/tag/v0.6.1) for each version tag. The current APK is `tipvoice-v0.6.1.apk`. CI builds a debug APK for every pull request. This is not a Play Store build.
+**Status:** early open-source release. Signed APKs are published on GitHub Releases; the rolling `latest` release carries `app-release.apk` and `version.json` for in-app updates. TipVoice is a fork of Dewtype by PouryaFA81 (GPL-3.0-or-later), with live Persian preview, Persian text cleanup, TipsTopNetwork branding and in-app updates. CI builds a debug APK for every pull request. This is not a Play Store build.
 
 ## Screenshots
 
@@ -155,7 +155,7 @@ Right-to-left text stays right-to-left. Packs are pinned to a tinyasr commit and
 
 ## Install
 
-1. Download the signed APK (`tipvoice-v0.6.1.apk`) from the [v0.6.1 GitHub Release](https://github.com/PouryaFA81/TipVoice/releases/tag/v0.6.1).
+1. Download the signed APK (`app-release.apk`) from the [latest GitHub Release](https://github.com/armin7270/TipVoice/releases/download/latest/app-release.apk).
 2. Sideload it, then walk through first-run setup: choose your languages, download a pack, and grant overlay, accessibility and microphone access. On Android 13+ a sideloaded build may need the “restricted settings” toggle for accessibility; onboarding explains this.
 3. Open a text field so a real keyboard — and the droplet — appear. Tap the droplet and speak.
 

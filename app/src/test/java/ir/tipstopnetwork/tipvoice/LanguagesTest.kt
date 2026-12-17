@@ -65,7 +65,7 @@ class LanguagesTest {
     }
 
     @Test fun settingsHintFollowsSelection() {
-        assertNull(AppSettings().sttLanguageCode)
+        assertEquals("fa", AppSettings().sttLanguageCode)
         assertEquals("de", AppSettings(languages = setOf("de")).sttLanguageCode)
         assertNull(AppSettings(languages = setOf("en", "de")).sttLanguageCode)
         // Legacy single choice with no new selection still works.

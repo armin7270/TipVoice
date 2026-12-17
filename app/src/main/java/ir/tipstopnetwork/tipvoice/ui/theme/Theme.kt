@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -21,7 +22,20 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.RoundedCornerShape
 
-private val Sans = FontFamily.SansSerif
+/**
+ * Brand typography: Rubik first for Latin, Vazirmatn as the Persian fallback
+ * (same weights, listed after Rubik so Latin glyphs resolve to Rubik).
+ */
+private val Sans = FontFamily(
+    Font(ir.tipstopnetwork.tipvoice.R.font.rubik_regular, FontWeight.Normal),
+    Font(ir.tipstopnetwork.tipvoice.R.font.rubik_medium, FontWeight.Medium),
+    Font(ir.tipstopnetwork.tipvoice.R.font.rubik_semibold, FontWeight.SemiBold),
+    Font(ir.tipstopnetwork.tipvoice.R.font.rubik_bold, FontWeight.Bold),
+    Font(ir.tipstopnetwork.tipvoice.R.font.vazirmatn_ui_fd_regular, FontWeight.Normal),
+    Font(ir.tipstopnetwork.tipvoice.R.font.vazirmatn_ui_fd_medium, FontWeight.Medium),
+    Font(ir.tipstopnetwork.tipvoice.R.font.vazirmatn_ui_fd_semibold, FontWeight.SemiBold),
+    Font(ir.tipstopnetwork.tipvoice.R.font.vazirmatn_ui_fd_bold, FontWeight.Bold),
+)
 
 private val HdTypography = Typography(
     displaySmall = TextStyle(fontFamily = Sans, fontWeight = FontWeight.SemiBold, fontSize = 34.sp, lineHeight = 40.sp, letterSpacing = (-0.02).em),
@@ -83,7 +97,7 @@ private fun HdColors.toScheme(): ColorScheme {
 
 /**
  * Follows the system light/dark setting. Material You dynamic color is supported but off by default
- * so the Scrollback-style neutral palette is what you see; flip [dynamicColor] to try it.
+ * so the TipsTopNetwork brand palette is what you see; flip [dynamicColor] to try it.
  */
 @Composable
 fun TipVoiceTheme(

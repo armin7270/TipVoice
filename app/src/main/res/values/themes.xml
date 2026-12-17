@@ -1,5 +1,7 @@
 <resources>
     <style name="Theme.TipVoice" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">#FFF6F6F7</item>
+        <item name="android:windowBackground">#FFF6F8FB</item>
+        <item name="android:statusBarColor">#FFF6F8FB</item>
+        <item name="android:navigationBarColor">#FFF6F8FB</item>
     </style>
 </resources>
