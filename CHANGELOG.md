@@ -21,7 +21,13 @@ session hide/restore.
   through with the keyboard up (SSH -> com.miui.home -> SSH in the log) gets the grace
   instead of collecting at once. A real app switch or keyboard close still collects
   immediately.
-- Branches 3 and 4 stay open until Telegram, Firefox and a 20+ s sentence pass on
+- Telegram/Firefox device tests (0.1.9 log): bubble arrived with field+keyboard in
+  ir.ilmili.telegraph (paste insert, insertMs=71) and org.mozilla.firefox (set_text),
+  but Firefox insert took insertMs=231/targetMs=228 because verify re-read stale node
+  text through its full waits. Verify now re-reads a fresh focused node and waits
+  0/40/80 ms. A fully-selected address bar (194 chars) replaced by the dictated phrase
+  is kept as typing semantics and now logged as replacedSelectionChars.
+- Branches 3 and 4 stay open until the pause fix and a 20+ s sentence pass on 0.1.10
   device; no jump to branch 7.
 
 ## 0.1.9 (2026-12-18)

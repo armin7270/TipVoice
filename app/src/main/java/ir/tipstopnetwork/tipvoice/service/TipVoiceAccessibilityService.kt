@@ -487,7 +487,12 @@ class TipVoiceAccessibilityService : AccessibilityService() {
                 LiveLog.add(
                     "insert",
                     "inserted source=focus path=${outcome.nodeInfo?.insertionPath} " +
-                        "targetMs=${SystemClock.elapsedRealtime() - insertStartedAt}"
+                        "targetMs=${SystemClock.elapsedRealtime() - insertStartedAt} " +
+                        "replacedSelectionChars=${outcome.nodeInfo?.let {
+                            val a = it.textSelectionStart ?: 0
+                            val b = it.textSelectionEnd ?: 0
+                            kotlin.math.abs(b - a)
+                        } ?: 0}"
                 )
                 return outcome
             }
@@ -821,11 +826,17 @@ class TipVoiceAccessibilityService : AccessibilityService() {
     }
 
     private fun rereadNodeText(node: AccessibilityNodeInfo): String? {
+        // Firefox applies SET_TEXT asynchronously and the captured node can keep serving
+        // the stale pre-insert text (0.1.9 log: insertMs=231, targetMs=228 — the verify
+        // loop burned its full waits on stale reads). A fresh focused node from the same
+        // package sees the new text sooner; fall back to refreshing the captured node.
+        val fresh = runCatching { findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
+        if (fresh != null && fresh.packageName == node.packageName) {
+            runCatching { fresh.text?.toString() }.getOrNull()?.let { return it }
+        }
         return runCatching {
             node.refresh()
             node.text?.toString()
-        }.getOrNull() ?: runCatching {
-            findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.text?.toString()
         }.getOrNull()
     }
 
@@ -892,7 +903,7 @@ class TipVoiceAccessibilityService : AccessibilityService() {
 
     companion object {
         // Verify now, then after short waits; most apps apply SET_TEXT synchronously.
-        private val VERIFY_WAITS_MS = longArrayOf(0L, 60L, 120L)
+        private val VERIFY_WAITS_MS = longArrayOf(0L, 40L, 80L)
         private const val REFOCUS_DELAY_MS = 80L
         // Fast safe-insert retry rounds before any clipboard use (focus often returns
         // within a few hundred ms of the endpoint/window shuffle).
