@@ -74,7 +74,7 @@ class SettingsRepository(
             ?: profiles.firstOrNull { it.enabled }
             ?: profiles.firstOrNull { it.id == requestedActiveId }
             ?: profiles.firstOrNull()
-        val activeSecrets = activeProfile?.let { loadSecrets(it.id) } ?: ProfileSecrets()
+        val activeSecrets = activeProfile?.takeUnless { it.isOnDevice }?.let { loadSecrets(it.id) } ?: ProfileSecrets()
 
         AppSettings(
             profiles = profiles,
