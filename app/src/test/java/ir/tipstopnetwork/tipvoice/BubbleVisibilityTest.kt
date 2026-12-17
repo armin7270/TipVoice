@@ -5,6 +5,7 @@ import ir.tipstopnetwork.tipvoice.service.BubbleVisibility.WindowSnapshot
 import ir.tipstopnetwork.tipvoice.service.BubbleDismissTarget
 import ir.tipstopnetwork.tipvoice.service.BubbleSessionHide
 import ir.tipstopnetwork.tipvoice.service.AutoDictationGate
+import ir.tipstopnetwork.tipvoice.service.EditableFocusGrace
 import ir.tipstopnetwork.tipvoice.service.KeyboardVisibilityDebounce
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -356,6 +357,33 @@ class BubbleVisibilityTest {
         assertFalse(open(enabled = true, sensitive = true))
         gate.onKeyboardVisibleChanged(false, true, true, false, false, true)
         assertFalse(open(enabled = true, hidden = true))
+    }
+
+    @Test
+    fun momentaryFocusLossSameAppIsHeldThenReconfirmed() {
+        val grace = EditableFocusGrace(graceMs = 500)
+        assertTrue(grace.observe(true, "org.mozilla.firefox", keyboardVisible = true, nowMs = 0))
+        // Chrome/Firefox web-field churn: focus vanishes for a beat, keyboard still up.
+        assertTrue(grace.observe(false, "org.mozilla.firefox", keyboardVisible = true, nowMs = 100))
+        assertTrue(grace.hasPendingLoss)
+        // Focus returns inside the grace: bubble never flickered.
+        assertTrue(grace.observe(true, "org.mozilla.firefox", keyboardVisible = true, nowMs = 300))
+        assertFalse(grace.hasPendingLoss)
+        // A loss that outlives the grace is real and collects the bubble.
+        assertTrue(grace.observe(false, null, keyboardVisible = true, nowMs = 1_000))
+        assertTrue(grace.observe(false, null, keyboardVisible = true, nowMs = 1_400))
+        assertFalse(grace.observe(false, null, keyboardVisible = true, nowMs = 1_500))
+    }
+
+    @Test
+    fun appSwitchAndKeyboardCloseClearFocusAtOnce() {
+        val grace = EditableFocusGrace(graceMs = 500)
+        assertTrue(grace.observe(true, "com.example.chat", keyboardVisible = true, nowMs = 0))
+        // Another app takes focus: no grace, bubble collects immediately.
+        assertFalse(grace.observe(false, "com.miui.home", keyboardVisible = true, nowMs = 100))
+        assertTrue(grace.observe(true, "com.example.chat", keyboardVisible = true, nowMs = 200))
+        // Keyboard closed: no grace either.
+        assertFalse(grace.observe(false, null, keyboardVisible = false, nowMs = 300))
     }
 
     @Test

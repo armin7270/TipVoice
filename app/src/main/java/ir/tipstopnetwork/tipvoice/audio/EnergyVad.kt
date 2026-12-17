@@ -111,8 +111,12 @@ object EnergyVad {
         val trailingSilenceActualMs: Long = 0,
         /** Real wait from the end of the last confirmed speech frame to the endpoint. */
         val lastSpeechToStopMs: Long = 0,
-        /** Isolated above-threshold blips during trailing silence that did not reset the endpoint. */
+        /** Isolated above-threshold blips in the final trailing silence that did not reset the endpoint. */
         val blipsIgnored: Int = 0,
+        /** Total duration / peak RMS of those blips, and confirmed speech resumes after a pause. */
+        val blipMs: Long = 0,
+        val blipPeakRms: Double = 0.0,
+        val speechResumes: Int = 0,
         /** RMS of the first analysed frame (microphone start transient check). */
         val initialRms: Double = 0.0,
         /** Noise floor the session started from (healthy seed, never a poisoned carry-over). */
@@ -154,7 +158,11 @@ object EnergyVad {
         private var totalSamples = 0L
         private var lastSpeechEndSample = 0L
         private var pendingBlipSamples = 0L
+        private var pendingBlipPeakRms = 0.0
         private var blipsIgnored = 0
+        private var blipSamples = 0L
+        private var blipPeakRms = 0.0
+        private var speechResumes = 0
         private var lastRms = 0.0
         private var initialRms = -1.0
         private var noiseFloorPeak = SEED_NOISE_FLOOR
@@ -208,6 +216,9 @@ object EnergyVad {
                     0
                 },
                 blipsIgnored = blipsIgnored,
+                blipMs = samplesToMs(blipSamples),
+                blipPeakRms = blipPeakRms,
+                speechResumes = speechResumes,
                 initialRms = if (initialRms < 0) 0.0 else initialRms,
                 noiseFloorStart = SEED_NOISE_FLOOR,
                 noiseFloorPeak = noiseFloorPeak,
@@ -254,9 +265,18 @@ object EnergyVad {
                     return false
                 }
                 pendingBlipSamples += frameLength
+                if (rms > pendingBlipPeakRms) pendingBlipPeakRms = rms
                 if (pendingBlipSamples >= msToSamples(BLIP_CONFIRM_MS)) {
+                    // Speech really resumed: earlier blips belonged to a mid-sentence pause,
+                    // not the trailing silence, so the blip counters restart for the next run.
+                    // (0.1.5 log blipsIgnored=7/3 counted every pause of the whole take.)
+                    speechResumes++
+                    blipsIgnored = 0
+                    blipSamples = 0
+                    blipPeakRms = 0.0
                     confirmSpeech(pendingBlipSamples.toInt())
                     pendingBlipSamples = 0
+                    pendingBlipPeakRms = 0.0
                     return false
                 }
                 return countSilenceFrame(frameLength, learnFloor = false)
@@ -264,7 +284,10 @@ object EnergyVad {
 
             if (pendingBlipSamples > 0) {
                 blipsIgnored++
+                blipSamples += pendingBlipSamples
+                if (pendingBlipPeakRms > blipPeakRms) blipPeakRms = pendingBlipPeakRms
                 pendingBlipSamples = 0
+                pendingBlipPeakRms = 0.0
             }
             return countSilenceFrame(frameLength, learnFloor = true)
         }
@@ -327,7 +350,11 @@ object EnergyVad {
             totalSamples = 0
             lastSpeechEndSample = 0
             pendingBlipSamples = 0
+            pendingBlipPeakRms = 0.0
             blipsIgnored = 0
+            blipSamples = 0
+            blipPeakRms = 0.0
+            speechResumes = 0
             lastRms = 0.0
             initialRms = -1.0
             noiseFloor = SEED_NOISE_FLOOR

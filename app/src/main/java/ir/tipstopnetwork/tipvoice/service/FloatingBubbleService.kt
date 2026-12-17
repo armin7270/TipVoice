@@ -769,9 +769,11 @@ class FloatingBubbleService : Service() {
                 liveEngine = engine
                 livePreviewActive = true
                 val generation = ++liveGeneration
-                engine.startLive(activeProfile.packId, activeProfile.languageCodes) { text ->
+                engine.startLive(activeProfile.packId, activeProfile.languageCodes) { text, stableChars ->
                     mainHandler.post {
-                        if (livePreviewActive && generation == liveGeneration) showLivePreview(text)
+                        if (livePreviewActive && generation == liveGeneration) {
+                            showLivePreview(text, stableChars)
+                        }
                     }
                 }
             }
@@ -853,8 +855,9 @@ class FloatingBubbleService : Service() {
         if (currentState != BubbleState.RECORDING) return
         LiveLog.add("dictation", "stop reason=$reason insert=auto")
         stopSessionTimer()
-        // Close the preview before the final pass; cancelLive is queued ahead of it on the ASR thread.
-        stopLivePreview()
+        // Close the preview card, but keep the live session: finishing it is the incremental
+        // final pass (commits already decoded the take; finish only re-decodes the open tail).
+        val finishingEngine = detachLivePreviewForFinal()
         setBubbleState(BubbleState.PROCESSING)
 
         val packageSnapshot = TipVoiceAccessibilityService.getFocusedPackage()
@@ -864,6 +867,7 @@ class FloatingBubbleService : Service() {
         serviceScope.launch {
             val pcmSamples = audioRecorder.stopAndGetPcm()
             if (pcmSamples.isEmpty()) {
+                finishingEngine?.cancelLive()
                 setBubbleState(BubbleState.IDLE)
                 showToast("No speech detected")
                 return@launch
@@ -872,12 +876,17 @@ class FloatingBubbleService : Service() {
             val repo = (application as TipVoiceApp).settingsRepository
             val settings = repo.getSettings()
             val finalStartedAt = android.os.SystemClock.elapsedRealtime()
+            // Drain + finish the live session first; the pipeline reuses its transcript when
+            // it provably covers the take, otherwise it decodes the whole recording.
+            val liveFinal = finishingEngine?.finishLiveTranscript()
+            if (liveFinal != null && liveFinal.text.isNotBlank()) lastLiveText = liveFinal.text
             var result = pipeline.processPcm(
                 pcmSamples = pcmSamples,
                 settings = settings,
                 selectedTextForCommand = selectionSnapshot,
                 appPackage = packageSnapshot,
-                secretsFor = { repo.loadSecrets(it) }
+                secretsFor = { repo.loadSecrets(it) },
+                liveFinal = liveFinal
             )
 
             val finalMs = android.os.SystemClock.elapsedRealtime() - finalStartedAt
@@ -940,6 +949,10 @@ class FloatingBubbleService : Service() {
                         showToast("Cleanup timed out; inserted raw transcript.")
                     }
                 }
+            }
+            // Readiness for the next tap, prepared after insertion so it never delays this one.
+            settings.activeProfile?.takeIf { it.isOnDevice && it.packId.isNotEmpty() }?.let {
+                (application as TipVoiceApp).onDeviceEngine.warmUp(it.packId, it.languageCodes)
             }
         }
     }
@@ -1158,7 +1171,7 @@ class FloatingBubbleService : Service() {
      * Shows/updates the live-preview card: RTL, last few lines only, brand-dark surface. Not touchable, so it
      * never blocks the bubble, the keyboard or the target field. Main thread only.
      */
-    private fun showLivePreview(text: String) {
+    private fun showLivePreview(text: String, stableChars: Int = text.length) {
         if (text.isBlank()) return
         lastLiveText = text
         if (firstPreviewAtMs == 0L) {
@@ -1172,7 +1185,20 @@ class FloatingBubbleService : Service() {
             resources.displayMetrics.widthPixels - (32 * density).toInt()
         ).coerceAtLeast((160 * density).toInt())
         // Keep only the tail; maxLines + ellipsize-start shows the last lines of it.
-        val shown = if (text.length > LIVE_PREVIEW_MAX_CHARS) text.takeLast(LIVE_PREVIEW_MAX_CHARS) else text
+        val shownStart = (text.length - LIVE_PREVIEW_MAX_CHARS).coerceAtLeast(0)
+        val shown = text.substring(shownStart)
+        // Stable head in primary text colour, still-revising tail muted (brand tokens), so
+        // the card reads as progressively committed instead of one uncertain block.
+        val stableInShown = (stableChars - shownStart).coerceIn(0, shown.length)
+        val styled = android.text.SpannableString(shown).apply {
+            if (stableInShown < shown.length) {
+                setSpan(
+                    android.text.style.ForegroundColorSpan(LIVE_PREVIEW_TAIL_COLOR),
+                    stableInShown, shown.length,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+            }
+        }
 
         var view = livePreviewView
         if (view == null) {
@@ -1207,14 +1233,14 @@ class FloatingBubbleService : Service() {
             ).apply { gravity = Gravity.TOP or Gravity.START }
             livePreviewView = view
             livePreviewParams = params
-            view.text = shown
+            view.text = styled
             positionLivePreview()
             runCatching { wm.addView(view, params) }.onFailure {
                 livePreviewView = null
                 livePreviewParams = null
             }
         } else {
-            if (view.text.toString() != shown) view.text = shown
+            if (view.text.toString() != shown) view.text = styled
             livePreviewParams?.width = cardWidth
             positionLivePreview()
             livePreviewParams?.let { runCatching { wm.updateViewLayout(view, it) } }
@@ -1250,15 +1276,23 @@ class FloatingBubbleService : Service() {
 
     /** Ends the live session and removes the preview card. Safe when no preview is running. Main thread only. */
     private fun stopLivePreview() {
+        liveEngine?.cancelLive()
+        detachLivePreviewForFinal()
+    }
+
+    /**
+     * Removes the preview card and detaches the live engine without cancelling its session,
+     * so the caller can finish it as the incremental final pass. Main thread only.
+     */
+    private fun detachLivePreviewForFinal(): TinyAsrTranscriber? {
         livePreviewActive = false
         liveGeneration++
-        // No flush: the card is closing and the final text comes from the pipeline, so don't delay it.
-        liveEngine?.cancelLive()
+        val engine = liveEngine
         liveEngine = null
-        val view = livePreviewView ?: return
-        runCatching { windowManager?.removeView(view) }
+        livePreviewView?.let { runCatching { windowManager?.removeView(it) } }
         livePreviewView = null
         livePreviewParams = null
+        return engine
     }
 
     private fun removeBubbleOverlay() {
@@ -1286,6 +1320,7 @@ class FloatingBubbleService : Service() {
         // TipsTopNetwork brand tokens for the live-preview card (dark surface / primary text / accent border).
         private const val LIVE_PREVIEW_BG_COLOR = 0xE6131C2E.toInt()
         private const val LIVE_PREVIEW_TEXT_COLOR = 0xFFE8EEF7.toInt()
+        private const val LIVE_PREVIEW_TAIL_COLOR = 0xFF8CA3BF.toInt()
         private const val LIVE_PREVIEW_BORDER_COLOR = 0x402196F3
         private const val LIVE_PREVIEW_MAX_CHARS = 180
         const val ACTION_STOP = "ir.tipstopnetwork.tipvoice.action.STOP_BUBBLE"

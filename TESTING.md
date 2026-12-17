@@ -1,3 +1,28 @@
+## TipVoice 0.1.6 — incremental final pass, stable live commit, focus grace (device)
+
+1. Update to 0.1.6 (in-app update or the latest release APK); confirm version 0.1.6.
+2. Open a chat field, tap the bubble, dictate a Persian sentence with a short
+   mid-sentence pause, then go silent and do not tap again. The preview card head should
+   turn solid progressively while only the last words stay muted; text inserts by itself
+   after the silence. Copy the live log and check: `final source=live-finish`,
+   `finishMs=`, `liveCharsBeforeFinish=` vs `finalChars=`, `stableWords=` rising during
+   the sentence, `queuedPeak=`, `blipMs=`/`speechResumes=`, `insertMs=`.
+3. Dictate one long sentence (20+ s) with natural pauses; watch the stable head grow
+   instead of jumping, and check the log for the same `live-finish` line.
+4. Telegram: open Saved Messages, tap the message field so Gboard and the bubble
+   appear, tap the bubble once and say a Persian sentence with spoken punctuation
+   (for example ending with «نقطه»), pause briefly mid-sentence, then go silent without
+   tapping again. Check auto-insert, punctuation conversion, then copy the log
+   (`package=org.telegram.messenger` or your Telegram variant, `inserted=true`).
+5. Firefox: open Firefox without tapping any field — no bubble. Tap the address/search
+   field: bubble appears and stays (no same-second flicker away). Dictate a short
+   Persian search phrase, go silent, check insertion into the field. Switch to another
+   app: bubble collects. Copy the log (`focus-grace hold` may appear; the bubble must
+   not vanish while the keyboard and field stay).
+6. Close the keyboard mid-recording once with speech (text finalises and inserts) and
+   once without speech (nothing inserts); drag the bubble onto the ✕ and reopen the
+   keyboard to confirm it returns.
+
 ## TipVoice 0.1.4 — hide bubble for this keyboard session (device)
 
 1. Update to 0.1.4 (in-app update or the latest release APK).

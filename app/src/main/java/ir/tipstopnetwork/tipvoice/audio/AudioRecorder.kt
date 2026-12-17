@@ -32,7 +32,8 @@ class AudioRecorder {
     private var vadDetector: EnergyVad.AutoStopDetector? = null
     private var vadTrailingSilenceMs: Int = EnergyVad.DEFAULT_TRAILING_SILENCE_MS
     private var vadStatsLogged = false
-    private val pcmBuffer = ArrayList<Short>()
+    private var pcmBuffer = ShortArray(16_000 * 8)
+    private var pcmSize = 0
     private val bufferLock = Any()
 
     /** Smoothed-free input level 0..1 of the latest chunk, for the bubble's live animation only. */
@@ -88,7 +89,7 @@ class AudioRecorder {
         }
 
         synchronized(bufferLock) {
-            pcmBuffer.clear()
+            pcmSize = 0
         }
 
         audioRecord = recorder
@@ -128,9 +129,13 @@ class AudioRecorder {
                             tuning.applyGain(chunk, readCount)
                             level = chunkLevel(chunk, readCount)
                             synchronized(bufferLock) {
-                                for (i in 0 until readCount) {
-                                    pcmBuffer.add(chunk[i])
+                                if (pcmSize + readCount > pcmBuffer.size) {
+                                    pcmBuffer = pcmBuffer.copyOf(
+                                        maxOf(pcmBuffer.size * 2, pcmSize + readCount)
+                                    )
                                 }
+                                chunk.copyInto(pcmBuffer, pcmSize, 0, readCount)
+                                pcmSize += readCount
                             }
                             if (onChunk != null) {
                                 val floats = FloatArray(readCount) { chunk[it] / 32768f }
@@ -185,8 +190,8 @@ class AudioRecorder {
 
         level = 0f
         return synchronized(bufferLock) {
-            val arr = ShortArray(pcmBuffer.size) { pcmBuffer[it] }
-            pcmBuffer.clear()
+            val arr = pcmBuffer.copyOf(pcmSize)
+            pcmSize = 0
             arr
         }
     }
@@ -206,7 +211,7 @@ class AudioRecorder {
         }
         releaseRecorderAndEffects()
         level = 0f
-        synchronized(bufferLock) { pcmBuffer.clear() }
+        synchronized(bufferLock) { pcmSize = 0 }
         LiveLog.add("audio", "recording failed; microphone released")
         onError(message)
     }
@@ -277,6 +282,7 @@ class AudioRecorder {
                 "speechMs=${s.speechMs} silenceMs=${s.silenceMs} " +
                 "trailingActualMs=${s.trailingSilenceActualMs} " +
                 "lastSpeechToStopMs=${s.lastSpeechToStopMs} blipsIgnored=${s.blipsIgnored} " +
+                "blipMs=${s.blipMs} blipPeakRms=${s.blipPeakRms.toInt()} speechResumes=${s.speechResumes} " +
                 "initialRms=${s.initialRms.toInt()} firstSpeechAtMs=${s.firstSpeechAtMs} " +
                 "noiseFloor=${s.noiseFloor.toInt()} noiseFloorStart=${s.noiseFloorStart.toInt()} " +
                 "noiseFloorPeak=${s.noiseFloorPeak.toInt()} " +

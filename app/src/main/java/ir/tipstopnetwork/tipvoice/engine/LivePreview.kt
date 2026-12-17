@@ -36,14 +36,31 @@ internal data class LiveEvent(
 class LivePreview {
     private val committed = ArrayList<AsrWord>()
     private var partial: List<AsrWord> = emptyList()
+    private var previousPartial: List<AsrWord> = emptyList()
+
+    /**
+     * Words at the head of the partial that two consecutive re-decodes agree on, keeping the
+     * last [UNSTABLE_TAIL_WORDS] words unsettled. Native commits only arrive at a sentence
+     * end or a long forced cut (0.1.5 log: committedWords stayed 0 until push 80/140 while
+     * partialWords reached 13/14, then jumped), so the card looked uncommitted for most of a
+     * sentence even though its head had long stopped changing. This stable prefix is display
+     * state only — it never freezes text against a later native commit, which stays final.
+     */
+    var stableWordCount: Int = 0
+        private set
 
     /** Committed + partial text so far, joined like the final transcript. */
     val text: String
         get() = AsrText.joinWords(committed + partial)
 
+    /** Characters of [text] that are native-committed or stable; the rest is the live tail. */
+    val stableCharCount: Int
+        get() = AsrText.joinWords(committed + partial.take(stableWordCount)).length
+
     /** Word counts for diagnostics; safe to log (never the words themselves). */
-    val committedWordCount: Int get() = committed.size
-    val partialWordCount: Int get() = partial.size
+    val nativeCommittedWordCount: Int get() = committed.size
+    val committedWordCount: Int get() = committed.size + stableWordCount
+    val partialWordCount: Int get() = (partial.size - stableWordCount).coerceAtLeast(0)
 
     /**
      * Applies one JSON array of events as returned by a session push/finish and returns the new [text].
@@ -64,12 +81,16 @@ class LivePreview {
                             // The commit may have absorbed (part of) the standing partial; drop the
                             // now-duplicated head so the words are not shown twice.
                             partial = stripCommittedOverlap(partial)
+                            previousPartial = emptyList()
+                            stableWordCount = 0
                         }
                         "partial" -> applyPartial(event.open + event.tail, settledInBatch)
                         "replace" -> {
                             committed.clear()
                             committed.addAll(event.words)
                             partial = emptyList()
+                            previousPartial = emptyList()
+                            stableWordCount = 0
                             settledInBatch = true
                         }
                         // "language" / "eou" / anything unknown: no preview text.
@@ -84,6 +105,8 @@ class LivePreview {
     fun reset() {
         committed.clear()
         partial = emptyList()
+        previousPartial = emptyList()
+        stableWordCount = 0
     }
 
     /** Appends only the part of [words] that does not repeat the committed tail. */
@@ -96,7 +119,25 @@ class LivePreview {
     private fun applyPartial(words: List<AsrWord>, settledInBatch: Boolean) {
         val candidate = stripCommittedOverlap(words)
         if (!settledInBatch && isSevereRegression(partial, candidate)) return
+        previousPartial = partial
         partial = candidate
+        stableWordCount = stablePrefixLength(previousPartial, candidate)
+    }
+
+    /**
+     * Head words two consecutive partials agree on (normalised), never including the last
+     * [UNSTABLE_TAIL_WORDS] words: the tail is where re-decodes still revise themselves.
+     */
+    private fun stablePrefixLength(previous: List<AsrWord>, current: List<AsrWord>): Int {
+        if (previous.isEmpty() || current.size <= UNSTABLE_TAIL_WORDS) return 0
+        var common = 0
+        val limit = minOf(previous.size, current.size)
+        while (common < limit &&
+            normalize(previous[common].text) == normalize(current[common].text)
+        ) {
+            common++
+        }
+        return minOf(common, current.size - UNSTABLE_TAIL_WORDS).coerceAtLeast(0)
     }
 
     /** [words] without a head that repeats the committed tail. */
@@ -152,5 +193,8 @@ class LivePreview {
 
         /** Below this many visible characters a shrink is a correction, not a collapse. */
         const val MIN_REGRESSION_CHARS = 8
+
+        /** Tail words of a partial that are never shown as stable; re-decodes revise these. */
+        const val UNSTABLE_TAIL_WORDS = 3
     }
 }

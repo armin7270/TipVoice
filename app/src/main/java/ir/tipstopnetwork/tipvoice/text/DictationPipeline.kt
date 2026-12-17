@@ -15,8 +15,9 @@ import ir.tipstopnetwork.tipvoice.network.CleanupClient
 import ir.tipstopnetwork.tipvoice.network.SttClient
 import ir.tipstopnetwork.tipvoice.network.SttResult
 import ir.tipstopnetwork.tipvoice.network.SttTranscribeRequest
-import ir.tipstopnetwork.tipvoice.network.SttTranscriber
+import ir.tipstopnetwork.tipvoice.engine.LiveFinalTranscript
 import ir.tipstopnetwork.tipvoice.engine.OnDeviceTranscriber
+import ir.tipstopnetwork.tipvoice.network.SttTranscriber
 
 sealed class PipelineResult {
     data class Success(
@@ -42,7 +43,8 @@ class DictationPipeline(
         settings: AppSettings,
         selectedTextForCommand: String? = null,
         appPackage: String? = null,
-        secretsFor: (String) -> ProfileSecrets = { settings.activeSecrets }
+        secretsFor: (String) -> ProfileSecrets = { settings.activeSecrets },
+        liveFinal: LiveFinalTranscript? = null
     ): PipelineResult {
         val vad = SilenceGuard.evaluate(pcmSamples, energyThreshold = settings.audio.energyThreshold)
         ir.tipstopnetwork.tipvoice.data.LiveLog.add(
@@ -53,6 +55,36 @@ class DictationPipeline(
         )
         if (!vad.hasSpeech || SilenceGuard.shouldDropResult(vad.speechDurationMs)) {
             return PipelineResult.NoSpeech
+        }
+
+        // Incremental final pass: when the live session heard the whole take for the one
+        // locked on-device profile, its finished transcript is the final text — cleanup,
+        // style and Persian normalisation below still run exactly as for a fresh decode.
+        val plan = ProfileRouting.plan(settings)
+        val lockedPackId = (plan as? RoutingPlan.Locked)?.profile
+            ?.takeIf { it.isOnDevice }?.packId
+        if (FinalPassChoice.decide(liveFinal, lockedPackId, vad.originalMs.toLong()) ==
+            FinalPassChoice.Decision.USE_LIVE_FINAL && liveFinal != null
+        ) {
+            val profile = (plan as RoutingPlan.Locked).profile
+            return finish(
+                raw = liveFinal.text,
+                profile = profile,
+                secrets = secretsFor(profile.id),
+                settings = settings,
+                selectedTextForCommand = selectedTextForCommand,
+                appPackage = appPackage,
+                latencyMs = liveFinal.finishMs
+            )
+        }
+        if (liveFinal != null) {
+            ir.tipstopnetwork.tipvoice.data.LiveLog.add(
+                "asr",
+                "final source=whole-decode reason=live-final-not-usable " +
+                    "livePack=${liveFinal.packId} lockedPack=$lockedPackId " +
+                    "liveAudioMs=${liveFinal.audioMs} recordedMs=${vad.originalMs} " +
+                    "liveChars=${liveFinal.text.length}"
+            )
         }
 
         val wavBytes = WavEncoder.encodePcm16ToWav(vad.trimmedSamples)

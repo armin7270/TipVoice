@@ -67,6 +67,25 @@ class EndpointAuditTest {
         assertTrue(feed(detector, 20, 0))
     }
 
+    @Test fun blipsCountOnlyInFinalTrailingSilence() {
+        val detector = EnergyVad.AutoStopDetector(trailingSilenceMs = 1_500, minSpeechMs = 300)
+        assertFalse(feed(detector, 1_000, 2_500))
+        // Mid-sentence pause with a blip, then real speech resumes.
+        assertFalse(feed(detector, 500, 0))
+        assertFalse(feed(detector, 40, 2_500))
+        assertFalse(feed(detector, 300, 0))
+        assertFalse(feed(detector, 600, 2_500))
+        assertEquals(1, detector.stats.speechResumes)
+        assertEquals(0, detector.stats.blipsIgnored)
+        // Final trailing silence with one blip: only that one is reported.
+        assertFalse(feed(detector, 700, 0))
+        assertFalse(feed(detector, 40, 2_500))
+        assertTrue(feed(detector, 760, 0))
+        assertEquals(1, detector.stats.blipsIgnored)
+        assertEquals(40L, detector.stats.blipMs)
+        assertEquals(1_500L, detector.stats.trailingSilenceActualMs)
+    }
+
     @Test fun finalChoiceKeepsLiveTailWhenFinalShavesIt() {
         // 0.1.2 log shape: live 62 chars, final 61 — the tail must not be dropped.
         val live = "سوفیا، الان دارم با نسخه جدید تایپ می‌کنم. به نظرت مشکل داره؟"

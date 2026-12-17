@@ -66,6 +66,8 @@ class TipVoiceAccessibilityService : AccessibilityService() {
     private var applyKeyboardRunnable: Runnable? = null
     private var keyboardWatchdog: Runnable? = null
     private var lastImeSummary: String = "none"
+    private val focusGrace = EditableFocusGrace()
+    private var focusRecheck: Runnable? = null
 
     // Last known editable target (metadata + node handle only, never its text).
     @Volatile private var cachedNode: AccessibilityNodeInfo? = null
@@ -145,6 +147,9 @@ class TipVoiceAccessibilityService : AccessibilityService() {
     override fun onUnbind(intent: Intent?): Boolean {
         stopKeyboardWatchdog()
         clearKeyboardCallbacks()
+        focusRecheck?.let { mainHandler.removeCallbacks(it) }
+        focusRecheck = null
+        focusGrace.reset()
         cachedNode = null
         if (instance === this) instance = null
         _isConnected.value = false
@@ -159,6 +164,9 @@ class TipVoiceAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         stopKeyboardWatchdog()
         clearKeyboardCallbacks()
+        focusRecheck?.let { mainHandler.removeCallbacks(it) }
+        focusRecheck = null
+        focusGrace.reset()
         cachedNode = null
         if (instance === this) instance = null
         _isConnected.value = false
@@ -174,9 +182,26 @@ class TipVoiceAccessibilityService : AccessibilityService() {
         val focused = runCatching { findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
         _isSensitiveFocused.value = focused?.let(::isSensitive) == true
         // Current-focus truth for bubble visibility: an editable field in another app right
-        // now. A stale cached target never counts — app switches and focus loss clear this.
-        val editable = focused != null && focused.isEditable &&
+        // now. A stale cached target never counts — app switches clear this at once, while a
+        // momentary same-app focus gap (Chrome/web fields, window rebuilds; 0.1.5 log) is
+        // held for a short grace and re-confirmed instead of flickering the bubble away.
+        val observedEditable = focused != null && focused.isEditable &&
             focused.packageName?.toString() != packageName
+        val wasPending = focusGrace.hasPendingLoss
+        val editable = focusGrace.observe(
+            editableFocused = observedEditable,
+            observedPackage = focused?.packageName?.toString(),
+            keyboardVisible = _isKeyboardVisible.value,
+            nowMs = SystemClock.elapsedRealtime(),
+        )
+        if (focusGrace.hasPendingLoss && !wasPending) {
+            LiveLog.add(
+                "focus",
+                "focus-grace hold package=${focusGrace.focusedPackage} " +
+                    "keyboard=${_isKeyboardVisible.value}"
+            )
+            scheduleFocusRecheck()
+        }
         if (_isEditableFocused.value != editable) {
             LiveLog.add(
                 "focus",
@@ -185,8 +210,23 @@ class TipVoiceAccessibilityService : AccessibilityService() {
             )
         }
         _isEditableFocused.value = editable
-        _focusedPackage.value = if (editable) focused?.packageName?.toString() else null
+        _focusedPackage.value = if (editable) {
+            focused?.packageName?.toString() ?: focusGrace.focusedPackage
+        } else {
+            null
+        }
         if (focused != null) cacheTarget(focused, "focus")
+    }
+
+    /** Re-observes focus after the grace window so a real loss still collects the bubble. */
+    private fun scheduleFocusRecheck() {
+        focusRecheck?.let { mainHandler.removeCallbacks(it) }
+        val r = Runnable {
+            focusRecheck = null
+            updateSensitiveFocusedState()
+        }
+        focusRecheck = r
+        mainHandler.postDelayed(r, BubbleVisibility.FOCUS_LOSS_GRACE_MS + 50L)
     }
 
     /** Keeps [node] as the insertion target when it is a usable, non-sensitive editable field. */
@@ -414,13 +454,37 @@ class TipVoiceAccessibilityService : AccessibilityService() {
             )
         }
 
-        // Gather every plausible target, then let the pure ranking decide the attempt order.
+        // Fast path first: the focused field is the target in the normal case, so try it
+        // before paying for a cached-node refresh and a whole-tree walk (0.1.5 log:
+        // insertMs=321 with the tree searched even though focus insertion succeeded).
+        // Cached/tree candidates are gathered lazily, only when focus insertion fails.
+        val insertStartedAt = SystemClock.elapsedRealtime()
+        var lastOutcome: InsertionOutcome? = null
+        if (focused != null && (focused.isEditable || focused.isFocused) &&
+            focused.packageName?.toString() != packageName
+        ) {
+            LiveLog.add("insert", "candidates focus=true total=1 attempts=focus:${focused.packageName} lazy=true")
+            val outcome = tryInsertIntoNode(focused, textToInsert)
+            if (outcome.inserted) {
+                cacheTarget(focused, "inserted")
+                restoreClipboardAfterFallback()
+                LiveLog.add(
+                    "insert",
+                    "inserted source=focus path=${outcome.nodeInfo?.insertionPath} " +
+                        "targetMs=${SystemClock.elapsedRealtime() - insertStartedAt}"
+                )
+                return outcome
+            }
+            lastOutcome = outcome
+            LiveLog.add(
+                "insert",
+                "attempt failed source=focus path=${outcome.nodeInfo?.insertionPath} " +
+                    "reason=${outcome.nodeInfo?.failureReason}"
+            )
+        }
+
         val nodesById = HashMap<String, AccessibilityNodeInfo>()
         val candidates = ArrayList<TargetCandidate>()
-        if (focused != null) {
-            nodesById["focus"] = focused
-            candidates.add(descriptor("focus", TargetSource.FOCUS, focused))
-        }
         cachedNode?.let { cached ->
             val refreshed = runCatching { cached.refresh() }.getOrDefault(false)
             val age = SystemClock.elapsedRealtime() - cachedAtMs
@@ -440,10 +504,10 @@ class TipVoiceAccessibilityService : AccessibilityService() {
         LiveLog.add(
             "insert",
             "candidates focus=${focused != null} total=${candidates.size} attempts=" +
-                ranked.joinToString(",") { "${it.source.name.lowercase()}:${it.packageName}" }
+                ranked.joinToString(",") { "${it.source.name.lowercase()}:${it.packageName}" } +
+                " targetMs=${SystemClock.elapsedRealtime() - insertStartedAt}"
         )
 
-        var lastOutcome: InsertionOutcome? = null
         for (candidate in ranked) {
             val node = nodesById[candidate.id] ?: continue
             if (candidate.source != TargetSource.FOCUS) {

@@ -24,6 +24,24 @@ fun interface OnDeviceTranscriber {
 @Serializable
 data class AsrWord(val text: String, val start: Double = 0.0, val end: Double = 0.0, val join: Boolean = false)
 
+/**
+ * The live session's finished transcript: tinyasr commits are full-context re-decodes, and
+ * `finish()` re-decodes the open tail and commits everything, so this text is already the
+ * incremental final pass. Reusing it avoids decoding the whole take a second time after the
+ * endpoint silence (0.1.5 log: finalPassMs 1115/1776 on top of the 1.5 s wait). Counts and
+ * durations only in diagnostics; the text itself is the user's dictation.
+ */
+data class LiveFinalTranscript(
+    val text: String,
+    val packId: String,
+    val languages: Set<String>,
+    /** Milliseconds of audio actually pushed into the live session (coverage check). */
+    val audioMs: Long,
+    val finishMs: Long,
+    val liveCharsBeforeFinish: Int,
+    val committedWords: Int,
+)
+
 object AsrText {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -77,7 +95,14 @@ class TinyAsrTranscriber(
     private val store: PackStore,
     private val maxLoaded: Int = 2,
 ) : OnDeviceTranscriber {
-    private val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "tipvoice-asr").apply { isDaemon = true } }
+    private val executor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "tipvoice-asr").apply {
+            isDaemon = true
+            // Live partials race the voice; a background-priority thread let pushes queue up
+            // behind unrelated work (0.1.5 log: queued=4, maxMs=664).
+            priority = Thread.MAX_PRIORITY
+        }
+    }
     private val dispatcher = executor.asCoroutineDispatcher()
     private val loaded = LinkedHashMap<String, Long>()
     private var threads = 0
@@ -88,8 +113,12 @@ class TinyAsrTranscriber(
     private var livePackId: String? = null
     private var liveLanguages: Set<String> = emptySet()
     private var livePreview = LivePreview()
-    private var liveOnPreview: ((String) -> Unit)? = null
+    private var liveOnPreview: ((String, Int) -> Unit)? = null
     private val liveQueuedPushes = AtomicInteger(0)
+    private val liveQueuedPeak = AtomicInteger(0)
+    /** Samples merged into native pushes this session; the live-final coverage check. */
+    private var liveAudioSamples = 0L
+    private var liveCoalescedChunks = 0
 
     // A pre-created live session waiting for the next dictation, so the first tap never pays
     // model/session setup (Armin: "when it appears, until I tap it does not start" — the tap
@@ -138,21 +167,24 @@ class TinyAsrTranscriber(
                 val segments = segmentFloatsAtPauses(pcm)
                 var lang: String? = null
                 val parts = ArrayList<String>()
+                val segmentMs = ArrayList<Long>()
                 for (segment in segments) {
+                    val segmentStarted = System.currentTimeMillis()
                     val raw = TinyAsrNative.nativeTranscribe(handle, segment, modelCodes, FINAL_BEAM)
+                    segmentMs.add(System.currentTimeMillis() - segmentStarted)
                     val (segLang, segText) = AsrText.parse(raw)
                     if (lang == null) lang = segLang
                     if (segText.isNotBlank()) parts.add(segText.trim())
                 }
                 val decodeMs = System.currentTimeMillis() - decodeStarted
                 val text = parts.joinToString(" ")
-                if (segments.size > 1) {
-                    LiveLog.add("asr", "final segments=${segments.size} audioMs=${pcm.size * 1000 / 16_000}")
-                }
+                // Whole-decode is the fallback path now (live-final reuse is the fast path);
+                // per-segment times show exactly where a slow fallback spent its budget.
                 LiveLog.add(
                     "asr",
-                    "final beam=$FINAL_BEAM audioMs=${pcm.size * 1000 / 16_000} " +
-                        "decodeMs=$decodeMs chars=${text.length}"
+                    "final source=whole-decode reason=no-usable-live-final beam=$FINAL_BEAM " +
+                        "segments=${segments.size} segmentMs=${segmentMs.joinToString(",")} " +
+                        "audioMs=${pcm.size * 1000 / 16_000} decodeMs=$decodeMs chars=${text.length}"
                 )
                 val appCode = lang?.let { m -> pack.languages.firstOrNull { it.modelCode.equals(m, true) }?.code ?: m.substringBefore('-') }
                 SttResult.Success(text = text, latencyMs = System.currentTimeMillis() - started, detectedLanguage = appCode)
@@ -194,7 +226,10 @@ class TinyAsrTranscriber(
                 modelCodes.joinToString(",").ifEmpty { null },
                 modelCodes.firstOrNull(),
                 LIVE_BEAM,
-                false,
+                // low_cpu: mid-sentence live refreshes decode greedy (fast partials, short
+                // queue), while sentence-end and finish() re-decodes use LIVE_BEAM — the
+                // inserted text keeps full-context quality (tinyasr session semantics).
+                true,
             )
             if (session == 0L) return
             standbySession = session
@@ -226,7 +261,7 @@ class TinyAsrTranscriber(
      * Preview only and best-effort: an unknown/uninstalled pack, a missing native library or any native failure
      * silently leaves the preview off — [transcribe] (the final, inserted text) is unaffected either way.
      */
-    fun startLive(packId: String, languages: Set<String>, onPreview: (String) -> Unit) {
+    fun startLive(packId: String, languages: Set<String>, onPreview: (String, Int) -> Unit) {
         executor.execute {
             closeLiveLocked()
             try {
@@ -245,14 +280,14 @@ class TinyAsrTranscriber(
                     freeStandbyLocked()
                     val handle = handleFor(pack)
                     val modelCodes = languages.mapNotNull { pack.modelCode(it) }
-                    // Live preview: narrower beam than the final pass so partials stay close to
-                    // real time; the inserted text still comes from the wide-beam final pass.
+                    // low_cpu as in the standby session: greedy mid-sentence refreshes,
+                    // LIVE_BEAM at sentence end and finish.
                     TinyAsrNative.nativeSessionNew(
                         handle,
                         modelCodes.joinToString(",").ifEmpty { null },
                         modelCodes.firstOrNull(),
                         LIVE_BEAM,
-                        false,
+                        true,
                     )
                 }
                 if (session == 0L) return@execute
@@ -264,6 +299,9 @@ class TinyAsrTranscriber(
                 livePushCount = 0
                 livePushTotalMs = 0
                 livePushMaxMs = 0
+                liveAudioSamples = 0
+                liveCoalescedChunks = 0
+                liveQueuedPeak.set(0)
                 LiveLog.add(
                     "asr",
                     "live session started beam=$LIVE_BEAM standby=$adopted " +
@@ -292,6 +330,7 @@ class TinyAsrTranscriber(
                 pendingSamples -= pendingChunks.removeFirst().size
             }
             liveQueuedPushes.set(pendingChunks.size)
+            if (pendingChunks.size > liveQueuedPeak.get()) liveQueuedPeak.set(pendingChunks.size)
             if (!drainScheduled) {
                 drainScheduled = true
                 schedule = true
@@ -305,12 +344,15 @@ class TinyAsrTranscriber(
      * fall behind, stale chunks are coalesced instead of queueing up (0.1.4 log: queued=8,
      * committed words frozen for 200 pushes, then jumping). Bigger merged pushes also give the
      * native session the context it needs to commit progressively during long sentences.
+     * Returns false when there was nothing to drain.
      */
-    private fun drainPendingLive() {
+    private fun drainPendingLive(): Boolean {
         val merged: FloatArray
+        val chunkCount: Int
         synchronized(pendingLock) {
             drainScheduled = false
-            if (pendingChunks.isEmpty()) return
+            if (pendingChunks.isEmpty()) return false
+            chunkCount = pendingChunks.size
             merged = if (pendingChunks.size == 1) {
                 pendingChunks.removeFirst()
             } else {
@@ -326,27 +368,35 @@ class TinyAsrTranscriber(
             pendingSamples = 0
             liveQueuedPushes.set(0)
         }
+        if (chunkCount > 1) liveCoalescedChunks += chunkCount - 1
         val session = liveSession
-        if (session == 0L) return
+        if (session == 0L) return true
         try {
             val pushStarted = System.currentTimeMillis()
-            val events = TinyAsrNative.nativeSessionPush(session, merged) ?: return
+            val events = TinyAsrNative.nativeSessionPush(session, merged) ?: return true
+            liveAudioSamples += merged.size
             val pushMs = System.currentTimeMillis() - pushStarted
             livePushCount++
             livePushTotalMs += pushMs
             if (pushMs > livePushMaxMs) livePushMaxMs = pushMs
+            val before = livePreview.text
+            val beforeStable = livePreview.stableCharCount
+            val text = livePreview.apply(events)
             if (livePushCount % LIVE_LOG_EVERY_PUSHES == 0) {
                 LiveLog.add(
                     "asr",
                     "live partial pushes=$livePushCount avgMs=${livePushTotalMs / livePushCount} " +
                         "maxMs=$livePushMaxMs queued=${liveQueuedPushes.get()} " +
+                        "queuedPeak=${liveQueuedPeak.get()} coalesced=$liveCoalescedChunks " +
                         "committedWords=${livePreview.committedWordCount} " +
+                        "nativeCommittedWords=${livePreview.nativeCommittedWordCount} " +
+                        "stableWords=${livePreview.stableWordCount} " +
                         "partialWords=${livePreview.partialWordCount}"
                 )
             }
-            val before = livePreview.text
-            val text = livePreview.apply(events)
-            if (text != before) liveOnPreview?.invoke(text)
+            if (text != before || livePreview.stableCharCount != beforeStable) {
+                liveOnPreview?.invoke(text, livePreview.stableCharCount)
+            }
         } catch (e: Throwable) {
             closeLiveLocked()
         }
@@ -360,45 +410,64 @@ class TinyAsrTranscriber(
             }
         }
         if (more) executor.execute { drainPendingLive() }
+        return true
     }
 
     /**
-     * Ends the live session (flush + free) on the ASR thread, delivering one last preview if the flush changed
-     * it. Queue this before the final [transcribe] so the session is gone before the whole-recording pass runs.
-     * Safe to call when no session is running.
+     * Finishes the live session and returns its transcript as the incremental final pass:
+     * every queued chunk is drained first (the tail must not be lost — 0.1.5 log showed
+     * liveChars=126 against final 137 because the preview was cancelled, never finished),
+     * then native finish re-decodes only the open tail and commits everything. The caller
+     * decides whether the result is usable; null means no session or a native failure, and
+     * the whole-recording decode remains the fallback. Standby for the next tap is prepared
+     * by the caller after insertion, so it never delays this dictation's final pass.
      */
-    fun finishLive() {
-        executor.execute {
-            val session = liveSession
-            if (session != 0L) {
-                try {
-                    val finishStarted = System.currentTimeMillis()
-                    val events = TinyAsrNative.nativeSessionFinish(session)
-                    LiveLog.add(
-                        "asr",
-                        "live finish beam=$LIVE_BEAM durationMs=${System.currentTimeMillis() - finishStarted} " +
-                            "pushes=$livePushCount"
-                    )
-                    if (events != null) {
-                        val before = livePreview.text
-                        val text = livePreview.apply(events)
-                        if (text != before) liveOnPreview?.invoke(text)
-                    }
-                } catch (e: Throwable) {
-                    // Preview only; closing below is all that matters.
-                }
+    suspend fun finishLiveTranscript(): LiveFinalTranscript? = withContext(dispatcher) {
+        val session = liveSession
+        if (session == 0L) return@withContext null
+        val packId = livePackId ?: return@withContext null
+        val languages = liveLanguages
+        try {
+            while (drainPendingLive()) {
+                // Drain until the pending buffer is empty; each call merges what queued.
+                val empty = synchronized(pendingLock) { pendingChunks.isEmpty() }
+                if (empty) break
             }
-            val packId = livePackId
-            val languages = liveLanguages
+            if (liveSession == 0L) return@withContext null
+            val liveCharsBefore = livePreview.text.length
+            val finishStarted = System.currentTimeMillis()
+            val events = TinyAsrNative.nativeSessionFinish(session)
+            val finishMs = System.currentTimeMillis() - finishStarted
+            if (events != null) livePreview.apply(events)
+            val text = livePreview.text
+            val result = LiveFinalTranscript(
+                text = text,
+                packId = packId,
+                languages = languages,
+                audioMs = liveAudioSamples * 1000 / 16_000,
+                finishMs = finishMs,
+                liveCharsBeforeFinish = liveCharsBefore,
+                committedWords = livePreview.nativeCommittedWordCount,
+            )
+            LiveLog.add(
+                "asr",
+                "final source=live-finish reason=incremental-commits beam=$LIVE_BEAM " +
+                    "finishMs=$finishMs audioMs=${result.audioMs} pushes=$livePushCount " +
+                    "queuedPeak=${liveQueuedPeak.get()} coalesced=$liveCoalescedChunks " +
+                    "liveCharsBeforeFinish=$liveCharsBefore finalChars=${text.length} " +
+                    "committedWords=${result.committedWords}"
+            )
             closeLiveLocked()
-            // Ready for the next tap immediately, not after the next keyboard open.
-            if (packId != null) prepareStandbyLocked(packId, languages)
+            result
+        } catch (e: Throwable) {
+            LiveLog.add("asr", "final source=whole-decode reason=live-finish-failed error=${e.javaClass.simpleName}")
+            closeLiveLocked()
+            null
         }
     }
 
     /**
-     * Drops the live session without flushing it. This is what stopping/cancelling dictation wants: the preview
-     * card closes immediately and the final text comes from [transcribe], so a flush would only delay insertion.
+     * Drops the live session without flushing it (cancel / empty take / profile switch).
      * Safe to call when no session is running.
      */
     fun cancelLive() {
@@ -477,11 +546,11 @@ class TinyAsrTranscriber(
         /** Beam width of the final whole-recording pass (native default is 4; wider = more accurate). */
         const val FINAL_BEAM = 5
 
-        /** Beam width of live-preview re-decodes (narrower = partials closer to real time). */
-        const val LIVE_BEAM = 3
+        /** Beam of sentence-end/finish re-decodes (native default 4); mid-sentence refreshes are greedy via low_cpu. */
+        const val LIVE_BEAM = 4
 
-        /** Pending live audio cap (2 s at 16 kHz); older chunks drop instead of lagging. */
-        const val MAX_PENDING_SAMPLES = 32_000
+        /** Pending live audio cap (1 s at 16 kHz); older chunks drop instead of lagging behind the voice. */
+        const val MAX_PENDING_SAMPLES = 16_000
 
         /** Log aggregated partial latency every this many pushes. */
         const val LIVE_LOG_EVERY_PUSHES = 20

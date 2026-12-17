@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.1.6 (2026-12-18)
+
+Full audit of Armin's 0.1.5 device log (branches 1 bubble + 3 voice/live text). What was
+already healthy stays: `ready=true`/`standby=true`, noiseFloor 49/18, first preview ~1.4 s,
+trailing silence exactly 1500 ms, keyboard-close collect, focus-loss hide, session hide
+and restore, both inserts successful.
+
+- Incremental final pass: the live session is finished instead of cancelled, and its
+  transcript (full-context commits + finish re-decode of the open tail) is reused as the
+  final text when it provably covers the take for the locked on-device profile — no second
+  whole-recording decode after the endpoint silence (0.1.5 log: finalPassMs 1115/1776).
+  Anything doubtful (auto routing, server profile, pack mismatch, missing tail audio,
+  blank text) falls back to the whole decode, now logging per-segment times and the
+  fallback reason. Live sentence-end/finish beam is the native default 4; mid-sentence
+  refreshes decode greedy (`low_cpu`) so partials queue less (queued=4, maxMs=664).
+- Progressive stable commit on the preview card: the partial head two re-decodes agree on
+  is shown as committed (primary colour) with only the revising tail muted, instead of
+  committedWords staying 0 until push 80/140 and then jumping. Native commits still win.
+- Live tail no longer shaved: pending chunks drain before finish, so the finished text
+  includes the sentence end the cancelled preview missed (liveChars 126 vs final 137).
+- Insert fast path: the focused field is tried before refreshing the cached node or
+  walking the window tree (insertMs=321); cached/tree candidates gather lazily on failure.
+- Focus flicker grace: a momentary same-app editable-focus loss with the keyboard up
+  (Chrome sample in the log) is held 500 ms and re-confirmed; app switches and keyboard
+  close still collect the bubble at once.
+- Blip accounting: `blipsIgnored` now counts only the final trailing silence, with
+  `blipMs`, `blipPeakRms` and `speechResumes` alongside; threshold unchanged, quiet
+  speech still confirms on a sustained 60 ms resume.
+
 ## 0.1.5 (2026-12-17)
 
 Root-by-root fixes from Armin's two 0.1.4 device logs (branches 1 bubble + 3 voice/live text):

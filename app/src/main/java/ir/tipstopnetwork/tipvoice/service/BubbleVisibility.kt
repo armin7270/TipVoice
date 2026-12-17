@@ -23,6 +23,9 @@ object BubbleVisibility {
      */
     const val HIDE_DEBOUNCE_MS = 900L
 
+    /** Hold through a momentary editable-focus gap (web fields, window rebuilds), then re-confirm. */
+    const val FOCUS_LOSS_GRACE_MS = 500L
+
     /** An IME window shorter than this fraction of the screen is a closing remnant, not a keyboard. */
     const val IME_MIN_HEIGHT_FRACTION = 0.08f
 
@@ -182,6 +185,74 @@ class KeyboardVisibilityDebounce(
     }
 }
 
+
+/**
+ * Grace for momentary editable-focus loss while the keyboard stays up.
+ *
+ * 0.1.5 device log: in Chrome the bubble showed and `editableFocused=false` landed in the
+ * same second (same package), hiding it again with the keyboard still open; two more
+ * samples had a null focused package. Window rebuilds and web-field focus churn report a
+ * brief no-focus gap that is not the user leaving the field. So: focus returning is
+ * immediate, a same-package or unknown-package gap is held for [graceMs] and then
+ * re-confirmed, while a different app taking focus (app switch) or the keyboard closing
+ * clears focus at once — the bubble must still collect promptly in those cases.
+ */
+class EditableFocusGrace(
+    private val graceMs: Long = BubbleVisibility.FOCUS_LOSS_GRACE_MS,
+) {
+    var focused: Boolean = false
+        private set
+    var focusedPackage: String? = null
+        private set
+    private var lossDeadlineMs: Long = 0L
+
+    /** True while a focus-loss gap is inside its grace window and needs re-confirmation. */
+    val hasPendingLoss: Boolean get() = focused && lossDeadlineMs > 0L
+
+    /**
+     * Records one observation; returns the effective focused state. [observedPackage] is the
+     * package of the currently focused node (editable or not), null when none is reported.
+     */
+    fun observe(
+        editableFocused: Boolean,
+        observedPackage: String?,
+        keyboardVisible: Boolean,
+        nowMs: Long,
+    ): Boolean {
+        if (editableFocused) {
+            focused = true
+            focusedPackage = observedPackage
+            lossDeadlineMs = 0L
+            return true
+        }
+        if (!focused) {
+            focusedPackage = null
+            return false
+        }
+        val appSwitched = observedPackage != null && focusedPackage != null &&
+            observedPackage != focusedPackage
+        if (!keyboardVisible || appSwitched) {
+            focused = false
+            focusedPackage = null
+            lossDeadlineMs = 0L
+            return false
+        }
+        if (lossDeadlineMs == 0L) lossDeadlineMs = nowMs + graceMs
+        if (nowMs >= lossDeadlineMs) {
+            focused = false
+            focusedPackage = null
+            lossDeadlineMs = 0L
+            return false
+        }
+        return true
+    }
+
+    fun reset() {
+        focused = false
+        focusedPackage = null
+        lossDeadlineMs = 0L
+    }
+}
 
 /**
  * Temporary "hide for this keyboard session" state (drag the bubble onto the ✕).

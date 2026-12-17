@@ -186,6 +186,31 @@ class LivePreviewTest {
         assertEquals(1, preview.partialWordCount)
     }
 
+    @Test fun stablePrefixCommitsGraduallyBeforeNativeCommit() {
+        val preview = LivePreview()
+        // First partial: nothing agreed yet, tail unsettled.
+        preview.apply(
+            """[{"type":"partial","open":[{"text":"سلام"},{"text":"دنیا"},{"text":"امروز"},
+                {"text":"هوا"},{"text":"خوبه"},{"text":"فردا"}],"tail":[]}]"""
+        )
+        assertEquals(0, preview.stableWordCount)
+        // Second re-decode agrees on the head and revises only the tail: head goes stable,
+        // last three words stay partial — no waiting for a native sentence-end commit.
+        val text = preview.apply(
+            """[{"type":"partial","open":[{"text":"سلام"},{"text":"دنیا"},{"text":"امروز"},
+                {"text":"باد"},{"text":"عالیه"},{"text":"فردا"},{"text":"می‌بینمت"}],"tail":[]}]"""
+        )
+        assertEquals("سلام دنیا امروز باد عالیه فردا می‌بینمت", text)
+        assertEquals(3, preview.stableWordCount)
+        assertEquals(3, preview.committedWordCount)
+        assertEquals(4, preview.partialWordCount)
+        assertEquals("سلام دنیا امروز".length, preview.stableCharCount)
+        // A native commit still wins outright and resets the stable display state.
+        preview.apply("""[{"type":"commit","words":[{"text":"سلام"},{"text":"دنیا"},{"text":"امروز."}]}]""")
+        assertEquals(3, preview.nativeCommittedWordCount)
+        assertEquals(0, preview.stableWordCount)
+    }
+
     @Test fun resetClearsEverything() {
         val preview = LivePreview()
         preview.apply("""[{"type":"commit","words":[{"text":"سلام"}]},{"type":"partial","open":[{"text":"دنیا"}],"tail":[]}]""")
