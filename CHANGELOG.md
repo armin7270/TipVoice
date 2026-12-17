@@ -5,6 +5,7 @@
 - Insertion target is pinned at record-start and retried in fast safe rounds (pinned/cached/tree/live-focus) before any clipboard use; the user's clipboard is never overwritten when it could not be saved, and the pending card auto-retries immediately instead of waiting for a manual tap.
 - Live pushes use an adaptive batch (300/450/600 ms by push cost) so the preview queue cannot run away; log metrics renamed for clarity (settledWords vs nativeCommittedWords, queuedPeakMs, batchMs, openTailWords).
 - Focus-loss grace widened to 800 ms so the bubble flickers less; real keyboard close and app switch still collect it at once.
+- Trailing-silence endpoint raised from 1.5 s to 2.3 s and made adjustable in Settings (1.2–4.0 s): a natural ~1 s mid-sentence pause no longer ends dictation, and a quiet sentence tail counts as speech instead of starting the silence clock early.
 
 ## 0.1.7 (2026-12-18)
 

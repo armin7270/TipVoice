@@ -283,6 +283,7 @@ class AudioRecorder {
                 "trailingActualMs=${s.trailingSilenceActualMs} " +
                 "lastSpeechToStopMs=${s.lastSpeechToStopMs} blipsIgnored=${s.blipsIgnored} " +
                 "blipMs=${s.blipMs} blipPeakRms=${s.blipPeakRms.toInt()} speechResumes=${s.speechResumes} " +
+                "softTailMs=${s.softTailMs} " +
                 "initialRms=${s.initialRms.toInt()} firstSpeechAtMs=${s.firstSpeechAtMs} " +
                 "noiseFloor=${s.noiseFloor.toInt()} noiseFloorStart=${s.noiseFloorStart.toInt()} " +
                 "noiseFloorPeak=${s.noiseFloorPeak.toInt()} " +

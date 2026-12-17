@@ -34,6 +34,8 @@ data class AppSettings(
     /** UI language code: fa (default) or en. */
     val uiLanguage: String = "fa",
     val vadAutoStopEnabled: Boolean = true,
+    /** Trailing silence (ms) before auto-stop/insert; see EnergyVad.DEFAULT_TRAILING_SILENCE_MS. */
+    val trailingSilenceMs: Int = ir.tipstopnetwork.tipvoice.audio.EnergyVad.DEFAULT_TRAILING_SILENCE_MS,
     /**
      * Start dictation automatically when the keyboard opens. Default OFF by Armin's explicit
      * decision (2026-12-17): dictation starts by tapping the bubble, because he sometimes

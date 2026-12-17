@@ -26,6 +26,26 @@ class EndpointAuditTest {
         return stopped
     }
 
+    @Test fun oneSecondMidSentencePauseDoesNotEndDictation() {
+        // Armin on 0.1.7: "I pause one second and it ends, way too soon."
+        val detector = EnergyVad.AutoStopDetector(minSpeechMs = 300) // default 2.3 s endpoint
+        assertFalse(feed(detector, 800, 2_500))   // speech
+        assertFalse(feed(detector, 1_000, 0))     // 1 s thinking pause: no cut
+        assertFalse(feed(detector, 800, 2_500))   // speech resumes, session continues
+        assertFalse(feed(detector, 2_200, 0))     // not yet the full silence
+        assertTrue(feed(detector, 200, 0))        // full 2.3 s: stop + insert
+        assertEquals(2_300L, detector.stats.trailingSilenceActualMs)
+    }
+
+    @Test fun quietSentenceTailIsSpeechNotSilence() {
+        val detector = EnergyVad.AutoStopDetector(minSpeechMs = 300)
+        assertFalse(feed(detector, 800, 2_500))   // speech
+        assertFalse(feed(detector, 1_200, 220))   // quiet tail below threshold: still speech
+        assertTrue(detector.stats.softTailMs > 0)
+        assertFalse(feed(detector, 1_000, 0))     // real silence, but under the endpoint
+        assertFalse(feed(detector, 800, 2_500))   // resumes fine
+    }
+
     @Test fun isolatedNoiseBlipsDoNotResetTrailingSilence() {
         val detector = EnergyVad.AutoStopDetector(trailingSilenceMs = 1_500, minSpeechMs = 300)
         assertFalse(feed(detector, 1_000, 2_500))

@@ -29,15 +29,23 @@ object EnergyVad {
     const val DEFAULT_PADDING_MS = 350
 
     /** Extra tail kept after the last speech frame when trimming, on top of the padding. */
-    const val DEFAULT_HANGOVER_MS = 300
+    const val DEFAULT_HANGOVER_MS = 450
 
     /**
      * Default continuous silence (hangover included) after speech that ends a recording and
-     * auto-inserts. 1.5 s: a short mid-sentence pause (breath, thinking beat) does not cut the
-     * dictation, and the user is not left waiting after the sentence ends. Device log 0.1.1
-     * showed the old 1.8 s endpoint plus final pass felt like a long wait before insertion.
+     * auto-inserts. 2.3 s: Armin on 0.1.7 — "I pause one second and it ends, way too soon".
+     * The old 1.5 s counted from the last *detected* speech frame, and a quiet sentence tail
+     * or a level dip starts that clock early, so a natural ~1 s thinking pause plus a soft
+     * tail cut the dictation. 2.3 s keeps mid-sentence pauses safe; insertion itself is
+     * still immediate once the full silence really elapsed. User-adjustable in Settings
+     * between [MIN_TRAILING_SILENCE_MS] and [MAX_TRAILING_SILENCE_MS].
      */
-    const val DEFAULT_TRAILING_SILENCE_MS = 1_500
+    const val DEFAULT_TRAILING_SILENCE_MS = 2_300
+    const val MIN_TRAILING_SILENCE_MS = 1_200
+    const val MAX_TRAILING_SILENCE_MS = 4_000
+
+    fun sanitizeTrailingSilenceMs(ms: Int): Int =
+        ms.coerceIn(MIN_TRAILING_SILENCE_MS, MAX_TRAILING_SILENCE_MS)
 
     /** Speech must exceed the ambient noise floor by this factor once the floor is known. */
     const val DEFAULT_NOISE_FACTOR = 2.5
@@ -125,7 +133,9 @@ object EnergyVad {
         val noiseFloorPeak: Double = 0.0,
         val thresholdPeak: Double = 0.0,
         /** Milliseconds from recording start to the first confirmed speech frame; -1 if none. */
-        val firstSpeechAtMs: Long = -1
+        val firstSpeechAtMs: Long = -1,
+        /** Quiet-tail audio kept as speech instead of silence (soft sentence endings). */
+        val softTailMs: Long = 0
     )
 
     /**
@@ -169,6 +179,8 @@ object EnergyVad {
         private var thresholdPeak = 0.0
         private var firstSpeechAtMs = -1L
         private var everConfirmedSpeech = false
+        private var pendingSoftSamples = 0L
+        private var softTailSamples = 0L
 
         /**
          * Ambient noise floor (RMS). Seeded healthy every session and learned only from genuinely
@@ -223,7 +235,8 @@ object EnergyVad {
                 noiseFloorStart = SEED_NOISE_FLOOR,
                 noiseFloorPeak = noiseFloorPeak,
                 thresholdPeak = thresholdPeak,
-                firstSpeechAtMs = firstSpeechAtMs
+                firstSpeechAtMs = firstSpeechAtMs,
+                softTailMs = samplesToMs(softTailSamples)
             )
 
         /**
@@ -287,6 +300,21 @@ object EnergyVad {
                 return countSilenceFrame(frameLength, learnFloor = false)
             }
 
+            // Quiet sentence tail: below the speech threshold but clearly above the room
+            // (soft word endings, voice dropping at the end of a phrase). Once speech has
+            // started, a sustained soft run is still speech — it must not start the
+            // endpoint clock early (Armin 0.1.7: a ~1 s pause ended the dictation).
+            if (everConfirmedSpeech && rms >= softTailThreshold()) {
+                pendingSoftSamples += frameLength
+                if (pendingSoftSamples >= msToSamples(SOFT_TAIL_CONFIRM_MS)) {
+                    softTailSamples += pendingSoftSamples
+                    confirmSpeech(pendingSoftSamples.toInt())
+                    pendingSoftSamples = 0
+                }
+                return false
+            }
+            pendingSoftSamples = 0
+
             if (pendingBlipSamples > 0) {
                 blipsIgnored++
                 blipSamples += pendingBlipSamples
@@ -296,6 +324,10 @@ object EnergyVad {
             }
             return countSilenceFrame(frameLength, learnFloor = true)
         }
+
+        /** Level a sustained run must clear to count as a quiet speech tail, not silence. */
+        private fun softTailThreshold(): Double =
+            maxOf(noiseFloor * SOFT_TAIL_NOISE_FACTOR, currentThreshold * SOFT_TAIL_THRESHOLD_FRACTION)
 
         private fun confirmSpeech(samples: Int) {
             if (!everConfirmedSpeech) {
@@ -367,6 +399,8 @@ object EnergyVad {
             thresholdPeak = 0.0
             firstSpeechAtMs = -1L
             everConfirmedSpeech = false
+            pendingSoftSamples = 0
+            softTailSamples = 0
             endpointReason = EndpointReason.NONE
         }
 
@@ -396,6 +430,11 @@ object EnergyVad {
 
             /** Sustained loud audio needed to confirm resumed speech during trailing silence. */
             const val BLIP_CONFIRM_MS = 60
+
+            /** Sustained soft audio needed to count a quiet tail as speech, and its level bar. */
+            const val SOFT_TAIL_CONFIRM_MS = 100
+            const val SOFT_TAIL_NOISE_FACTOR = 2.0
+            const val SOFT_TAIL_THRESHOLD_FRACTION = 0.5
 
             /**
              * The adaptive threshold never rises above this multiple of the base threshold.

@@ -782,6 +782,7 @@ class FloatingBubbleService : Service() {
             val started = audioRecorder.start(
                 scope = serviceScope,
                 vadAutoStop = settings.vadAutoStopEnabled,
+                trailingSilenceMs = settings.trailingSilenceMs,
                 tuning = settings.audio,
                 onAutoStop = {
                     mainHandler.post {

@@ -835,6 +835,11 @@ fun SettingsScreen(
                         )
                     }
 
+                    TrailingSilenceRow(
+                        ms = settings.trailingSilenceMs,
+                        onCommit = { scope.launch { repository.setTrailingSilenceMs(it) } }
+                    )
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1153,6 +1158,45 @@ private fun SectionHeader(title: String, subtitle: String) {
 }
 
 /** Slider for the longest dictation session. Commits when the finger lifts. */
+/**
+ * Trailing-silence endpoint slider: how long a pause may last before dictation ends and
+ * inserts. Default 2.3 s so a natural mid-sentence thinking pause never cuts Armin off.
+ */
+@Composable
+fun TrailingSilenceRow(ms: Int, onCommit: (Int) -> Unit) {
+    var draft by remember(ms) { mutableStateOf(ms.toFloat()) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(
+                t("مهلت سکوت پیش از درج", "Silence before insert"),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                String.format(java.util.Locale.US, "%.1f", draft / 1000f) + t(" ثانیه", " s"),
+                style = MaterialTheme.typography.bodyMedium,
+                color = Hd.colors.accent
+            )
+        }
+        Text(
+            t(
+                "مکث وسط جمله تا این مدت دیکته را تمام نمی‌کند؛ بعدش متن خودش درج می‌شود.",
+                "A mid-sentence pause up to this long does not end dictation; after it, the text inserts itself."
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = Hd.colors.textSecondary
+        )
+        ir.tipstopnetwork.tipvoice.ui.components.Slider(
+            value = draft,
+            onValueChange = { draft = it },
+            valueRange = ir.tipstopnetwork.tipvoice.audio.EnergyVad.MIN_TRAILING_SILENCE_MS.toFloat()..
+                ir.tipstopnetwork.tipvoice.audio.EnergyVad.MAX_TRAILING_SILENCE_MS.toFloat(),
+            steps = 27,
+            onValueChangeFinished = { onCommit(draft.toInt()) }
+        )
+    }
+}
+
 @Composable
 fun SessionLimitRow(seconds: Int, onCommit: (Int) -> Unit) {
     var draft by remember(seconds) { mutableStateOf(seconds.toFloat()) }
