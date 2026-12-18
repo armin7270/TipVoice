@@ -4,6 +4,7 @@ package ir.tipstopnetwork.tipvoice.files
 import ir.tipstopnetwork.tipvoice.audio.WavEncoder
 import ir.tipstopnetwork.tipvoice.data.LiveLog
 import ir.tipstopnetwork.tipvoice.network.SttResult
+import ir.tipstopnetwork.tipvoice.text.AzerbaijaniText
 import ir.tipstopnetwork.tipvoice.text.PersianTextNormalizer
 import ir.tipstopnetwork.tipvoice.text.TranscriptGuard
 import kotlinx.coroutines.CancellationException
@@ -79,7 +80,13 @@ class FileJobRunner(
                     }
                     currentCoroutineContext().ensureActive()
                     val guard = TranscriptGuard.inspect(text.trim(), job.guardLanguages.toSet(), guardEnabled)
-                    val normalized = PersianTextNormalizer.normalize(guard.text, forcePersian = job.language == "fa")
+                    val normalized = if (job.language == "az" ||
+                        (job.language == null && job.guardLanguages.toSet() == setOf("az"))
+                    ) {
+                        AzerbaijaniText.convert(guard.text)
+                    } else {
+                        PersianTextNormalizer.normalize(guard.text, forcePersian = job.language == "fa")
+                    }
                     job = store.update(jobId) { j ->
                         j.copy(segments = j.segments.mapIndexed { i, s ->
                             if (i == index) s.copy(text = normalized, guarded = guard.isSuspicious) else s

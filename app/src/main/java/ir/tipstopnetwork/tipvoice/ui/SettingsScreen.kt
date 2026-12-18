@@ -56,6 +56,7 @@ import ir.tipstopnetwork.tipvoice.data.LastDictationDebugStore
 import ir.tipstopnetwork.tipvoice.data.LiveLog
 import android.content.Intent
 import ir.tipstopnetwork.tipvoice.data.AuthType
+import ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch
 import ir.tipstopnetwork.tipvoice.data.LanguageOption
 import ir.tipstopnetwork.tipvoice.data.Languages
 import ir.tipstopnetwork.tipvoice.data.ProfileRouting
@@ -306,6 +307,87 @@ fun SettingsScreen(
                             Button(onClick = {}) { Text("فارسی") }
                             OutlinedButton(onClick = { scope.launch { repository.setUiLanguage("en") } }) { Text("English") }
                         }
+                    }
+                }
+            }
+
+
+            // Dictation language: Persian (default) or Azerbaijani Turkish in Perso-Arabic script.
+            run {
+                val currentLang = DictationLanguageSwitch.currentCode(settings.profiles, settings.activeProfileId)
+                val azPack = ir.tipstopnetwork.tipvoice.engine.ModelPacks.find(DictationLanguageSwitch.AZERBAIJANI_PACK_ID)
+                val azStatus = packStatus[DictationLanguageSwitch.AZERBAIJANI_PACK_ID]
+                val packStore = (context.applicationContext as? ir.tipstopnetwork.tipvoice.TipVoiceApp)?.packStore
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(t("زبان دیکته", "Dictation language"), style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            t(
+                                "فارسی پیش‌فرض است. ترکی آذربایجانی با پک جداگانهٔ tr-az روی همین گوشی و آفلاین کار می‌کند و متنش با خط فارسی نوشته می‌شود، نه لاتین. پک بر پایهٔ آذربایجانی معیار است؛ لهجهٔ ارومیه و وام‌واژه‌های فارسی ممکن است گاهی خطا بدهد.",
+                                "Persian is the default. Azerbaijani Turkish runs offline with the separate tr-az pack and is written in Perso-Arabic script, never Latin. The pack is standard Azerbaijani; the Urmia dialect and Persian loanwords may sometimes err."
+                            ),
+                            style = MaterialTheme.typography.bodySmall, color = Hd.colors.textSecondary
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = currentLang == "fa",
+                                onClick = { scope.launch { repository.setDictationLanguage("fa") } },
+                                label = { Text(t("فارسی", "Persian")) }
+                            )
+                            FilterChip(
+                                selected = currentLang == "az",
+                                onClick = { scope.launch { repository.setDictationLanguage("az") } },
+                                label = { Text(t("ترکی آذربایجانی (خط فارسی)", "Azerbaijani (Perso-Arabic)")) }
+                            )
+                        }
+                        when (azStatus) {
+                            is ir.tipstopnetwork.tipvoice.engine.PackStatus.Installed -> Text(
+                                t("پک ترکی (tr-az) دانلود شده و آماده است.", "The Azerbaijani pack (tr-az) is downloaded and ready."),
+                                style = MaterialTheme.typography.bodySmall, color = Hd.colors.success
+                            )
+                            is ir.tipstopnetwork.tipvoice.engine.PackStatus.Downloading -> {
+                                androidx.compose.material3.LinearProgressIndicator(
+                                    progress = { azStatus.fraction },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = Hd.colors.accent,
+                                    trackColor = Hd.colors.divider,
+                                )
+                                Text(
+                                    t(
+                                        "در حال دانلود پک ترکی: ${ir.tipstopnetwork.tipvoice.engine.ModelPacks.formatMb(azStatus.doneBytes)} از ${ir.tipstopnetwork.tipvoice.engine.ModelPacks.formatMb(azStatus.totalBytes)}",
+                                        "Downloading the Azerbaijani pack: ${ir.tipstopnetwork.tipvoice.engine.ModelPacks.formatMb(azStatus.doneBytes)} of ${ir.tipstopnetwork.tipvoice.engine.ModelPacks.formatMb(azStatus.totalBytes)}"
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall, color = Hd.colors.textSecondary
+                                )
+                                OutlinedButton(onClick = { azPack?.let { packStore?.cancel(it) } }) {
+                                    Text(t("لغو دانلود", "Cancel download"))
+                                }
+                            }
+                            is ir.tipstopnetwork.tipvoice.engine.PackStatus.Failed -> {
+                                Text(azStatus.message, style = MaterialTheme.typography.bodySmall, color = Hd.colors.danger)
+                                Button(onClick = { azPack?.let { packStore?.download(it) } }, modifier = Modifier.fillMaxWidth()) {
+                                    Text(t("تلاش دوباره برای دانلود پک ترکی", "Retry the Azerbaijani pack download"))
+                                }
+                            }
+                            else -> Button(
+                                onClick = { azPack?.let { packStore?.download(it) } },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    t(
+                                        "دانلود پک ترکی آذربایجانی (tr-az، حدود ${azPack?.let { ir.tipstopnetwork.tipvoice.engine.ModelPacks.formatMb(it.downloadBytes) } ?: ""})",
+                                        "Download the Azerbaijani pack (tr-az, about ${azPack?.let { ir.tipstopnetwork.tipvoice.engine.ModelPacks.formatMb(it.downloadBytes) } ?: ""})"
+                                    )
+                                )
+                            }
+                        }
+                        Text(
+                            t(
+                                "پک فقط با زدن دانلود می‌آید، با SHA-256 ثابت بررسی می‌شود و در حافظهٔ خصوصی برنامه می‌ماند؛ مدل tinyasr با مجوز GPL-3.0-or-later است. روی کارت حباب هم با نگه‌داشتن حباب می‌توانی زبان را سریع عوض کنی.",
+                                "The pack downloads only when you tap, is checked against a fixed SHA-256 and stays in private storage; the tinyasr model is GPL-3.0-or-later. Long-press the bubble to switch language quickly."
+                            ),
+                            style = MaterialTheme.typography.bodySmall, color = Hd.colors.textTertiary
+                        )
                     }
                 }
             }

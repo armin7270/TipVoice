@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.1.13 (2026-12-18)
+
+Azerbaijani Turkish dictation in Perso-Arabic script. Armin (Urmia Azerbaijani
+Turk) asked for Azerbaijani so dictation does not mistype it, and was explicit:
+«با فارسی، چون ما لاتین نمی‌نویسیم» — the text must be in Persian script.
+
+- The official tinyasr tr-az pack (Turkish + Azerbaijani, ~31 MB download,
+  GPL-3.0-or-later, pinned commit + SHA-256) is an optional in-app download
+  with progress/cancel/verify, exactly like en-fa; the APK does not grow and
+  Persian users download nothing extra.
+- One-tap dictation-language switch in Settings and on the bubble card
+  (long-press): فارسی (default) / ترکی آذربایجانی (خط فارسی). Dedicated
+  on-device profiles with stable ids; only the chosen one of the pair stays
+  enabled so dictation locks to one model; switching mid-recording is refused.
+- New AzerbaijaniText layer converts the pack's Latin output to the
+  Perso-Arabic script Iranian Azerbaijani is written in (ə/ğ/ı/ö/ü/ç/ş/x/q,
+  vowel positions, ZWNJ copula/future suffixes, Persian digits and
+  punctuation, a lexicon of frequent Urmia words and Persian loanwords).
+  Live preview, final insertion and file transcription all pass through it;
+  no Latin reaches the user except genuine technical tokens. Persian cleanup
+  rules never run on Azerbaijani text and vice versa.
+- File transcription offers the same language choice; the dedicated
+  Persian/Azerbaijani profiles stay selectable there even when the other
+  language is active for dictation.
+- Honest limit: the pack is standard Azerbaijani; the Urmia dialect and
+  Persian loanwords may sometimes err. Accuracy is only proven by Armin's
+  own voice test — no guarantee is claimed.
+- No new permissions; bubble, insert, 3.0 s silence, temporary hide, update
+  check and the 0.1.12 Play Protect fixes are untouched.
+
 ## 0.1.12 (2026-12-18)
 
 Play Protect blocked installation on a second phone («this app can request

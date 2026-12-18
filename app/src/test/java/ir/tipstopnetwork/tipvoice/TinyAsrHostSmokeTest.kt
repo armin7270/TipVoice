@@ -4,6 +4,7 @@ import ir.tipstopnetwork.tipvoice.engine.AsrText
 import ir.tipstopnetwork.tipvoice.engine.ModelPacks
 import ir.tipstopnetwork.tipvoice.engine.TinyAsrNative
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -34,6 +35,33 @@ class TinyAsrHostSmokeTest {
             println("tinyasr ${pack.name} $langs -> [$lang] $text")
             assertTrue(lang in langs)
             assertTrue(text.isNotBlank())
+        } finally {
+            TinyAsrNative.nativeFree(handle)
+        }
+    }
+
+    /** The tr-az pack loads on the real engine and really offers Azerbaijani. */
+    @Test
+    fun loadsAzerbaijaniPack() {
+        val models = System.getProperty("tipvoice.asr.models").orEmpty()
+        val wav = System.getProperty("tipvoice.asr.wav").orEmpty()
+        val pack = File(models, "tr-az.tzf")
+        assumeTrue(models.isNotEmpty() && wav.isNotEmpty() && pack.isFile)
+        assertNull(TinyAsrNative.loadError)
+        val handle = TinyAsrNative.nativeLoad(pack.path, File(models, "silero_vad.onnx").path, 1)
+        try {
+            val langs = TinyAsrNative.nativeLanguages(handle).toList()
+            println("tinyasr tr-az langs=$langs")
+            assertTrue("az in $langs", "az" in langs)
+            assertTrue("tr in $langs", "tr" in langs)
+            val (lang, text) = AsrText.parse(
+                TinyAsrNative.nativeTranscribe(handle, AsrText.wavToFloats(File(wav).readBytes()), "az", 0)
+            )
+            println("tinyasr tr-az az -> [$lang] $text")
+            // The CI clip is English, so only the load + language offer is asserted;
+            // Azerbaijani accuracy is proven by Armin's own voice test.
+            val shown = ir.tipstopnetwork.tipvoice.text.AzerbaijaniText.convert(text)
+            assertFalse(shown, shown.any { it in "əğışçöüƏĞIŞÇÖÜ" })
         } finally {
             TinyAsrNative.nativeFree(handle)
         }

@@ -7,7 +7,9 @@ import kotlinx.serialization.Serializable
 enum class LanguageOption(val code: String, val label: String) {
     AUTO("", "Auto-detect"),
     ENGLISH("en", "English"),
-    PERSIAN("fa", "Persian (فارسی)");
+    PERSIAN("fa", "Persian (فارسی)"),
+    /** Azerbaijani Turkish, always written in Perso-Arabic script for the user. */
+    AZERBAIJANI("az", "Azerbaijani (ترکی آذربایجانی)");
 
     companion object {
         fun fromCode(code: String?): LanguageOption =

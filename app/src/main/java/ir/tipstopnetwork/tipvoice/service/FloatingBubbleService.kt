@@ -94,6 +94,8 @@ class FloatingBubbleService : Service() {
     @Volatile private var livePreviewActive = false
     private var liveGeneration = 0
     @Volatile private var lastLiveText: String = ""
+    /** Snapshot at record start: Azerbaijani takes show/insert Perso-Arabic script, never Latin. */
+    @Volatile private var recordingAzerbaijani: Boolean = false
     @Volatile private var recordStartedAtMs: Long = 0L
     @Volatile private var firstPreviewAtMs: Long = 0L
 
@@ -460,11 +462,6 @@ class FloatingBubbleService : Service() {
                 openLanguagePacks()
                 return@launch
             }
-            if (profiles.size == 1) {
-                val only = profiles.first()
-                showToast("Active profile: ${only.name} · ${ir.tipstopnetwork.tipvoice.data.Languages.summary(only.languageCodes)}")
-                return@launch
-            }
 
             val density = resources.displayMetrics.density
             val pad = (14 * density).toInt()
@@ -486,14 +483,50 @@ class FloatingBubbleService : Service() {
             }
 
             val titleView = TextView(this@FloatingBubbleService).apply {
-                text = "Select profile"
+                text = "زبان دیکته"
                 setTextColor(hd.textSecondary.toArgb())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 setPadding((8 * density).toInt(), 0, 0, (8 * density).toInt())
             }
             listLayout.addView(titleView)
 
-            profiles.forEach { profile: ServerProfile ->
+            // Quick dictation-language switch on the bubble card: Persian (default)
+            // or Azerbaijani Turkish in Perso-Arabic script. Switching is refused
+            // mid-recording so a take is never corrupted.
+            val currentLang = ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch
+                .currentCode(settings.profiles, settings.activeProfileId)
+            listOf("fa" to "فارسی", "az" to "ترکی آذربایجانی (خط فارسی)").forEach { (code, label) ->
+                val selected = code == currentLang
+                val row = TextView(this@FloatingBubbleService).apply {
+                    text = if (selected) "✓ $label" else "   $label"
+                    setTextColor(if (selected) hd.textPrimary.toArgb() else hd.textSecondary.toArgb())
+                    if (selected) typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                    setPadding((8 * density).toInt(), (10 * density).toInt(), (16 * density).toInt(), (10 * density).toInt())
+                    setOnClickListener {
+                        dismissProfilePicker()
+                        if (currentState == BubbleState.RECORDING) {
+                            showToast("وسط ضبط زبان عوض نمی‌شود؛ اول ضبط را تمام کن.")
+                            return@setOnClickListener
+                        }
+                        serviceScope.launch {
+                            val profile = repo.setDictationLanguage(code)
+                            val packId = ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.packFor(code)
+                            val installed = (application as TipVoiceApp).packStore.statusOf(packId) is
+                                ir.tipstopnetwork.tipvoice.engine.PackStatus.Installed
+                            if (profile != null && !installed) {
+                                showToast("زبان انتخاب شد؛ اول پکش را دانلود کن.")
+                                openLanguagePacks()
+                            } else {
+                                showToast("زبان دیکته: $label")
+                            }
+                        }
+                    }
+                }
+                listLayout.addView(row)
+            }
+
+            profiles.filter { it.enabled }.forEach { profile: ServerProfile ->
                 val isSelected = profile.id == settings.activeProfile?.id
                 val itemView = TextView(this@FloatingBubbleService).apply {
                     val lang = ir.tipstopnetwork.tipvoice.data.Languages.summary(profile.languageCodes)
@@ -759,6 +792,7 @@ class FloatingBubbleService : Service() {
             // Live preview only when the active profile transcribes on-device. Started before the recorder so
             // its queued session setup precedes the first audio chunk; failure just means no preview card.
             val activeProfile = settings.activeProfile
+            recordingAzerbaijani = activeProfile?.languageCodes == setOf("az")
             val engine = if (activeProfile != null && activeProfile.isOnDevice && activeProfile.packId.isNotEmpty() &&
                 !audioRecorder.isRecording
             ) {
@@ -894,9 +928,14 @@ class FloatingBubbleService : Service() {
 
             val finalMs = android.os.SystemClock.elapsedRealtime() - finalStartedAt
             // Final pass must never erase a good live transcript: empty/short final falls back to cleaned live text.
-            val liveCleaned = ir.tipstopnetwork.tipvoice.text.PersianTextCleaner.clean(
-                ir.tipstopnetwork.tipvoice.text.TranscriptGuard.clean(lastLiveText, settings.effectiveLanguages, settings.transcriptGuard)
+            val liveGuarded = ir.tipstopnetwork.tipvoice.text.TranscriptGuard.clean(
+                lastLiveText, settings.effectiveLanguages, settings.transcriptGuard
             )
+            val liveCleaned = if (recordingAzerbaijani) {
+                ir.tipstopnetwork.tipvoice.text.AzerbaijaniText.convert(liveGuarded)
+            } else {
+                ir.tipstopnetwork.tipvoice.text.PersianTextCleaner.clean(liveGuarded)
+            }
             val finalChars = (result as? PipelineResult.Success)?.finalText?.length ?: 0
             val chosen = ir.tipstopnetwork.tipvoice.text.FinalTextChoice.choose(
                 (result as? PipelineResult.Success)?.finalText.orEmpty(), liveCleaned
@@ -1206,9 +1245,16 @@ class FloatingBubbleService : Service() {
      * Shows/updates the live-preview card: RTL, last few lines only, brand-dark surface. Not touchable, so it
      * never blocks the bubble, the keyboard or the target field. Main thread only.
      */
-    private fun showLivePreview(text: String, stableChars: Int = text.length) {
-        if (text.isBlank()) return
-        lastLiveText = text
+    private fun showLivePreview(rawText: String, rawStableChars: Int = rawText.length) {
+        if (rawText.isBlank()) return
+        lastLiveText = rawText
+        // Azerbaijani live text is shown in Perso-Arabic script from the first partial.
+        val text = if (recordingAzerbaijani) {
+            ir.tipstopnetwork.tipvoice.text.AzerbaijaniText.convert(rawText)
+        } else rawText
+        val stableChars = if (recordingAzerbaijani) {
+            ir.tipstopnetwork.tipvoice.text.AzerbaijaniText.convertedStableLength(rawText, rawStableChars)
+        } else rawStableChars
         if (firstPreviewAtMs == 0L) {
             firstPreviewAtMs = android.os.SystemClock.elapsedRealtime()
             LiveLog.add("metrics", "firstLivePreviewMs=${firstPreviewAtMs - recordStartedAtMs}")

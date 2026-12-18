@@ -217,10 +217,10 @@ fun NewJobDialog(
             }
         }
         val langs = jobLanguageChoices(profile)
-        if (langs.size > 1) {
+        if (langs.isNotEmpty()) {
             Text(t("زبان", "Language"), style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = draft.language == null, onClick = { onChange(draft.copy(language = null)) }, label = { Text(t("خودکار", "Auto")) })
+                if (langs.size > 1) FilterChip(selected = draft.language == null, onClick = { onChange(draft.copy(language = null)) }, label = { Text(t("خودکار", "Auto")) })
                 langs.forEach { code ->
                     FilterChip(selected = draft.language == code, onClick = { onChange(draft.copy(language = code)) }, label = { Text(Languages.chipLabel(code)) })
                 }

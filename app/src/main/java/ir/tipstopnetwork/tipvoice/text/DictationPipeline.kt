@@ -351,10 +351,16 @@ class DictationPipeline(
 
         val styled = StyleFormatter.apply(workingText, style)
         val expanded = DictionarySnippetProcessor.applySnippets(styled, settings.snippets)
-        val normalized = PersianTextNormalizer.normalize(
-            text = expanded,
-            forcePersian = language == "fa" || languageOption == LanguageOption.PERSIAN
-        )
+        // Azerbaijani: Latin model output becomes Perso-Arabic script here, and the
+        // Persian cleaner (می‌/نمی‌, ها/های, spoken Persian punctuation) never touches it.
+        val normalized = if (language == "az" || languageOption == LanguageOption.AZERBAIJANI) {
+            AzerbaijaniText.convert(expanded)
+        } else {
+            PersianTextNormalizer.normalize(
+                text = expanded,
+                forcePersian = language == "fa" || languageOption == LanguageOption.PERSIAN
+            )
+        }
 
         return PipelineResult.Success(
             finalText = normalized,

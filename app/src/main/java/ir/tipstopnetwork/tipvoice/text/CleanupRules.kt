@@ -9,6 +9,7 @@ object CleanupRules {
     /** "fa" for Persian script, otherwise "en". An explicit language choice wins over detection. */
     fun detectLanguage(text: String, selected: LanguageOption): String = when (selected) {
         LanguageOption.PERSIAN -> "fa"
+        LanguageOption.AZERBAIJANI -> "az"
         LanguageOption.ENGLISH -> "en"
         LanguageOption.AUTO -> {
             val letters = text.filter { it.isLetter() }

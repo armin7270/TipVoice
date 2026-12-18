@@ -70,6 +70,21 @@ jobs:
           ./native/host-smoke.sh "$RUNNER_TEMP/asr" "$RUNNER_TEMP/asr/jfk.wav" -i
           grep -q 'fellow Americans' app/build/test-results/testDebugUnitTest/TEST-ir.tipstopnetwork.tipvoice.TinyAsrHostSmokeTest.xml
 
+      - name: Azerbaijani pack smoke test (real JNI library, tr-az pack)
+        run: |
+          set -euo pipefail
+          C=$(grep -o 'SOURCE_COMMIT = "[0-9a-f]*"' app/src/main/java/ir/tipstopnetwork/tipvoice/engine/ModelPacks.kt | cut -d'"' -f2)
+          mkdir -p "$RUNNER_TEMP/asr-az" && cd "$RUNNER_TEMP/asr-az"
+          curl -fsSL -o tr-az.tzf.gz "https://raw.githubusercontent.com/dkaraush/tinyasr/$C/models/tr-az.tzf.gz"
+          printf '%s  %s\n' \
+            84120b4649fa4d0d44888ef149d03cac9e4cdfd895d3dd17739f07cc63c85f67 tr-az.tzf.gz | sha256sum -c -
+          gunzip tr-az.tzf.gz
+          cp "$RUNNER_TEMP/asr/silero_vad.onnx" .
+          cd "$GITHUB_WORKSPACE"
+          ./gradlew :app:testDebugUnitTest --tests 'ir.tipstopnetwork.tipvoice.TinyAsrHostSmokeTest.loadsAzerbaijaniPack' \
+            -Dtipvoice.asr.hostLibDir="$GITHUB_WORKSPACE/native/tinyasr/target/host-jni" \
+            -Dtipvoice.asr.models="$RUNNER_TEMP/asr-az" -Dtipvoice.asr.wav="$RUNNER_TEMP/asr/jfk.wav"
+
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:

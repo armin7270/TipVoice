@@ -1,5 +1,22 @@
 ## TipVoice 0.1.12 — Play Protect install fix (target phone)
 
+## TipVoice 0.1.13 — Azerbaijani Turkish in Perso-Arabic script (device)
+
+1. Update to 0.1.13. In Settings, the «زبان دیکته» card must offer فارسی and
+   ترکی آذربایجانی (خط فارسی). Tap «دانلود پک ترکی آذربایجانی (tr-az)» and
+   watch progress; cancel once and restart the download to prove both work.
+2. Select ترکی آذربایجانی. Long-press the bubble next to Gboard: the card must
+   show the same two languages with ترکی آذربایجانی checked.
+3. Dictate in Urmia Azerbaijani: «سلام، نئجه‌سن؟» then «من آذربایجانلی‌یام،
+   اورمیه‌دنم» then a longer everyday sentence with numbers. The live card and
+   the inserted text must both be Perso-Arabic script — no Latin letters.
+4. Switch back to فارسی from the bubble card and dictate one Persian
+   sentence; Persian cleanup (می‌/نمی‌, punctuation) must behave as before.
+5. Files tab: transcribe a short Azerbaijani voice note with the Azerbaijani
+   profile/language; the transcript must be Perso-Arabic script.
+6. Send the log plus the exact inserted texts. Accuracy for the Urmia dialect
+   is only proven by this test; the pack is standard Azerbaijani.
+
 1. On the phone where Play Protect blocked 0.1.11, scan the same QR / open the
    same Drive link again (the file behind it is now 0.1.12) and install.
 2. If Play Protect still blocks with only «متوجه‌ام»: Play Store → profile →

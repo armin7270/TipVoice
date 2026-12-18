@@ -220,6 +220,30 @@ class SettingsRepository(
     }
 
     /**
+     * One-tap dictation language: "fa" (Persian, default) or "az" (Azerbaijani Turkish,
+     * Perso-Arabic script). Creates/enables the dedicated on-device profile, disables the
+     * other of the pair so dictation locks to one model, and makes it active. The pack
+     * itself is downloaded separately, only when the user asks (Settings / pack screen).
+     * Returns the active profile, or null for an unsupported code.
+     */
+    suspend fun setDictationLanguage(code: String): ServerProfile? {
+        if (!DictationLanguageSwitch.isSupported(code)) return null
+        var result: DictationLanguageSwitch.Result? = null
+        appContext.dataStore.edit { prefs ->
+            val current = decodeProfiles(prefs[KEY_PROFILES])
+                .ifEmpty { listOf(defaultPersianProfile()) }
+            val switched = DictationLanguageSwitch.switch(current, code)
+            result = switched
+            prefs[KEY_PROFILES] = json.encodeToString(switched.profiles)
+            prefs[KEY_ACTIVE_PROFILE_ID] = switched.activeProfileId
+            prefs[KEY_LANGUAGES] = Languages.encode(setOf(code))
+            prefs[KEY_LANGUAGE] = Languages.optionFor(setOf(code)).code
+            prefs[KEY_PROFILE_LANGS_MIGRATED] = true
+        }
+        return result?.let { r -> r.profiles.firstOrNull { it.id == r.activeProfileId } }
+    }
+
+    /**
      * Enables or disables a profile. The last enabled profile cannot be turned off.
      * Disabling the active profile moves the active marker to the next enabled one.
      * @return false if the change was refused (would leave zero enabled profiles).

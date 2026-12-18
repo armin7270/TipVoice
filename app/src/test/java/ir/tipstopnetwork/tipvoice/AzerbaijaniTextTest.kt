@@ -1,0 +1,131 @@
+package ir.tipstopnetwork.tipvoice
+
+import ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch
+import ir.tipstopnetwork.tipvoice.data.ServerProfile
+import ir.tipstopnetwork.tipvoice.data.SpeechEngine
+import ir.tipstopnetwork.tipvoice.text.AzerbaijaniText
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AzerbaijaniTextTest {
+
+    @Test fun greetingsInPersoArabicScript() {
+        assertEquals("سلام، نئجه‌سن؟", AzerbaijaniText.convert("Salam, necəsən?"))
+        assertEquals("یاخشی‌یام، چوخ ساغ اول.", AzerbaijaniText.convert("Yaxşıyam, çox sağ ol."))
+        assertEquals("خوش گلدین!", AzerbaijaniText.convert("Xoş gəldin!"))
+        assertEquals("تشکر ائدیرم.", AzerbaijaniText.convert("Təşəkkür edirəm."))
+    }
+
+    @Test fun urumiaIdentitySentence() {
+        assertEquals(
+            "من آذربایجانلی‌یام، اورمیه‌دنم.",
+            AzerbaijaniText.convert("Mən Azərbaycanlıyam, Urmiyadanam.")
+        )
+        assertEquals("من تورکجه دانیشیرام.", AzerbaijaniText.convert("Mən türkcə danışıram."))
+    }
+
+    @Test fun everySpecialLetter() {
+        // ə ğ ı ö ü ç ş x q c j in real words
+        assertEquals("گل", AzerbaijaniText.convert("gəl"))
+        assertEquals("داغ", AzerbaijaniText.convert("dağ"))
+        assertEquals("قیز", AzerbaijaniText.convert("qız"))
+        assertEquals("گؤز", AzerbaijaniText.convert("göz"))
+        assertEquals("اوچ", AzerbaijaniText.convert("üç"))
+        assertEquals("چؤرک", AzerbaijaniText.convert("çörək"))
+        assertEquals("شهر", AzerbaijaniText.convert("şəhər"))
+        assertEquals("خوش", AzerbaijaniText.convert("xoş"))
+        assertEquals("قاپی", AzerbaijaniText.convert("qapı"))
+        assertEquals("گئجه", AzerbaijaniText.convert("gecə"))
+        assertEquals("ژورنال", AzerbaijaniText.convert("jurnal"))
+    }
+
+    @Test fun vowelsInitialMedialFinal() {
+        assertEquals("آنا", AzerbaijaniText.convert("ana"))
+        assertEquals("ال", AzerbaijaniText.convert("əl"))
+        assertEquals("ائو", AzerbaijaniText.convert("ev"))
+        assertEquals("ایکی", AzerbaijaniText.convert("iki"))
+        assertEquals("اون", AzerbaijaniText.convert("on"))
+        assertEquals("اؤلکه", AzerbaijaniText.convert("ölkə"))
+        assertEquals("اوشاق", AzerbaijaniText.convert("uşaq"))
+        assertEquals("اورک", AzerbaijaniText.convert("ürək"))
+        assertEquals("کیتاب", AzerbaijaniText.convert("kitab"))
+        assertEquals("مکتب", AzerbaijaniText.convert("məktəb"))
+        assertEquals("گؤزل‌دیر", AzerbaijaniText.convert("gözəldir"))
+    }
+
+    @Test fun numbersAndPunctuation() {
+        assertEquals("بیر، ایکی، اوچ، دؤرد، بئش", AzerbaijaniText.convert("bir, iki, üç, dörd, beş"))
+        assertEquals("آلتی، یئددی، سککیز، دوققوز، اون", AzerbaijaniText.convert("altı, yeddi, səkkiz, doqquz, on"))
+        assertEquals("۱۲۳", AzerbaijaniText.convert("123"))
+        assertEquals("۳٫۵", AzerbaijaniText.convert("3,5"))
+        assertEquals("هاراداسان؟", AzerbaijaniText.convert("Haradasan?"))
+    }
+
+    @Test fun noLatinLeftInOrdinaryText() {
+        val out = AzerbaijaniText.convert("Sabah bazara gedəcəyəm, dostumla görüşəcəyəm.")
+        assertFalse(out, out.any { it in 'a'..'z' || it in 'A'..'Z' || it in "əğışçöü" })
+    }
+
+    @Test fun technicalTokensStayLatin() {
+        assertEquals("TipVoice", AzerbaijaniText.convert("TipVoice"))
+        assertEquals("Android", AzerbaijaniText.convert("Android"))
+        assertTrue(AzerbaijaniText.convert("WiFi").contains("WiFi"))
+    }
+
+    @Test fun persianTextPassesThrough() {
+        assertEquals("سلام، خوبی؟", AzerbaijaniText.convert("سلام، خوبی؟"))
+    }
+
+    @Test fun spokenPunctuation() {
+        assertEquals("سلام.", AzerbaijaniText.convert("Salam nöqtə"))
+        assertEquals("سلام، نئجه‌سن", AzerbaijaniText.convert("Salam vergül necəsən"))
+    }
+
+    @Test fun stableLengthForLiveCard() {
+        val raw = "Salam necəsən"
+        val stable = AzerbaijaniText.convertedStableLength(raw, 5)
+        assertEquals("سلام".length, stable)
+        assertTrue(stable <= AzerbaijaniText.convert(raw).length)
+    }
+}
+
+class DictationLanguageSwitchTest {
+
+    private fun persian() = ServerProfile(
+        id = DictationLanguageSwitch.PERSIAN_PROFILE_ID,
+        name = "فارسی آفلاین",
+        languages = listOf("fa"),
+        enabled = true,
+        engine = SpeechEngine.ON_DEVICE,
+        packId = "en-fa",
+    )
+
+    @Test fun switchToAzerbaijaniCreatesDedicatedProfileAndDisablesPersian() {
+        val result = DictationLanguageSwitch.switch(listOf(persian()), "az")
+        assertEquals(DictationLanguageSwitch.AZERBAIJANI_PROFILE_ID, result.activeProfileId)
+        val az = result.profiles.first { it.id == DictationLanguageSwitch.AZERBAIJANI_PROFILE_ID }
+        assertEquals("tr-az", az.packId)
+        assertEquals(listOf("az"), az.languages)
+        assertTrue(az.enabled)
+        assertFalse(result.profiles.first { it.id == DictationLanguageSwitch.PERSIAN_PROFILE_ID }.enabled)
+        assertEquals("az", DictationLanguageSwitch.currentCode(result.profiles, result.activeProfileId))
+    }
+
+    @Test fun switchBackToPersianReusesProfiles() {
+        val az = DictationLanguageSwitch.switch(listOf(persian()), "az")
+        val fa = DictationLanguageSwitch.switch(az.profiles, "fa")
+        assertEquals(2, fa.profiles.size)
+        assertEquals(DictationLanguageSwitch.PERSIAN_PROFILE_ID, fa.activeProfileId)
+        assertTrue(fa.profiles.first { it.id == DictationLanguageSwitch.PERSIAN_PROFILE_ID }.enabled)
+        assertFalse(fa.profiles.first { it.id == DictationLanguageSwitch.AZERBAIJANI_PROFILE_ID }.enabled)
+        assertEquals("fa", DictationLanguageSwitch.currentCode(fa.profiles, fa.activeProfileId))
+    }
+
+    @Test fun otherProfilesUntouched() {
+        val custom = ServerProfile(name = "Mine", languages = listOf("en"), enabled = true)
+        val result = DictationLanguageSwitch.switch(listOf(persian(), custom), "az")
+        assertTrue(result.profiles.first { it.id == custom.id }.enabled)
+    }
+}

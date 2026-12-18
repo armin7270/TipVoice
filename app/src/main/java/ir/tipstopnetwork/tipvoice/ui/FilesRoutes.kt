@@ -76,7 +76,13 @@ fun FilesTabRoute(
     val store = app.fileJobStore
     val jobs by store.jobs.collectAsStateWithLifecycle()
     // Branch 7 is offline file transcription on this phone; a server profile is a later, separate choice.
-    val profiles = settings.enabledProfiles.filter { it.isOnDevice }
+    // The dedicated Persian/Azerbaijani profiles stay selectable here even when the other
+    // language is the active dictation language, so files get the same language choice.
+    val profiles = (settings.enabledProfiles.filter { it.isOnDevice } +
+        settings.profiles.filter {
+            it.id == ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.PERSIAN_PROFILE_ID ||
+                it.id == ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.AZERBAIJANI_PROFILE_ID
+        }).distinctBy { it.id }
     var uris by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var draft by remember { mutableStateOf<NewJobDraft?>(null) }
     val scope = rememberCoroutineScope()
@@ -85,7 +91,8 @@ fun FilesTabRoute(
         if (list.isEmpty()) return
         uris = list
         val active = settings.activeProfile?.takeIf { it.enabled && it.isOnDevice } ?: profiles.firstOrNull()
-        val language = if (active != null && "fa" in jobLanguageChoices(active)) "fa" else null
+        val choices = active?.let { jobLanguageChoices(it) }.orEmpty()
+        val language = choices.singleOrNull() ?: if ("fa" in choices) "fa" else null
         draft = NewJobDraft(fileNames = list.map { displayName(context, it) }, profileId = active?.id, language = language, cleanup = false)
     }
 

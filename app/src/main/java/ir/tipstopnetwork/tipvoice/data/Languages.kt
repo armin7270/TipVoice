@@ -23,7 +23,7 @@ object Languages {
         DictationLanguage("pl", "Polish", "Polski"),
         DictationLanguage("cs", "Czech", "Čeština"),
         DictationLanguage("sk", "Slovak", "Slovenčina"),
-        DictationLanguage("az", "Azerbaijani", "Azərbaycanca"),
+        DictationLanguage("az", "Azerbaijani", "ترکی آذربایجانی"),
         DictationLanguage("uz", "Uzbek", "Oʻzbekcha"),
         DictationLanguage("id", "Indonesian", "Bahasa Indonesia"),
         DictationLanguage("ms", "Malay", "Bahasa Melayu"),
@@ -43,10 +43,11 @@ object Languages {
     /** The server language hint: one language is passed through, none or several mean auto-detect. */
     fun sttCode(selected: Set<String>): String? = selected.singleOrNull()
 
-    /** The coarse option used by text normalisation and cleanup: only English and Persian have special handling. */
+    /** The coarse option used by text normalisation and cleanup: English, Persian and Azerbaijani have special handling. */
     fun optionFor(selected: Set<String>): LanguageOption = when (selected.singleOrNull()) {
         "en" -> LanguageOption.ENGLISH
         "fa" -> LanguageOption.PERSIAN
+        "az" -> LanguageOption.AZERBAIJANI
         else -> LanguageOption.AUTO
     }
 
@@ -67,7 +68,7 @@ object Languages {
     /** Label for a compact chip: native name for Persian, English name otherwise. */
     fun chipLabel(code: String): String {
         val lang = find(code) ?: return code
-        return if (lang.code == "fa") lang.native else lang.name
+        return if (lang.code == "fa" || lang.code == "az") lang.native else lang.name
     }
 
     fun shortCode(code: String): String = code.uppercase()
