@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package ir.tipstopnetwork.tipvoice.text
+
+import kotlin.math.abs
+import kotlin.math.ln
+import kotlin.math.max
+
+/**
+ * Automatic Persian / Azerbaijani choice (0.1.15). The same buffered audio is decoded
+ * sequentially with the en-fa pack (restricted to fa) and the tr-az pack (restricted to az);
+ * this pure scorer picks the winner. No single signal is trusted on its own:
+ *
+ *  - normalised model score: mean token log-probability plus logp per speech second
+ *    (mean alone rewards a very short, confident fragment; per-second alone rewards
+ *    emitting many tokens);
+ *  - speech coverage: words per speech second against a plausible speaking rate, so a
+ *    decode that drops half the sentence cannot win on confidence alone;
+ *  - transcript damage from [TranscriptGuard] (repeat loops, foreign script);
+ *  - linguistic signs: Azerbaijani-specific Latin letters/suffixes/frequent words on the
+ *    az side, frequent Persian words and Persian-only letters on the fa side, penalties
+ *    for English-looking Latin on the az side and unrelated Arabic-script text on fa;
+ *  - a weak prior for the last manual/detected language, only breaking near-ties.
+ *
+ * The margin is conservative: when the scores are closer than [MARGIN], the prior wins.
+ * Weights are starting points for calibration from Armin's phone logs (numeric only,
+ * never user text); they are not claimed proven. Short/mixed sentences stay inherently
+ * ambiguous — manual switch always remains available.
+ */
+object AutoLanguageChoice {
+
+    data class Attempt(
+        val code: String, // "fa" or "az"
+        val text: String,
+        val logpSum: Double?,
+        val tokenCount: Int,
+        val wordCount: Int,
+        val damage: Int,
+    )
+
+    data class Scored(
+        val attempt: Attempt,
+        val score: Double,
+        val meanLogp: Double,
+        val logpPerSecond: Double,
+        val coverage: Double,
+        val signs: Double,
+    )
+
+    data class Decision(val winner: Scored, val loser: Scored, val margin: Double, val usedPrior: Boolean)
+
+    /** Score gap below which the prior language is kept instead of flipping. */
+    const val MARGIN = 0.35
+    private const val PRIOR_BONUS = 0.18
+
+    fun choose(fa: Attempt, az: Attempt, speechMs: Long, prior: String): Decision {
+        val faScored = score(fa, speechMs, prior)
+        val azScored = score(az, speechMs, prior)
+        val (winner, loser) = if (faScored.score >= azScored.score) faScored to azScored else azScored to faScored
+        val gap = winner.score - loser.score
+        // Conservative margin: a near-tie keeps the prior language.
+        if (gap < MARGIN && loser.attempt.code == prior && winner.attempt.code != prior) {
+            return Decision(loser, winner, gap, usedPrior = true)
+        }
+        return Decision(winner, loser, gap, usedPrior = false)
+    }
+
+    fun score(attempt: Attempt, speechMs: Long, prior: String): Scored {
+        val speechSec = max(0.4, speechMs / 1000.0)
+        val words = if (attempt.wordCount > 0) attempt.wordCount
+            else attempt.text.split(Regex("\\s+")).count { it.isNotBlank() }
+        val meanLogp = if (attempt.logpSum != null && attempt.tokenCount > 0) {
+            attempt.logpSum / attempt.tokenCount
+        } else {
+            // No native score (old build): neutral-low so text signs decide, never crash.
+            -1.2
+        }
+        val logpPerSecond = if (attempt.logpSum != null) attempt.logpSum / speechSec else -6.0
+        // Plausible dictation rate ~1.2-3.2 words/s; coverage peaks inside, falls outside.
+        val wps = words / speechSec
+        val coverage = when {
+            words == 0 -> -3.0
+            wps < 0.7 -> -1.2 * (0.7 - wps) / 0.7
+            wps <= 3.4 -> 0.0
+            else -> -0.35 * (wps - 3.4)
+        }
+        val signs = linguisticSigns(attempt)
+        val damagePenalty = (attempt.damage / 250.0).coerceAtMost(3.0)
+        val total = 1.6 * meanLogp +
+            0.22 * logpPerSecond.coerceIn(-30.0, 0.0) +
+            coverage + signs - damagePenalty +
+            if (attempt.code == prior) PRIOR_BONUS else 0.0
+        return Scored(attempt, total, meanLogp, logpPerSecond, coverage, signs)
+    }
+
+    /**
+     * Script/lexicon signs, bounded so they can tip a close call but never override a
+     * clearly better model score. Azerbaijani model output is Latin script here (the
+     * Perso-Arabic conversion happens later, only for the winner).
+     */
+    fun linguisticSigns(attempt: Attempt): Double {
+        val text = attempt.text.lowercase()
+        if (text.isBlank()) return -2.0
+        val tokens = text.split(Regex("[^\\p{L}]+")).filter { it.isNotBlank() }
+        if (tokens.isEmpty()) return -2.0
+        var s = 0.0
+        if (attempt.code == "az") {
+            val azLetters = text.count { it in "əğışçöü" }
+            s += (azLetters * 0.18).coerceAtMost(0.9)
+            s += (tokens.count { it in AZ_WORDS } * 0.30).coerceAtMost(1.2)
+            s += (tokens.count { t -> AZ_SUFFIXES.any { t.length > it.length + 2 && t.endsWith(it) } } * 0.12)
+                .coerceAtMost(0.6)
+            // English-looking Latin (the tr-az pack also knows Turkish/English neighbours).
+            s -= (tokens.count { it in EN_WORDS } * 0.35).coerceAtMost(1.4)
+            // Arabic-script output from the az pack is not Azerbaijani dictation.
+            val arabic = text.count { it.code in 0x0600..0x06FF }
+            if (arabic > 0) s -= 1.0
+        } else {
+            s += (tokens.count { it in FA_WORDS } * 0.30).coerceAtMost(1.2)
+            // Persian-only letters پ چ گ ژ and ZWNJ usage.
+            val faLetters = text.count { it in "پچگژ" }
+            s += (faLetters * 0.10).coerceAtMost(0.5)
+            if (text.contains('‌')) s += 0.2
+            // Latin output from the fa pack usually means it heard something else.
+            val latin = text.count { it in 'a'..'z' }
+            val letters = text.count { it.isLetter() }.coerceAtLeast(1)
+            if (latin.toDouble() / letters > 0.3) s -= 1.0
+            // Arabic-specific letters that Persian dictation rarely produces.
+            val arabicOnly = text.count { it in "ةؤإأٱ" }
+            s -= (arabicOnly * 0.25).coerceAtMost(0.75)
+        }
+        return s.coerceIn(-2.0, 2.0)
+    }
+
+    // Frequent words; deliberately small and unambiguous where possible. Shared loanwords
+    // (e.g. salam/sağ ol greetings) are excluded because they appear in both languages.
+    private val AZ_WORDS = setOf(
+        "mən", "sən", "biz", "siz", "onlar", "bu", "və", "da", "də", "ki", "üçün", "ilə",
+        "edirəm", "edirsən", "edir", "gedirəm", "gedir", "gəlirəm", "gəlir", "istəyirəm",
+        "deyil", "yox", "var", "necə", "nə", "hara", "harada", "nə vaxt", "indi", "sonra",
+        "çox", "az", "yaxşı", "pis", "evə", "evdə", "işə", "işdə", "sabah", "bu gün",
+        "dünən", "axşam", "səhər", "uşaq", "adam", "qadın", "kişi", "pul", "maşın",
+    )
+    private val AZ_SUFFIXES = listOf(
+        "lər", "lar", "dir", "dır", "dur", "dür", "miş", "mış", "muş", "müş",
+        "əcək", "acaq", "irsən", "irəm", "irsiz", "irik", "dən", "dan", "nin", "nın",
+    )
+    private val FA_WORDS = setOf(
+        "من", "تو", "او", "ما", "شما", "آنها", "این", "آن", "و", "که", "را", "به", "از",
+        "در", "با", "برای", "می‌کنم", "می‌کنی", "می‌کند", "می‌روم", "می‌رود", "می‌آیم",
+        "می‌آید", "می‌خواهم", "نیست", "هست", "چطور", "چه", "کجا", "کی", "الان", "بعد",
+        "خیلی", "کم", "خوب", "بد", "خانه", "کار", "فردا", "امروز", "دیروز", "شب", "صبح",
+        "بچه", "مرد", "زن", "پول", "ماشین", "لطفاً", "ممنون", "بله", "نه",
+    )
+    private val EN_WORDS = setOf(
+        "the", "and", "you", "that", "with", "for", "this", "have", "are", "not",
+        "what", "when", "where", "how", "please", "thank", "thanks", "hello", "yes",
+    )
+
+    /** Numeric-only calibration line; never includes user text. */
+    fun logLine(decision: Decision, speechMs: Long, prior: String): String {
+        fun fmt(s: Scored) = "${s.attempt.code} score=${"%.3f".format(s.score)} " +
+            "meanLp=${"%.3f".format(s.meanLogp)} lpPerSec=${"%.2f".format(s.logpPerSecond)} " +
+            "tokens=${s.attempt.tokenCount} words=${s.attempt.wordCount} " +
+            "damage=${s.attempt.damage} signs=${"%.2f".format(s.signs)} cov=${"%.2f".format(s.coverage)}"
+        val a = if (decision.winner.attempt.code == "fa") decision.winner else decision.loser
+        val b = if (a === decision.winner) decision.loser else decision.winner
+        return "auto-lang speechMs=$speechMs prior=$prior ${fmt(a)} | ${fmt(b)} " +
+            "winner=${decision.winner.attempt.code} margin=${"%.3f".format(decision.margin)} " +
+            "usedPrior=${decision.usedPrior} absMargin=${"%.3f".format(abs(decision.margin))} " +
+            "logSpeech=${"%.2f".format(ln(max(1.0, speechMs / 1000.0)))}"
+    }
+}

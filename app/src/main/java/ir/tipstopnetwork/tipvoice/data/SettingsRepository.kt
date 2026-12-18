@@ -92,6 +92,16 @@ class SettingsRepository(
                 migrated = prefs[AutoHideBubblePreference.KEY_MIGRATED] ?: false
             ),
             vadAutoStopEnabled = prefs[KEY_VAD_AUTO_STOP] ?: true,
+            // Migration: installs before 0.1.15 have no mode key; derive it from the locked
+            // dedicated profile so their manual language is kept exactly.
+            dictationLanguageMode = DictationLanguageMode.fromStored(prefs[KEY_DICTATION_MODE])
+                ?: when (DictationLanguageSwitch.currentCode(profiles, activeProfile?.id)) {
+                    "az" -> DictationLanguageMode.AZERBAIJANI
+                    else -> DictationLanguageMode.PERSIAN
+                },
+            autoLanguagePrior = prefs[KEY_AUTO_PRIOR]?.takeIf { DictationLanguageSwitch.isSupported(it) }
+                ?: DictationLanguageSwitch.currentCode(profiles, activeProfile?.id) ?: "fa",
+            adaptiveEndpointEnabled = prefs[KEY_ADAPTIVE_ENDPOINT] ?: true,
             trailingSilenceMs = ir.tipstopnetwork.tipvoice.audio.EnergyVad.resolveTrailingSilenceMs(
                 storedMs = prefs[KEY_TRAILING_SILENCE_MS],
                 defaultMigrated = prefs[KEY_TRAILING_SILENCE_DEFAULT_MIGRATED] ?: false
@@ -239,8 +249,55 @@ class SettingsRepository(
             prefs[KEY_LANGUAGES] = Languages.encode(setOf(code))
             prefs[KEY_LANGUAGE] = Languages.optionFor(setOf(code)).code
             prefs[KEY_PROFILE_LANGS_MIGRATED] = true
+            prefs[KEY_DICTATION_MODE] = code
+            // A manual choice is also the prior for automatic mode / live preview.
+            prefs[KEY_AUTO_PRIOR] = code
         }
         return result?.let { r -> r.profiles.firstOrNull { it.id == r.activeProfileId } }
+    }
+
+    /**
+     * Three-way dictation language (0.1.15): locked fa, locked az, or automatic fa/az.
+     * Automatic keeps both dedicated profiles enabled and the prior language active for the
+     * provisional live preview. Callers must check both packs are installed first and tell
+     * the user transparently when one is missing.
+     */
+    suspend fun setDictationLanguageMode(mode: DictationLanguageMode): ServerProfile? {
+        if (mode != DictationLanguageMode.AUTO_FA_AZ) return setDictationLanguage(mode.stored)
+        var result: DictationLanguageSwitch.Result? = null
+        appContext.dataStore.edit { prefs ->
+            val current = decodeProfiles(prefs[KEY_PROFILES])
+                .ifEmpty { listOf(defaultPersianProfile()) }
+            val prior = prefs[KEY_AUTO_PRIOR]?.takeIf { DictationLanguageSwitch.isSupported(it) }
+                ?: DictationLanguageSwitch.currentCode(current, prefs[KEY_ACTIVE_PROFILE_ID]) ?: "fa"
+            val switched = DictationLanguageSwitch.switchAuto(current, prior)
+            result = switched
+            prefs[KEY_PROFILES] = json.encodeToString(switched.profiles)
+            prefs[KEY_ACTIVE_PROFILE_ID] = switched.activeProfileId
+            prefs[KEY_LANGUAGES] = Languages.encode(setOf("fa", "az"))
+            prefs[KEY_LANGUAGE] = LanguageOption.AUTO.code
+            prefs[KEY_PROFILE_LANGS_MIGRATED] = true
+            prefs[KEY_DICTATION_MODE] = DictationLanguageMode.AUTO_FA_AZ.stored
+            prefs[KEY_AUTO_PRIOR] = prior
+        }
+        return result?.let { r -> r.profiles.firstOrNull { it.id == r.activeProfileId } }
+    }
+
+    /** Remember the detected language as next time's live-preview prior (automatic mode only). */
+    suspend fun setAutoLanguagePrior(code: String) {
+        if (!DictationLanguageSwitch.isSupported(code)) return
+        appContext.dataStore.edit { prefs ->
+            if (prefs[KEY_DICTATION_MODE] != DictationLanguageMode.AUTO_FA_AZ.stored) return@edit
+            prefs[KEY_AUTO_PRIOR] = code
+            val current = decodeProfiles(prefs[KEY_PROFILES])
+            DictationLanguageSwitch.profileFor(current, code)?.let { profile ->
+                if (profile.enabled) prefs[KEY_ACTIVE_PROFILE_ID] = profile.id
+            }
+        }
+    }
+
+    suspend fun setAdaptiveEndpointEnabled(enabled: Boolean) {
+        appContext.dataStore.edit { it[KEY_ADAPTIVE_ENDPOINT] = enabled }
     }
 
     /**
@@ -621,6 +678,9 @@ class SettingsRepository(
         private val KEY_DICTIONARY = stringPreferencesKey("dictionary_terms")
         private val KEY_SNIPPETS = stringPreferencesKey("snippets")
         private val KEY_VAD_AUTO_STOP = booleanPreferencesKey("vad_auto_stop")
+        private val KEY_DICTATION_MODE = stringPreferencesKey("dictation_language_mode")
+        private val KEY_AUTO_PRIOR = stringPreferencesKey("auto_language_prior")
+        private val KEY_ADAPTIVE_ENDPOINT = booleanPreferencesKey("adaptive_endpoint")
         private val KEY_TRAILING_SILENCE_MS = intPreferencesKey("trailing_silence_ms")
         private val KEY_TRAILING_SILENCE_DEFAULT_MIGRATED =
             booleanPreferencesKey("trailing_silence_default_migrated_v2")

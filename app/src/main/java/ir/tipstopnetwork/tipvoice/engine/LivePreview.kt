@@ -11,13 +11,17 @@ internal data class LiveEvent(
     val words: List<AsrWord> = emptyList(),
     val open: List<AsrWord> = emptyList(),
     val tail: List<AsrWord> = emptyList(),
+    /** EOU events only: audio-session time (s) and end-of-utterance probability. */
+    val at: Double? = null,
+    val p: Float? = null,
 )
 
 /**
  * Accumulates tinyasr live-session events into the preview text shown while recording:
  * committed words (final, appended once) followed by the latest partial (`open` re-decode + `tail` streaming
  * words, replaced wholesale by every new partial). A `replace` event (paragraph formatting at finish) swaps all
- * committed words and drops the stale partial. `language` / `eou` events carry no text and are ignored.
+ * committed words and drops the stale partial. `language` events carry no text; `eou` events
+ * feed the adaptive endpoint hint (0.1.15) instead of being ignored.
  *
  * Stability rules (Telegram-style live text must not flicker or eat itself):
  * - **Overlap de-duplication.** A commit whose head repeats the tail of what is already committed (the
@@ -76,6 +80,36 @@ class LivePreview {
     val partialWordCount: Int
         get() = (committed.size + partial.size - shownSettledWordCount).coerceAtLeast(0)
 
+    /** Latest tinyasr end-of-utterance probability (p > 0.5: sentence ends), or null. */
+    var lastEouP: Float? = null
+        private set
+    /** Audio-session time (s) of the latest EOU event. */
+    var lastEouAtSec: Double? = null
+        private set
+    /** Wall-clock time of the latest native sentence commit (adaptive endpoint fallback:
+     *  the fa/az packs have no EOU head, verified by host smoke in 0.1.15). */
+    var lastCommitAtMs: Long? = null
+        private set
+
+    /**
+     * Adaptive-endpoint hint snapshot for the recorder. A fresh partial with new words
+     * after an EOU means speech resumed, so the EOU is cleared there (see applyPartial);
+     * the detector also invalidates on confirmed speech and by age.
+     */
+    fun endpointHint(nowMs: Long): ir.tipstopnetwork.tipvoice.audio.AdaptiveEndpoint.Hint =
+        ir.tipstopnetwork.tipvoice.audio.AdaptiveEndpoint.Hint(
+            eouP = lastEouP,
+            eouAtSec = lastEouAtSec,
+            committedWords = nativeCommittedWordCount,
+            stableWords = shownSettledWordCount,
+            partialWords = partialWordCount,
+            lastWord = (committed + partial).lastOrNull()?.text ?: "",
+            receivedAtMs = nowMs,
+            commitAgeMs = lastCommitAtMs?.let { nowMs - it },
+            finalPunctuation = (committed + partial).lastOrNull()?.text
+                ?.trimEnd()?.lastOrNull() in setOf('.', '؟', '!', '…', '?'),
+        )
+
     /**
      * Applies one JSON array of events as returned by a session push/finish and returns the new [text].
      * Null, blank or malformed input leaves the preview untouched.
@@ -91,6 +125,7 @@ class LivePreview {
                     when (event.type) {
                         "commit" -> {
                             appendCommitted(event.words)
+                            lastCommitAtMs = System.currentTimeMillis()
                             settledInBatch = true
                             // The commit may have absorbed (part of) the standing partial; drop the
                             // now-duplicated head so the words are not shown twice.
@@ -108,7 +143,11 @@ class LivePreview {
                             stableWordCount = maxOf(stableWordCount, committed.size)
                             settledInBatch = true
                         }
-                        // "language" / "eou" / anything unknown: no preview text.
+                        "eou" -> {
+                            lastEouP = event.p
+                            lastEouAtSec = event.at
+                        }
+                        // "language" / anything unknown: no preview text.
                         else -> Unit
                     }
                 }
@@ -122,6 +161,9 @@ class LivePreview {
         partial = emptyList()
         previousPartial = emptyList()
         stableWordCount = 0
+        lastEouP = null
+        lastEouAtSec = null
+        lastCommitAtMs = null
     }
 
     /** Appends only the part of [words] that does not repeat the committed tail. */
@@ -133,6 +175,12 @@ class LivePreview {
 
     private fun applyPartial(words: List<AsrWord>, settledInBatch: Boolean) {
         val candidate = stripCommittedOverlap(words)
+        // New partial words after an EOU: the speaker resumed; the old hint is stale.
+        if (candidate.size > partial.size) {
+            lastEouP = null
+            lastEouAtSec = null
+            lastCommitAtMs = null
+        }
         if (!settledInBatch && isSevereRegression(partial, candidate)) return
         previousPartial = partial
         partial = candidate

@@ -89,6 +89,10 @@ pub struct Word {
     pub start: f32,
     pub end: f32,
     pub join: bool,
+    /// TipVoice patch: summed token log-probability of this word and its token count
+    /// (0 when unknown, e.g. paragraph-model words). See native/tinyasr-tipvoice.patch.
+    pub logp: f32,
+    pub ntok: u32,
 }
 
 /// What recognition reports, in order.

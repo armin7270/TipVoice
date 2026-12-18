@@ -3,6 +3,8 @@ package ir.tipstopnetwork.tipvoice.text
 import ir.tipstopnetwork.tipvoice.audio.SilenceGuard
 import ir.tipstopnetwork.tipvoice.audio.WavEncoder
 import ir.tipstopnetwork.tipvoice.data.AppSettings
+import ir.tipstopnetwork.tipvoice.data.DictationLanguageMode
+import ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch
 import ir.tipstopnetwork.tipvoice.data.LanguageOption
 import ir.tipstopnetwork.tipvoice.data.Languages
 import ir.tipstopnetwork.tipvoice.data.ProfileRouting
@@ -25,7 +27,9 @@ sealed class PipelineResult {
         val rawText: String,
         val textAfterCleanup: String,
         val sttLatencyMs: Long,
-        val cleanupUsedFallback: Boolean = false
+        val cleanupUsedFallback: Boolean = false,
+        /** Winning dictation language ("fa"/"az") when known; drives the auto-mode prior. */
+        val detectedLanguageCode: String? = null
     ) : PipelineResult()
 
     data object NoSpeech : PipelineResult()
@@ -61,7 +65,10 @@ class DictationPipeline(
         // locked on-device profile, its finished transcript is the final text — cleanup,
         // style and Persian normalisation below still run exactly as for a fresh decode.
         val plan = ProfileRouting.plan(settings)
-        val lockedPackId = (plan as? RoutingPlan.Locked)?.profile
+        // Automatic fa/az never inserts the provisional live-final text: the buffered audio
+        // is re-decoded with both packs below and only the winner is finished/inserted.
+        val autoFaAz = settings.dictationLanguageMode == DictationLanguageMode.AUTO_FA_AZ
+        val lockedPackId = if (autoFaAz) null else (plan as? RoutingPlan.Locked)?.profile
             ?.takeIf { it.isOnDevice }?.packId
         if (FinalPassChoice.decide(liveFinal, lockedPackId, vad.originalMs.toLong()) ==
             FinalPassChoice.Decision.USE_LIVE_FINAL && liveFinal != null
@@ -111,6 +118,9 @@ class DictationPipeline(
         }
 
         val prompt = DictionarySnippetProcessor.buildSttPrompt(settings.dictionaryTerms)
+        if (settings.dictationLanguageMode == DictationLanguageMode.AUTO_FA_AZ) {
+            return routeFaAzAuto(wavBytes, speechDurationMs, settings, selectedTextForCommand, appPackage, secretsFor)
+        }
         return when (val plan = ProfileRouting.plan(settings)) {
             RoutingPlan.None ->
                 PipelineResult.Error("No profile set up. Download a language pack or add your server in TipVoice settings.")
@@ -139,6 +149,77 @@ class DictationPipeline(
                 secretsFor = secretsFor
             )
         }
+    }
+
+    /**
+     * Automatic Persian/Azerbaijani (0.1.15): decode the same buffered audio sequentially
+     * with both on-device packs, each restricted to its language, then let
+     * [AutoLanguageChoice] pick. Never two live sessions, never the live-final text.
+     * A missing pack is reported transparently instead of silently guessing.
+     */
+    private suspend fun routeFaAzAuto(
+        wavBytes: ByteArray,
+        speechDurationMs: Int,
+        settings: AppSettings,
+        selectedTextForCommand: String?,
+        appPackage: String?,
+        secretsFor: (String) -> ProfileSecrets
+    ): PipelineResult {
+        val faProfile = DictationLanguageSwitch.profileFor(settings.profiles, "fa")
+        val azProfile = DictationLanguageSwitch.profileFor(settings.profiles, "az")
+        if (faProfile == null || azProfile == null) {
+            return PipelineResult.Error(
+                "Automatic Persian/Turkish needs both language packs. " +
+                    "Choose Persian or Azerbaijani in TipVoice settings, or download the missing pack."
+            )
+        }
+        val engine = onDevice ?: return PipelineResult.Error("The on-device engine is not available.")
+        val started = System.currentTimeMillis()
+        val faResult = engine.transcribe(wavBytes, faProfile.packId, setOf("fa"))
+        val azResult = engine.transcribe(wavBytes, azProfile.packId, setOf("az"))
+        // Missing pack: say so, do not silently fall back to one language.
+        listOf(faResult, azResult).filterIsInstance<SttResult.Error>()
+            .firstOrNull { it.message.startsWith("Download the") }
+            ?.let { return PipelineResult.Error(it.message + " Automatic Persian/Turkish needs both packs installed.") }
+        val faSuccess = faResult as? SttResult.Success
+        val azSuccess = azResult as? SttResult.Success
+        if (faSuccess == null && azSuccess == null) {
+            val message = (faResult as? SttResult.Error)?.message
+                ?: (azResult as? SttResult.Error)?.message ?: "On-device transcription failed."
+            return PipelineResult.Error(message)
+        }
+        if (faSuccess == null || azSuccess == null) {
+            // One pack failed transiently (not a missing download): keep the dictation.
+            val only = faSuccess ?: azSuccess!!
+            val profile = if (faSuccess != null) faProfile else azProfile
+            ir.tipstopnetwork.tipvoice.data.LiveLog.add(
+                "asr", "auto-lang one-pack-failed winner=${profile.languageCodes.singleOrNull()}"
+            )
+            return finish(only.text, profile, secretsFor(profile.id), settings,
+                selectedTextForCommand, appPackage, System.currentTimeMillis() - started)
+        }
+        fun attempt(code: String, result: SttResult.Success): AutoLanguageChoice.Attempt {
+            val guard = TranscriptGuard.inspect(result.text, setOf(code), settings.transcriptGuard)
+            return AutoLanguageChoice.Attempt(
+                code = code, text = guard.text, logpSum = result.logpSum,
+                tokenCount = result.tokenCount, wordCount = result.wordCount, damage = guard.damage,
+            )
+        }
+        val decision = AutoLanguageChoice.choose(
+            attempt("fa", faSuccess), attempt("az", azSuccess),
+            speechMs = speechDurationMs.toLong(), prior = settings.autoLanguagePrior,
+        )
+        ir.tipstopnetwork.tipvoice.data.LiveLog.add(
+            "asr", AutoLanguageChoice.logLine(decision, speechDurationMs.toLong(), settings.autoLanguagePrior) +
+                " dualDecodeMs=${System.currentTimeMillis() - started}"
+        )
+        val winnerProfile = if (decision.winner.attempt.code == "az") azProfile else faProfile
+        val winnerRaw = if (decision.winner.attempt.code == "az") azSuccess.text else faSuccess.text
+        return finish(
+            raw = winnerRaw, profile = winnerProfile, secrets = secretsFor(winnerProfile.id),
+            settings = settings, selectedTextForCommand = selectedTextForCommand,
+            appPackage = appPackage, latencyMs = System.currentTimeMillis() - started,
+        )
     }
 
     private suspend fun routeAuto(
@@ -367,7 +448,9 @@ class DictationPipeline(
             rawText = rawText,
             textAfterCleanup = workingText,
             sttLatencyMs = latencyMs,
-            cleanupUsedFallback = fallbackUsed
+            cleanupUsedFallback = fallbackUsed,
+            detectedLanguageCode = profile.languageCodes.singleOrNull()
+                ?.takeIf { DictationLanguageSwitch.isSupported(it) } ?: language
         )
     }
 }

@@ -48,6 +48,11 @@ class AudioRecorder {
     val hasSpeechDetected: Boolean
         get() = vadDetector?.hasSpeech == true
 
+    /** Adaptive endpoint hint from the live session (ASR thread); detector stays the decider. */
+    fun updateEndpointHint(hint: AdaptiveEndpoint.Hint?) {
+        vadDetector?.updateEndpointHint(hint)
+    }
+
     @SuppressLint("MissingPermission")
     /**
      * @param onChunk optional live tap: called on the recording thread with each chunk after gain, as a fresh
@@ -64,7 +69,9 @@ class AudioRecorder {
         onAutoStop: () -> Unit,
         onError: (String) -> Unit,
         onChunk: ((FloatArray) -> Unit)? = null,
-        trailingSilenceMs: Int = EnergyVad.DEFAULT_TRAILING_SILENCE_MS
+        trailingSilenceMs: Int = EnergyVad.DEFAULT_TRAILING_SILENCE_MS,
+        adaptiveEndpointEnabled: Boolean = false,
+        autoLanguageMode: Boolean = false
     ): Boolean {
         if (!isRecordingFlag.compareAndSet(false, true)) return false
 
@@ -97,7 +104,9 @@ class AudioRecorder {
         val detector = if (vadAutoStop) {
             EnergyVad.AutoStopDetector(
                 energyThreshold = tuning.energyThreshold,
-                trailingSilenceMs = trailingSilenceMs
+                trailingSilenceMs = trailingSilenceMs,
+                adaptiveEnabled = adaptiveEndpointEnabled,
+                autoLanguageMode = autoLanguageMode
             )
         } else {
             null
@@ -283,7 +292,8 @@ class AudioRecorder {
                 "trailingActualMs=${s.trailingSilenceActualMs} " +
                 "lastSpeechToStopMs=${s.lastSpeechToStopMs} blipsIgnored=${s.blipsIgnored} " +
                 "blipMs=${s.blipMs} blipPeakRms=${s.blipPeakRms.toInt()} speechResumes=${s.speechResumes} " +
-                "softTailMs=${s.softTailMs} " +
+                "softTailMs=${s.softTailMs} requiredSilenceMs=${s.requiredSilenceMs} " +
+                "eouP=${"%.2f".format(s.eouP)} " +
                 "initialRms=${s.initialRms.toInt()} firstSpeechAtMs=${s.firstSpeechAtMs} " +
                 "noiseFloor=${s.noiseFloor.toInt()} noiseFloorStart=${s.noiseFloorStart.toInt()} " +
                 "noiseFloorPeak=${s.noiseFloorPeak.toInt()} " +

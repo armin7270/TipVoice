@@ -122,7 +122,10 @@ object EnergyVad {
         NONE,
 
         /** At least the minimum speech was heard, then the configured trailing silence. */
-        TRAILING_SILENCE
+        TRAILING_SILENCE,
+
+        /** Adaptive endpoint (0.1.15): EOU said the sentence is complete before the maximum wait. */
+        ADAPTIVE_EOU
     }
 
     /** Point-in-time VAD statistics; counts and levels only, safe to log. */
@@ -152,7 +155,11 @@ object EnergyVad {
         /** Milliseconds from recording start to the first confirmed speech frame; -1 if none. */
         val firstSpeechAtMs: Long = -1,
         /** Quiet-tail audio kept as speech instead of silence (soft sentence endings). */
-        val softTailMs: Long = 0
+        val softTailMs: Long = 0,
+        /** Silence actually required at the endpoint (adaptive may lower it below the maximum). */
+        val requiredSilenceMs: Int = 0,
+        /** Last EOU probability seen, -1 when none. Numbers only, safe to log. */
+        val eouP: Float = -1f
     )
 
     /**
@@ -176,8 +183,19 @@ object EnergyVad {
         private val minSpeechMs: Int = 300,
         val hangoverMs: Int = DETECTOR_HANGOVER_MS,
         private val noiseFactor: Double = DEFAULT_NOISE_FACTOR,
-        private val noiseEmaAlpha: Double = DEFAULT_NOISE_EMA_ALPHA
+        private val noiseEmaAlpha: Double = DEFAULT_NOISE_EMA_ALPHA,
+        /** Adaptive endpoint (0.1.15): [trailingSilenceMs] is the maximum wait. */
+        private val adaptiveEnabled: Boolean = false,
+        /** Automatic fa/az mode uses a more conservative adaptive floor. */
+        private val autoLanguageMode: Boolean = false
     ) {
+        @Volatile private var endpointHint: AdaptiveEndpoint.Hint? = null
+        private var lastRequiredSilenceMs: Int = trailingSilenceMs
+
+        /** Thread-safe: called from the ASR thread while recording runs on its own thread. */
+        fun updateEndpointHint(hint: AdaptiveEndpoint.Hint?) {
+            endpointHint = hint
+        }
         private var speechSamples = 0L
         private var silenceSamples = 0L
         private var silentSamplesAfterSpeech = 0L
@@ -253,7 +271,9 @@ object EnergyVad {
                 noiseFloorPeak = noiseFloorPeak,
                 thresholdPeak = thresholdPeak,
                 firstSpeechAtMs = firstSpeechAtMs,
-                softTailMs = samplesToMs(softTailSamples)
+                softTailMs = samplesToMs(softTailSamples),
+                requiredSilenceMs = lastRequiredSilenceMs,
+                eouP = endpointHint?.eouP ?: -1f
             )
 
         /**
@@ -354,6 +374,8 @@ object EnergyVad {
                 firstSpeechAtMs = samplesToMs((totalSamples - samples).coerceAtLeast(0))
             }
             speechSamples += samples
+            // Speech returned: any EOU hint from the previous pause is stale.
+            endpointHint = null
             silentSamplesAfterSpeech = 0
             hangoverSamplesLeft = msToSamples(hangoverMs)
             lastSpeechEndSample = totalSamples
@@ -371,8 +393,25 @@ object EnergyVad {
 
             if (!hasSpeech) return false
             silentSamplesAfterSpeech += frameLength
-            if (silentSamplesAfterSpeech >= msToSamples(trailingSilenceMs)) {
-                endpointReason = EndpointReason.TRAILING_SILENCE
+            val requiredMs = if (adaptiveEnabled) {
+                AdaptiveEndpoint.requiredSilenceMs(
+                    maxSilenceMs = trailingSilenceMs,
+                    hint = endpointHint,
+                    speechMs = speechMs,
+                    softTailActive = pendingSoftSamples > 0,
+                    autoLanguageMode = autoLanguageMode,
+                    nowMs = System.currentTimeMillis(),
+                )
+            } else {
+                trailingSilenceMs
+            }
+            lastRequiredSilenceMs = requiredMs
+            if (silentSamplesAfterSpeech >= msToSamples(requiredMs)) {
+                endpointReason = if (requiredMs < trailingSilenceMs) {
+                    EndpointReason.ADAPTIVE_EOU
+                } else {
+                    EndpointReason.TRAILING_SILENCE
+                }
                 return true
             }
             return false
@@ -421,6 +460,8 @@ object EnergyVad {
             pendingSoftSamples = 0
             softTailSamples = 0
             endpointReason = EndpointReason.NONE
+            endpointHint = null
+            lastRequiredSilenceMs = trailingSilenceMs
         }
 
         private fun msToSamples(ms: Int): Long = (sampleRate.toLong() * ms.coerceAtLeast(0)) / 1000

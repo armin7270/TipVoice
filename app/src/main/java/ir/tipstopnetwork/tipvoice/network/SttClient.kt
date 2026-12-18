@@ -22,7 +22,13 @@ sealed class SttResult {
         val text: String,
         val latencyMs: Long,
         val httpCode: Int = 200,
-        val detectedLanguage: String? = null
+        val detectedLanguage: String? = null,
+        /** On-device decode score (0.1.15 auto fa/az): summed token log-probability; null from servers. */
+        val logpSum: Double? = null,
+        val tokenCount: Int = 0,
+        val wordCount: Int = 0,
+        /** Milliseconds of audio decoded, for score normalisation. */
+        val audioMs: Long = 0,
     ) : SttResult()
     data class Error(val message: String, val httpCode: Int? = null, val latencyMs: Long = 0L) : SttResult()
 }

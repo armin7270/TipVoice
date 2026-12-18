@@ -1,3 +1,27 @@
+## TipVoice 0.1.15 — automatic fa/az + adaptive pause (device)
+
+1. First the manual Turkish test still owed from 0.1.14: select
+   ترکی آذربایجانی manually, dictate 2-3 Urmia Azerbaijani sentences, send
+   the log plus what you said and what was written.
+2. Update to 0.1.15. Settings → «زبان دیکته» must offer فارسی /
+   ترکی آذربایجانی / خودکار فارسی/ترکی. With both packs installed select
+   خودکار; long-press the bubble: the card must show the same three rows.
+3. In automatic mode dictate, alternating: a full Persian sentence, a full
+   Azerbaijani sentence, a short one (2-3 words) in each, and one mixed
+   Persian/Turkish sentence. Live text may show the previous language while
+   speaking (provisional); the inserted text must be the right language and
+   Azerbaijani must be Perso-Arabic script. Send the log (it has numeric
+   auto-lang scores, no text) plus what you said vs what was inserted.
+4. Adaptive pause: dictate a complete sentence and stop — insertion should
+   come after roughly 1.2-1.8 s of silence, not 3.3 s. Then dictate with a
+   thinking pause mid-sentence (end on «و» / «که», wait ~2 s, continue): it
+   must not cut you off. The log's vad line shows endpoint=adaptive_eou or
+   trailing_silence with requiredSilenceMs and eouP.
+5. Turn «مکث تطبیقی» off in Settings: behaviour must return to the fixed
+   maximum silence wait exactly as before.
+6. Accuracy (short/mixed/Urmia) and real latency are only proven by this
+   device test and log; do not judge from the build alone.
+
 ## TipVoice 0.1.14 — pack download mirrors + resume (device)
 
 1. Update to 0.1.14. Delete the tr-az pack first if installed (Settings →

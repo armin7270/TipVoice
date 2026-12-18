@@ -17,6 +17,14 @@ enum class LanguageOption(val code: String, val label: String) {
     }
 }
 
+/** Dictation language choice (0.1.15): locked Persian, locked Azerbaijani, or automatic fa/az. */
+enum class DictationLanguageMode(val stored: String) {
+    PERSIAN("fa"), AZERBAIJANI("az"), AUTO_FA_AZ("auto");
+    companion object {
+        fun fromStored(value: String?): DictationLanguageMode? = entries.firstOrNull { it.stored == value }
+    }
+}
+
 @Serializable
 data class Snippet(
     val trigger: String,
@@ -36,6 +44,12 @@ data class AppSettings(
     /** UI language code: fa (default) or en. */
     val uiLanguage: String = "fa",
     val vadAutoStopEnabled: Boolean = true,
+    /** Locked fa / locked az / automatic fa-az (both on-device packs). */
+    val dictationLanguageMode: DictationLanguageMode = DictationLanguageMode.PERSIAN,
+    /** In automatic mode: last manual/detected language ("fa" or "az"); live preview starts in it. */
+    val autoLanguagePrior: String = "fa",
+    /** Adaptive endpoint: tinyasr EOU may end a complete sentence before the maximum silence wait. */
+    val adaptiveEndpointEnabled: Boolean = true,
     /** Trailing silence (ms) before auto-stop/insert; see EnergyVad.DEFAULT_TRAILING_SILENCE_MS. */
     val trailingSilenceMs: Int = ir.tipstopnetwork.tipvoice.audio.EnergyVad.DEFAULT_TRAILING_SILENCE_MS,
     /**
@@ -67,6 +81,7 @@ data class AppSettings(
 
     /** Language hint sent to the speech server, or null to auto-detect. */
     val sttLanguageCode: String? get() {
+        if (dictationLanguageMode == DictationLanguageMode.AUTO_FA_AZ) return autoLanguagePrior
         val enabled = enabledProfiles
         return when {
             enabled.size == 1 -> enabled[0].languageHint ?: legacyLanguageHint()
@@ -77,6 +92,7 @@ data class AppSettings(
 
     /** Languages the user dictates in; empty means any. Union of enabled profiles when those exist. */
     val effectiveLanguages: Set<String> get() {
+        if (dictationLanguageMode == DictationLanguageMode.AUTO_FA_AZ) return setOf("fa", "az")
         val fromProfiles = enabledProfiles.flatMap { it.languageCodes }.toSet()
         if (fromProfiles.isNotEmpty()) return fromProfiles
         return languages.ifEmpty { setOfNotNull(language.code.ifEmpty { null }) }

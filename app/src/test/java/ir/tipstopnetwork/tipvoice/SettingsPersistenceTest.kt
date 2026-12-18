@@ -3,6 +3,7 @@ package ir.tipstopnetwork.tipvoice
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import ir.tipstopnetwork.tipvoice.data.BubbleAppearance
+import ir.tipstopnetwork.tipvoice.data.DictationLanguageMode
 import ir.tipstopnetwork.tipvoice.data.SettingsRepository
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -51,6 +52,33 @@ class SettingsPersistenceTest {
     @Test
     fun autoHideBubbleDefaultsOn() = runBlocking {
         assertEquals(true, repo.getSettings().autoHideBubble)
+    }
+
+    @Test
+    fun dictationModePriorAndAdaptivePersist() = runBlocking {
+        val r = repo
+        // Defaults: locked Persian (migration), prior fa, adaptive on.
+        assertEquals(DictationLanguageMode.PERSIAN, r.getSettings().dictationLanguageMode)
+        assertEquals(true, r.getSettings().adaptiveEndpointEnabled)
+        r.setDictationLanguage("az")
+        assertEquals(DictationLanguageMode.AZERBAIJANI, r.getSettings().dictationLanguageMode)
+        assertEquals("az", r.getSettings().autoLanguagePrior)
+        r.setDictationLanguageMode(DictationLanguageMode.AUTO_FA_AZ)
+        var s = r.getSettings()
+        assertEquals(DictationLanguageMode.AUTO_FA_AZ, s.dictationLanguageMode)
+        assertEquals("az", s.autoLanguagePrior)
+        assertEquals(2, s.enabledProfiles.count { it.isOnDevice })
+        r.setAutoLanguagePrior("fa")
+        s = r.getSettings()
+        assertEquals("fa", s.autoLanguagePrior)
+        assertEquals(DictationLanguageMode.AUTO_FA_AZ, s.dictationLanguageMode)
+        r.setAdaptiveEndpointEnabled(false)
+        assertEquals(false, r.getSettings().adaptiveEndpointEnabled)
+        // Manual switch leaves automatic mode and becomes the prior.
+        r.setDictationLanguage("fa")
+        s = r.getSettings()
+        assertEquals(DictationLanguageMode.PERSIAN, s.dictationLanguageMode)
+        assertEquals("fa", s.autoLanguagePrior)
     }
 
     @Test

@@ -840,6 +840,8 @@ impl ParaState {
                     start,
                     end: start,
                     join: true,
+                    logp: 0.0,
+                    ntok: 0,
                 });
                 for (wi, mut w) in sp.into_iter().enumerate() {
                     if wi == 0 {
@@ -957,6 +959,8 @@ impl TinyPar {
                     start: st,
                     end: st,
                     join: true,
+                    logp: 0.0,
+                    ntok: 0,
                 });
                 for (wi, mut w) in ws.into_iter().enumerate() {
                     if wi == 0 {
@@ -1034,7 +1038,7 @@ mod tests {
         let m = TinyPar::from_bytes(&bytes).expect("load TPAR4");
         let mk = |s: &str| -> Vec<Word> {
             s.split_whitespace()
-                .map(|w| Word { text: String::from(w), start: 0.0, end: 0.1, join: false })
+                .map(|w| Word { text: String::from(w), start: 0.0, end: 0.1, join: false, logp: 0.0, ntok: 0 })
                 .collect()
         };
         // Simulate a long speech where piece 4 is cut mid-sentence after "вы" (no terminal punctuation)

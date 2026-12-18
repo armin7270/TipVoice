@@ -1,0 +1,141 @@
+diff --git a/native/tinyasr/src/ffi.rs b/native/tinyasr/src/ffi.rs
+index 41c1a5b..2189b83 100644
+--- a/native/tinyasr/src/ffi.rs
++++ b/native/tinyasr/src/ffi.rs
+@@ -83,6 +83,10 @@ fn words(ws: &[Word], o: &mut String) {
+         o.push_str("{\"text\":");
+         esc(&w.text, o);
+         o.push_str(&format!(",\"start\":{:.2},\"end\":{:.2}", w.start, w.end));
++        // TipVoice patch: word score for auto language choice (see native/tinyasr-tipvoice.patch).
++        if w.ntok > 0 {
++            o.push_str(&format!(",\"lp\":{:.3},\"nt\":{}", w.logp, w.ntok));
++        }
+         o.push_str(if w.join { ",\"join\":true}" } else { "}" });
+     }
+     o.push(']');
+diff --git a/native/tinyasr/src/file.rs b/native/tinyasr/src/file.rs
+index 75f99ec..d22d5fb 100644
+--- a/native/tinyasr/src/file.rs
++++ b/native/tinyasr/src/file.rs
+@@ -86,7 +86,7 @@ impl<'m> Transcription<'m> {
+         if let Some(&(_, e)) = sp.last() {
+             self.last_end = e as f64;
+         }
+-        ws.into_iter().zip(sp).map(|(w, (start, end))| Word { text: show_quotes(w.w, &self.m.asr.langs[self.lang]), start, end, join: w.join }).collect()
++        ws.into_iter().zip(sp).map(|(w, (start, end))| Word { text: show_quotes(w.w, &self.m.asr.langs[self.lang]), start, end, join: w.join, logp: w.lpsum, ntok: w.ntok }).collect()
+     }
+ }
+ 
+diff --git a/native/tinyasr/src/lib.rs b/native/tinyasr/src/lib.rs
+index fddf6e3..563d4e5 100644
+--- a/native/tinyasr/src/lib.rs
++++ b/native/tinyasr/src/lib.rs
+@@ -89,6 +89,10 @@ pub struct Word {
+     pub start: f32,
+     pub end: f32,
+     pub join: bool,
++    /// TipVoice patch: summed token log-probability of this word and its token count
++    /// (0 when unknown, e.g. paragraph-model words). See native/tinyasr-tipvoice.patch.
++    pub logp: f32,
++    pub ntok: u32,
+ }
+ 
+ /// What recognition reports, in order.
+diff --git a/native/tinyasr/src/session.rs b/native/tinyasr/src/session.rs
+index 616d65e..9cc10b5 100644
+--- a/native/tinyasr/src/session.rs
++++ b/native/tinyasr/src/session.rs
+@@ -214,7 +214,7 @@ impl<'m> Session<'m> {
+         let mut ws: Vec<W> = ws.iter().zip(texts).map(|(w, text)| W { w: text, ..w.clone() }).collect();
+         ws = units(ws, self.m.asr.langs[self.lang].units);
+         let sp = spans(&ws, from, |f| usize::try_from(f - f0).ok().and_then(|i| self.vf.get(i).copied()));
+-        ws.into_iter().zip(sp).map(|(w, (start, end))| Word { text: show_quotes(w.w, &self.m.asr.langs[self.lang]), start, end, join: w.join }).collect()
++        ws.into_iter().zip(sp).map(|(w, (start, end))| Word { text: show_quotes(w.w, &self.m.asr.langs[self.lang]), start, end, join: w.join, logp: w.lpsum, ntok: w.ntok }).collect()
+     }
+ 
+     fn stream_words(&self) -> Vec<W> {
+@@ -321,7 +321,7 @@ impl<'m> Session<'m> {
+             w.text = close(&w.text, false, lang);
+         }
+         let mut key = String::new();
+-        for w in open.iter().chain([Word { text: "\0".into(), start: 0.0, end: 0.0, join: false }].iter()).chain(&tail) {
++        for w in open.iter().chain([Word { text: "\0".into(), start: 0.0, end: 0.0, join: false, logp: 0.0, ntok: 0 }].iter()).chain(&tail) {
+             key.push_str(&w.text);
+             key.push(' ');
+         }
+diff --git a/native/tinyasr/src/text.rs b/native/tinyasr/src/text.rs
+index 3d51974..42f1df3 100644
+--- a/native/tinyasr/src/text.rs
++++ b/native/tinyasr/src/text.rs
+@@ -18,6 +18,10 @@ pub struct W {
+     pub te: f64,
+     pub tw: f64,
+     pub lp: f32,
++    /// TipVoice patch: sum of token log-probabilities in this word and their count, so the host
++    /// can score a whole decode (auto Persian/Azerbaijani choice). See native/tinyasr-tipvoice.patch.
++    pub lpsum: f32,
++    pub ntok: u32,
+     pub ts: Vec<(usize, f64)>,
+     pub join: bool,
+ }
+@@ -40,8 +44,10 @@ pub fn words(pieces: &[String], tk: &[Token], t0: f64) -> Vec<W> {
+                     last.tw = t;
+                 }
+                 last.lp = k.logp;
++                last.lpsum += k.logp;
++                last.ntok += 1;
+             }
+-            _ => out.push(W { w: p.replace('▁', ""), t, te: t, tw: t, lp: k.logp, ts: alloc::vec![(0, t)], join: false }),
++            _ => out.push(W { w: p.replace('▁', ""), t, te: t, tw: t, lp: k.logp, lpsum: k.logp, ntok: 1, ts: alloc::vec![(0, t)], join: false }),
+         }
+     }
+     out.retain(|w| !w.w.is_empty());
+@@ -124,7 +130,7 @@ fn khmer_units(ws: Vec<W>) -> Vec<W> {
+             let (b0, b1) = (ch[x].0, ch[y - 1].0);
+             let end = if y < ch.len() { ch[y].0 } else { w.w.len() };
+             let (t, te) = (time(b0), time(b1));
+-            out.push(W { w: w.w[b0..end].into(), t, te, tw: te, lp: w.lp, ts: alloc::vec![(0, t)], join: k > 0 || w.join });
++            out.push(W { w: w.w[b0..end].into(), t, te, tw: te, lp: w.lp, lpsum: if k == 0 { w.lpsum } else { 0.0 }, ntok: if k == 0 { w.ntok } else { 0 }, ts: alloc::vec![(0, t)], join: k > 0 || w.join });
+         }
+     }
+     out
+@@ -160,7 +166,7 @@ fn char_units(w: W, out: &mut Vec<W>) {
+         let (b0, b1) = (ch[x].0, ch[y - 1].0);
+         let end = if y < ch.len() { ch[y].0 } else { w.w.len() };
+         let (t, te) = (time(b0), time(b1));
+-        out.push(W { w: w.w[b0..end].into(), t, te, tw: te, lp: w.lp, ts: alloc::vec![(0, t)], join: k > 0 || w.join });
++        out.push(W { w: w.w[b0..end].into(), t, te, tw: te, lp: w.lp, lpsum: if k == 0 { w.lpsum } else { 0.0 }, ntok: if k == 0 { w.ntok } else { 0 }, ts: alloc::vec![(0, t)], join: k > 0 || w.join });
+     }
+ }
+ 
+diff --git a/native/tinyasr/src/tinypar.rs b/native/tinyasr/src/tinypar.rs
+index b0e0b47..9ff9791 100644
+--- a/native/tinyasr/src/tinypar.rs
++++ b/native/tinyasr/src/tinypar.rs
+@@ -840,6 +840,8 @@ impl ParaState {
+                     start,
+                     end: start,
+                     join: true,
++                    logp: 0.0,
++                    ntok: 0,
+                 });
+                 for (wi, mut w) in sp.into_iter().enumerate() {
+                     if wi == 0 {
+@@ -957,6 +959,8 @@ impl TinyPar {
+                     start: st,
+                     end: st,
+                     join: true,
++                    logp: 0.0,
++                    ntok: 0,
+                 });
+                 for (wi, mut w) in ws.into_iter().enumerate() {
+                     if wi == 0 {
+@@ -1034,7 +1038,7 @@ mod tests {
+         let m = TinyPar::from_bytes(&bytes).expect("load TPAR4");
+         let mk = |s: &str| -> Vec<Word> {
+             s.split_whitespace()
+-                .map(|w| Word { text: String::from(w), start: 0.0, end: 0.1, join: false })
++                .map(|w| Word { text: String::from(w), start: 0.0, end: 0.1, join: false, logp: 0.0, ntok: 0 })
+                 .collect()
+         };
+         // Simulate a long speech where piece 4 is cut mid-sentence after "вы" (no terminal punctuation)

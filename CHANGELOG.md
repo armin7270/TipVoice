@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.1.15 (2026-12-19)
+
+Automatic Persian/Azerbaijani dictation and a shorter, adaptive pause. Armin
+asked for both after the 0.1.14 log showed dictation waiting the full 3.0 s
+silence (~3.3 s perceived) and a Turkish sentence typed with the Persian model.
+
+- Three dictation-language modes: Persian, Azerbaijani Turkish (Perso-Arabic
+  script), and automatic Persian/Turkish. Automatic needs both packs (en-fa +
+  tr-az); a missing pack is announced transparently instead of silently
+  guessing. Live text is provisional in the prior (last manual/detected)
+  language; at the end the buffered audio is re-decoded sequentially with both
+  packs, each restricted to its language — never two live sessions, never the
+  live-final text inserted. The winner is picked by combined scoring
+  (normalised native logp, speech coverage, transcript damage, linguistic
+  signs, weak prior, conservative margin) and only the winner's cleanup runs:
+  Azerbaijani output stays Perso-Arabic, Persian cleanup never touches it.
+  Numeric calibration logging only, never user text. Manual switch and bubble
+  long-press remain. Accuracy for short/mixed/Urmia-dialect sentences is only
+  proven by Armin's device test.
+- Native: vendored tinyasr gains a documented, reapplicable patch
+  (native/tinyasr-tipvoice.patch) exporting each word's summed token
+  log-probability and token count to Kotlin.
+- Adaptive endpoint: tinyasr's end-of-utterance signal (previously ignored)
+  may end a complete, stable sentence after ~1.2 s of silence (~1.5 s in
+  automatic mode), ~1.8 s at medium confidence. Host smoke with the real
+  packs proved neither en-fa nor tr-az carries tinyasr's EOU head, so the
+  policy also accepts the equivalent native sentence commit (stable text,
+  nothing open; final punctuation takes the fast floor). Incomplete endings, soft
+  tails, unstable partials and short speech still wait up to the user's
+  maximum. Returning speech invalidates the hint. The setting is now
+  «حداکثر مهلت سکوت» (maximum silence wait, default 3.0 s) with a switch to
+  disable adaptive endpointing and restore the old behaviour exactly.
+- No new permissions; Play Protect fixes (0.1.12), bubble/insert/update and
+  the 0.1.14 pack downloader are untouched.
+
 ## 0.1.14 (2026-12-18)
 
 Pack downloads were very slow on Armin's Iranian internet. Root cause: every

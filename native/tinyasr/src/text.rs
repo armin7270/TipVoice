@@ -18,6 +18,10 @@ pub struct W {
     pub te: f64,
     pub tw: f64,
     pub lp: f32,
+    /// TipVoice patch: sum of token log-probabilities in this word and their count, so the host
+    /// can score a whole decode (auto Persian/Azerbaijani choice). See native/tinyasr-tipvoice.patch.
+    pub lpsum: f32,
+    pub ntok: u32,
     pub ts: Vec<(usize, f64)>,
     pub join: bool,
 }
@@ -40,8 +44,10 @@ pub fn words(pieces: &[String], tk: &[Token], t0: f64) -> Vec<W> {
                     last.tw = t;
                 }
                 last.lp = k.logp;
+                last.lpsum += k.logp;
+                last.ntok += 1;
             }
-            _ => out.push(W { w: p.replace('▁', ""), t, te: t, tw: t, lp: k.logp, ts: alloc::vec![(0, t)], join: false }),
+            _ => out.push(W { w: p.replace('▁', ""), t, te: t, tw: t, lp: k.logp, lpsum: k.logp, ntok: 1, ts: alloc::vec![(0, t)], join: false }),
         }
     }
     out.retain(|w| !w.w.is_empty());
@@ -124,7 +130,7 @@ fn khmer_units(ws: Vec<W>) -> Vec<W> {
             let (b0, b1) = (ch[x].0, ch[y - 1].0);
             let end = if y < ch.len() { ch[y].0 } else { w.w.len() };
             let (t, te) = (time(b0), time(b1));
-            out.push(W { w: w.w[b0..end].into(), t, te, tw: te, lp: w.lp, ts: alloc::vec![(0, t)], join: k > 0 || w.join });
+            out.push(W { w: w.w[b0..end].into(), t, te, tw: te, lp: w.lp, lpsum: if k == 0 { w.lpsum } else { 0.0 }, ntok: if k == 0 { w.ntok } else { 0 }, ts: alloc::vec![(0, t)], join: k > 0 || w.join });
         }
     }
     out
@@ -160,7 +166,7 @@ fn char_units(w: W, out: &mut Vec<W>) {
         let (b0, b1) = (ch[x].0, ch[y - 1].0);
         let end = if y < ch.len() { ch[y].0 } else { w.w.len() };
         let (t, te) = (time(b0), time(b1));
-        out.push(W { w: w.w[b0..end].into(), t, te, tw: te, lp: w.lp, ts: alloc::vec![(0, t)], join: k > 0 || w.join });
+        out.push(W { w: w.w[b0..end].into(), t, te, tw: te, lp: w.lp, lpsum: if k == 0 { w.lpsum } else { 0.0 }, ntok: if k == 0 { w.ntok } else { 0 }, ts: alloc::vec![(0, t)], join: k > 0 || w.join });
     }
 }
 

@@ -18,6 +18,20 @@ class AsrTextTest {
         assertEquals(null to "", AsrText.parse("en"))
     }
 
+    @Test fun parseScoredAggregatesNativeWordScores() {
+        val parsed = AsrText.parseScored(
+            "az\n[{\"text\":\"mən\",\"lp\":-0.6,\"nt\":2},{\"text\":\"evə\",\"lp\":-0.9,\"nt\":3}]"
+        )
+        assertEquals("az", parsed.lang)
+        assertEquals("mən evə", parsed.text)
+        assertEquals(-1.5, parsed.logpSum, 0.001)
+        assertEquals(5, parsed.tokenCount)
+        assertEquals(2, parsed.wordCount)
+        // Old native builds without lp/nt still parse, score zero.
+        val old = AsrText.parseScored("fa\n[{\"text\":\"سلام\"}]")
+        assertEquals(0, old.tokenCount)
+    }
+
     @Test fun wavToFloatsReadsPcm16() {
         val wav = WavEncoder.encodePcm16ToWav(shortArrayOf(0, 16384, -32768))
         val f = AsrText.wavToFloats(wav)

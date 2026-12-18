@@ -83,6 +83,10 @@ fn words(ws: &[Word], o: &mut String) {
         o.push_str("{\"text\":");
         esc(&w.text, o);
         o.push_str(&format!(",\"start\":{:.2},\"end\":{:.2}", w.start, w.end));
+        // TipVoice patch: word score for auto language choice (see native/tinyasr-tipvoice.patch).
+        if w.ntok > 0 {
+            o.push_str(&format!(",\"lp\":{:.3},\"nt\":{}", w.logp, w.ntok));
+        }
         o.push_str(if w.join { ",\"join\":true}" } else { "}" });
     }
     o.push(']');

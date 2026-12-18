@@ -35,6 +35,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import ir.tipstopnetwork.tipvoice.TipVoiceApp
 import ir.tipstopnetwork.tipvoice.data.BubbleAppearance
+import ir.tipstopnetwork.tipvoice.data.DictationLanguageMode
 import ir.tipstopnetwork.tipvoice.data.DictationStart
 import ir.tipstopnetwork.tipvoice.data.HoldGesture
 import ir.tipstopnetwork.tipvoice.MainActivity
@@ -495,8 +496,16 @@ class FloatingBubbleService : Service() {
             // mid-recording so a take is never corrupted.
             val currentLang = ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch
                 .currentCode(settings.profiles, settings.activeProfileId)
-            listOf("fa" to "فارسی", "az" to "ترکی آذربایجانی (خط فارسی)").forEach { (code, label) ->
-                val selected = code == currentLang
+            listOf(
+                "fa" to "فارسی",
+                "az" to "ترکی آذربایجانی (خط فارسی)",
+                "auto" to "خودکار فارسی/ترکی",
+            ).forEach { (code, label) ->
+                val selected = if (code == "auto") {
+                    settings.dictationLanguageMode == DictationLanguageMode.AUTO_FA_AZ
+                } else {
+                    settings.dictationLanguageMode != DictationLanguageMode.AUTO_FA_AZ && code == currentLang
+                }
                 val row = TextView(this@FloatingBubbleService).apply {
                     text = if (selected) "✓ $label" else "   $label"
                     setTextColor(if (selected) hd.textPrimary.toArgb() else hd.textSecondary.toArgb())
@@ -510,11 +519,25 @@ class FloatingBubbleService : Service() {
                             return@setOnClickListener
                         }
                         serviceScope.launch {
+                            val store = (application as TipVoiceApp).packStore
+                            fun installed(packId: String) = store.statusOf(packId) is
+                                ir.tipstopnetwork.tipvoice.engine.PackStatus.Installed
+                            if (code == "auto") {
+                                // Automatic needs both packs; say so instead of silently guessing.
+                                val faOk = installed(ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.PERSIAN_PACK_ID)
+                                val azOk = installed(ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.AZERBAIJANI_PACK_ID)
+                                if (!faOk || !azOk) {
+                                    showToast("حالت خودکار هر دو پک فارسی و ترکی را می‌خواهد؛ اول پکِ نیست را دانلود کن.")
+                                    openLanguagePacks()
+                                } else {
+                                    repo.setDictationLanguageMode(DictationLanguageMode.AUTO_FA_AZ)
+                                    showToast("زبان دیکته: $label")
+                                }
+                                return@launch
+                            }
                             val profile = repo.setDictationLanguage(code)
                             val packId = ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.packFor(code)
-                            val installed = (application as TipVoiceApp).packStore.statusOf(packId) is
-                                ir.tipstopnetwork.tipvoice.engine.PackStatus.Installed
-                            if (profile != null && !installed) {
+                            if (profile != null && !installed(packId)) {
                                 showToast("زبان انتخاب شد؛ اول پکش را دانلود کن.")
                                 openLanguagePacks()
                             } else {
@@ -680,9 +703,7 @@ class FloatingBubbleService : Service() {
                 if (snap.bubbleState == BubbleState.IDLE) {
                     // Readiness is the normal state: model loaded and next live session
                     // pre-created before any tap, refreshed whenever settings/profile change.
-                    settings.activeProfile?.takeIf { it.isOnDevice && it.packId.isNotEmpty() }?.let {
-                        (application as TipVoiceApp).onDeviceEngine.warmUp(it.packId, it.languageCodes)
-                    }
+                    warmEngineFor(settings)
                 }
                 applyAppearance(settings.bubble)
                 holdToTalk = settings.holdToTalk
@@ -791,8 +812,25 @@ class FloatingBubbleService : Service() {
 
             // Live preview only when the active profile transcribes on-device. Started before the recorder so
             // its queued session setup precedes the first audio chunk; failure just means no preview card.
+            if (settings.dictationLanguageMode == DictationLanguageMode.AUTO_FA_AZ) {
+                val store = (application as TipVoiceApp).packStore
+                val faOk = store.statusOf(ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.PERSIAN_PACK_ID) is
+                    ir.tipstopnetwork.tipvoice.engine.PackStatus.Installed
+                val azOk = store.statusOf(ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.AZERBAIJANI_PACK_ID) is
+                    ir.tipstopnetwork.tipvoice.engine.PackStatus.Installed
+                if (!faOk || !azOk) {
+                    showToast("حالت خودکار هر دو پک فارسی و ترکی را می‌خواهد؛ اول پکِ نیست را دانلود کن.")
+                    openLanguagePacks()
+                    return@launch
+                }
+            }
             val activeProfile = settings.activeProfile
-            recordingAzerbaijani = activeProfile?.languageCodes == setOf("az")
+            // Automatic mode: live preview is provisional, in the prior language.
+            recordingAzerbaijani = if (settings.dictationLanguageMode == DictationLanguageMode.AUTO_FA_AZ) {
+                settings.autoLanguagePrior == "az"
+            } else {
+                activeProfile?.languageCodes == setOf("az")
+            }
             val engine = if (activeProfile != null && activeProfile.isOnDevice && activeProfile.packId.isNotEmpty() &&
                 !audioRecorder.isRecording
             ) {
@@ -804,19 +842,25 @@ class FloatingBubbleService : Service() {
                 liveEngine = engine
                 livePreviewActive = true
                 val generation = ++liveGeneration
-                engine.startLive(activeProfile.packId, activeProfile.languageCodes) { text, stableChars ->
-                    mainHandler.post {
-                        if (livePreviewActive && generation == liveGeneration) {
-                            showLivePreview(text, stableChars)
+                engine.startLive(
+                    activeProfile.packId, activeProfile.languageCodes,
+                    onPreview = { text, stableChars ->
+                        mainHandler.post {
+                            if (livePreviewActive && generation == liveGeneration) {
+                                showLivePreview(text, stableChars)
+                            }
                         }
-                    }
-                }
+                    },
+                    onHint = { hint -> audioRecorder.updateEndpointHint(hint) },
+                )
             }
 
             val started = audioRecorder.start(
                 scope = serviceScope,
                 vadAutoStop = settings.vadAutoStopEnabled,
                 trailingSilenceMs = settings.trailingSilenceMs,
+                adaptiveEndpointEnabled = settings.adaptiveEndpointEnabled,
+                autoLanguageMode = settings.dictationLanguageMode == DictationLanguageMode.AUTO_FA_AZ,
                 tuning = settings.audio,
                 onAutoStop = {
                     mainHandler.post {
@@ -937,9 +981,16 @@ class FloatingBubbleService : Service() {
                 ir.tipstopnetwork.tipvoice.text.PersianTextCleaner.clean(liveGuarded)
             }
             val finalChars = (result as? PipelineResult.Success)?.finalText?.length ?: 0
-            val chosen = ir.tipstopnetwork.tipvoice.text.FinalTextChoice.choose(
-                (result as? PipelineResult.Success)?.finalText.orEmpty(), liveCleaned
-            )
+            // Automatic fa/az: the live text is provisional prior-language text and must
+            // never override the dual-decode winner. It only rescues a failed pipeline.
+            val autoMode = settings.dictationLanguageMode == DictationLanguageMode.AUTO_FA_AZ
+            val chosen = if (autoMode && result is PipelineResult.Success) {
+                result.finalText
+            } else {
+                ir.tipstopnetwork.tipvoice.text.FinalTextChoice.choose(
+                    (result as? PipelineResult.Success)?.finalText.orEmpty(), liveCleaned
+                )
+            }
             if (chosen != (result as? PipelineResult.Success)?.finalText && chosen.isNotBlank()) {
                 LiveLog.add("dictation", "final fallback to live text finalChars=$finalChars liveChars=${liveCleaned.length}")
                 result = PipelineResult.Success(chosen, lastLiveText, chosen, finalMs, cleanupUsedFallback = true)
@@ -959,6 +1010,10 @@ class FloatingBubbleService : Service() {
                 }
 
                 is PipelineResult.Success -> {
+                    // Next dictation's live preview starts in the detected language.
+                    if (autoMode) {
+                        result.detectedLanguageCode?.let { repo.setAutoLanguagePrior(it) }
+                    }
                     val insertStartedAt = android.os.SystemClock.elapsedRealtime()
                     val outcome = TipVoiceAccessibilityService.insertText(result.finalText)
                     val insertMs = android.os.SystemClock.elapsedRealtime() - insertStartedAt
@@ -993,9 +1048,26 @@ class FloatingBubbleService : Service() {
                 }
             }
             // Readiness for the next tap, prepared after insertion so it never delays this one.
-            settings.activeProfile?.takeIf { it.isOnDevice && it.packId.isNotEmpty() }?.let {
-                (application as TipVoiceApp).onDeviceEngine.warmUp(it.packId, it.languageCodes)
+            warmEngineFor(repo.getSettings())
+        }
+    }
+
+    /**
+     * Warms the active on-device profile; in automatic fa/az mode also loads the other
+     * pack's handle (no second live session) so the final dual decode is not cold.
+     */
+    private fun warmEngineFor(settings: ir.tipstopnetwork.tipvoice.data.AppSettings) {
+        val engine = (application as TipVoiceApp).onDeviceEngine
+        settings.activeProfile?.takeIf { it.isOnDevice && it.packId.isNotEmpty() }?.let {
+            engine.warmUp(it.packId, it.languageCodes)
+        }
+        if (settings.dictationLanguageMode == DictationLanguageMode.AUTO_FA_AZ) {
+            val otherPack = if (settings.autoLanguagePrior == "az") {
+                ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.PERSIAN_PACK_ID
+            } else {
+                ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.AZERBAIJANI_PACK_ID
             }
+            engine.warmPackOnly(otherPack)
         }
     }
 

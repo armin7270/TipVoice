@@ -23,7 +23,13 @@ fun interface OnDeviceTranscriber {
 }
 
 @Serializable
-data class AsrWord(val text: String, val start: Double = 0.0, val end: Double = 0.0, val join: Boolean = false)
+data class AsrWord(
+    val text: String, val start: Double = 0.0, val end: Double = 0.0, val join: Boolean = false,
+    /** Summed token log-probability of this word (native patch, 0.1.15); absent on old builds. */
+    val lp: Double = 0.0,
+    /** Token count behind [lp]. */
+    val nt: Int = 0,
+)
 
 /**
  * The live session's finished transcript: tinyasr commits are full-context re-decodes, and
@@ -64,10 +70,30 @@ object AsrText {
 
     /** Splits the native result "<lang>\n[words]" into the language code and the joined text. */
     fun parse(result: String): Pair<String?, String> {
+        val parsed = parseScored(result)
+        return parsed.lang to parsed.text
+    }
+
+    data class Parsed(
+        val lang: String?, val text: String,
+        val logpSum: Double, val tokenCount: Int, val wordCount: Int,
+    )
+
+    /** Like [parse], plus the decode score aggregated over the returned words. */
+    fun parseScored(result: String): Parsed {
         val nl = result.indexOf('\n')
-        if (nl < 0) return null to ""
+        if (nl < 0) return Parsed(null, "", 0.0, 0, 0)
         val lang = result.substring(0, nl).trim().ifEmpty { null }
-        return lang to join(result.substring(nl + 1))
+        val words = runCatching {
+            json.decodeFromString<List<AsrWord>>(result.substring(nl + 1))
+        }.getOrDefault(emptyList())
+        return Parsed(
+            lang = lang,
+            text = joinWords(words),
+            logpSum = words.sumOf { it.lp },
+            tokenCount = words.sumOf { it.nt },
+            wordCount = words.count { it.text.isNotBlank() },
+        )
     }
 
     /** 16-bit mono PCM WAV (44-byte header, as WavEncoder writes) to floats in [-1, 1]. */
@@ -115,6 +141,7 @@ class TinyAsrTranscriber(
     private var liveLanguages: Set<String> = emptySet()
     private var livePreview = LivePreview()
     private var liveOnPreview: ((String, Int) -> Unit)? = null
+    private var liveOnHint: ((ir.tipstopnetwork.tipvoice.audio.AdaptiveEndpoint.Hint) -> Unit)? = null
     private val liveQueuedPushes = AtomicInteger(0)
     private val liveQueuedPeak = AtomicInteger(0)
     /** Samples merged into native pushes this session; the live-final coverage check. */
@@ -185,15 +212,21 @@ class TinyAsrTranscriber(
                 val decodeStarted = System.currentTimeMillis()
                 val segments = segmentFloatsAtPauses(pcm)
                 var lang: String? = null
+                var logpSum = 0.0
+                var tokenCount = 0
+                var wordCount = 0
                 val parts = ArrayList<String>()
                 val segmentMs = ArrayList<Long>()
                 for (segment in segments) {
                     val segmentStarted = System.currentTimeMillis()
                     val raw = TinyAsrNative.nativeTranscribe(handle, segment, modelCodes, FINAL_BEAM)
                     segmentMs.add(System.currentTimeMillis() - segmentStarted)
-                    val (segLang, segText) = AsrText.parse(raw)
-                    if (lang == null) lang = segLang
-                    if (segText.isNotBlank()) parts.add(segText.trim())
+                    val parsed = AsrText.parseScored(raw)
+                    if (lang == null) lang = parsed.lang
+                    logpSum += parsed.logpSum
+                    tokenCount += parsed.tokenCount
+                    wordCount += parsed.wordCount
+                    if (parsed.text.isNotBlank()) parts.add(parsed.text.trim())
                 }
                 val decodeMs = System.currentTimeMillis() - decodeStarted
                 val text = parts.joinToString(" ")
@@ -203,10 +236,16 @@ class TinyAsrTranscriber(
                     "asr",
                     "final source=whole-decode reason=no-usable-live-final beam=$FINAL_BEAM " +
                         "segments=${segments.size} segmentMs=${segmentMs.joinToString(",")} " +
-                        "audioMs=${pcm.size * 1000 / 16_000} decodeMs=$decodeMs chars=${text.length}"
+                        "audioMs=${pcm.size * 1000 / 16_000} decodeMs=$decodeMs chars=${text.length} " +
+                        "logpSum=${"%.2f".format(logpSum)} tokens=$tokenCount words=$wordCount"
                 )
                 val appCode = lang?.let { m -> pack.languages.firstOrNull { it.modelCode.equals(m, true) }?.code ?: m.substringBefore('-') }
-                SttResult.Success(text = text, latencyMs = System.currentTimeMillis() - started, detectedLanguage = appCode)
+                SttResult.Success(
+                    text = text, latencyMs = System.currentTimeMillis() - started, detectedLanguage = appCode,
+                    logpSum = if (tokenCount > 0) logpSum else null,
+                    tokenCount = tokenCount, wordCount = wordCount,
+                    audioMs = pcm.size * 1000L / 16_000,
+                )
             } catch (e: Exception) {
                 SttResult.Error(e.message ?: "On-device transcription failed.")
             }
@@ -222,6 +261,25 @@ class TinyAsrTranscriber(
      */
     fun warmUp(packId: String, languages: Set<String>) {
         executor.execute { prepareStandbyLocked(packId, languages) }
+    }
+
+    /**
+     * Loads [packId]'s model handle only, without a live session (automatic fa/az: the
+     * second pack must be warm for the final dual decode, but there is only ever one
+     * live session — the prior language's).
+     */
+    fun warmPackOnly(packId: String) {
+        executor.execute {
+            try {
+                val pack = ModelPacks.find(packId) ?: return@execute
+                if (!TinyAsrNative.isAvailable || !store.isInstalled(pack)) return@execute
+                val started = System.currentTimeMillis()
+                handleFor(pack)
+                LiveLog.add("asr", "warmPack pack=$packId warmMs=${System.currentTimeMillis() - started}")
+            } catch (e: Throwable) {
+                // Warm-up only.
+            }
+        }
     }
 
     /**
@@ -280,7 +338,10 @@ class TinyAsrTranscriber(
      * Preview only and best-effort: an unknown/uninstalled pack, a missing native library or any native failure
      * silently leaves the preview off — [transcribe] (the final, inserted text) is unaffected either way.
      */
-    fun startLive(packId: String, languages: Set<String>, onPreview: (String, Int) -> Unit) {
+    fun startLive(
+        packId: String, languages: Set<String>, onPreview: (String, Int) -> Unit,
+        onHint: ((ir.tipstopnetwork.tipvoice.audio.AdaptiveEndpoint.Hint) -> Unit)? = null,
+    ) {
         executor.execute {
             closeLiveLocked()
             try {
@@ -315,6 +376,7 @@ class TinyAsrTranscriber(
                 liveLanguages = languages
                 livePreview = LivePreview()
                 liveOnPreview = onPreview
+                liveOnHint = onHint
                 livePushCount = 0
                 livePushTotalMs = 0
                 livePushMaxMs = 0
@@ -452,6 +514,8 @@ class TinyAsrTranscriber(
             if (text != before || livePreview.stableCharCount != beforeStable) {
                 liveOnPreview?.invoke(text, livePreview.stableCharCount)
             }
+            // Adaptive endpoint hint after every push (EOU may arrive without text change).
+            liveOnHint?.invoke(livePreview.endpointHint(System.currentTimeMillis()))
         } catch (e: Throwable) {
             closeLiveLocked()
         }
@@ -554,6 +618,7 @@ class TinyAsrTranscriber(
         livePackId = null
         liveFinishing = false
         liveOnPreview = null
+        liveOnHint = null
         livePreview.reset()
     }
 
@@ -593,7 +658,7 @@ class TinyAsrTranscriber(
         if (threads == 0) threads = TinyAsrNative.nativePinBigCores().coerceIn(1, 4)
         while (loaded.size >= maxLoaded) {
             // Never free the pack an open live session was created from; exceed the cap instead.
-            val oldest = loaded.keys.firstOrNull { it != livePackId } ?: break
+            val oldest = loaded.keys.firstOrNull { it != livePackId && it != standbyPackId } ?: break
             loaded.remove(oldest)?.let { TinyAsrNative.nativeFree(it) }
         }
         val handle = TinyAsrNative.nativeLoad(store.packFile(pack).path, store.vadFile.path, threads)

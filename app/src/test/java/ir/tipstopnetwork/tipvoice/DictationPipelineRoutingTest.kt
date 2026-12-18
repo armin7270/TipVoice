@@ -1,6 +1,10 @@
 package ir.tipstopnetwork.tipvoice
 
 import ir.tipstopnetwork.tipvoice.data.AppSettings
+import ir.tipstopnetwork.tipvoice.data.DictationLanguageMode
+import ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch
+import ir.tipstopnetwork.tipvoice.data.SpeechEngine
+import ir.tipstopnetwork.tipvoice.engine.OnDeviceTranscriber
 import ir.tipstopnetwork.tipvoice.data.AuthType
 import ir.tipstopnetwork.tipvoice.data.ProfileSecrets
 import ir.tipstopnetwork.tipvoice.data.ServerProfile
@@ -118,6 +122,61 @@ class DictationPipelineRoutingTest {
         assertEquals(2, fake.calls.size)
         assertEquals("verbose_json", fake.calls[0].responseFormat)
         assertEquals(null, fake.calls[1].responseFormat)
+    }
+
+    // ---- Automatic fa/az (0.1.15): sequential dual decode, winner only ----
+
+    private fun autoSettings(prior: String = "fa"): AppSettings {
+        val switched = DictationLanguageSwitch.switchAuto(emptyList(), prior)
+        return AppSettings(
+            profiles = switched.profiles, activeProfileId = switched.activeProfileId,
+            transcriptGuard = true,
+            dictationLanguageMode = DictationLanguageMode.AUTO_FA_AZ,
+            autoLanguagePrior = prior,
+        )
+    }
+
+    @Test fun autoModeDecodesBothPacksRestrictedAndPicksAzerbaijani() = runBlocking {
+        val calls = mutableListOf<Pair<String, Set<String>>>()
+        val engine = OnDeviceTranscriber { _, packId, langs ->
+            calls += packId to langs
+            if (packId == "tr-az") {
+                SttResult.Success("mən indi evə gedirəm və çox yaxşıdır", 10,
+                    detectedLanguage = "az", logpSum = -4.8, tokenCount = 16, wordCount = 7)
+            } else {
+                SttResult.Success("من خانه", 10,
+                    detectedLanguage = "fa", logpSum = -14.4, tokenCount = 8, wordCount = 2)
+            }
+        }
+        val result = DictationPipeline(onDevice = engine)
+            .processTrimmedWav(wav, speechDurationMs = 3_000, settings = autoSettings(),
+                secretsFor = { ProfileSecrets() }) as PipelineResult.Success
+        assertEquals(listOf("en-fa" to setOf("fa"), "tr-az" to setOf("az")), calls)
+        assertEquals("az", result.detectedLanguageCode)
+        // Azerbaijani winner is written in Perso-Arabic script, never Latin.
+        assertTrue(result.finalText.none { it in 'a'..'z' })
+    }
+
+    @Test fun autoModeMissingPackIsTransparentError() = runBlocking {
+        val engine = OnDeviceTranscriber { _, packId, _ ->
+            if (packId == "tr-az") SttResult.Error("Download the Azerbaijani language pack in TipVoice settings.")
+            else SttResult.Success("سلام دنیا امروز", 10, detectedLanguage = "fa",
+                logpSum = -2.0, tokenCount = 8, wordCount = 3)
+        }
+        val result = DictationPipeline(onDevice = engine)
+            .processTrimmedWav(wav, speechDurationMs = 2_000, settings = autoSettings(),
+                secretsFor = { ProfileSecrets() })
+        val error = result as PipelineResult.Error
+        assertTrue(error.message.contains("both packs"))
+    }
+
+    @Test fun switchAutoEnablesBothDedicatedProfilesWithPriorActive() {
+        val r = DictationLanguageSwitch.switchAuto(emptyList(), "az")
+        assertEquals(2, r.profiles.count { it.enabled && it.isOnDevice })
+        assertEquals(DictationLanguageSwitch.AZERBAIJANI_PROFILE_ID, r.activeProfileId)
+        val back = DictationLanguageSwitch.switch(r.profiles, "fa")
+        assertEquals(1, back.profiles.count { it.enabled })
+        assertEquals(SpeechEngine.ON_DEVICE, back.profiles.first { it.enabled }.engine)
     }
 
     private fun assertFalseLoop(text: String) {
