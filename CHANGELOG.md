@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.1.11 (2026-12-18)
+
+Branch 7 starts with offline audio-file transcription (Armin asked for the
+recommendation; server mode stays a later, separate decision). Branches 3 and 4
+closed on the 0.1.10 device log: a 26 s sentence with pauses did not cut, the
+3.0 s endpoint and monotonic stable head held, insert was clean, and Telegram
+and Firefox passed.
+
+- Files tab is now explicitly on-phone only: only enabled on-device profiles
+  are offered (Persian fa preselected from the en-fa pack), the picker takes
+  audio only via SAF with no broad storage access, and cleanup/server paths
+  are not offered in this branch. Nothing is uploaded.
+- Formats m4a, mp3, ogg, opus, wav, aac and flac decode through
+  MediaExtractor/MediaCodec (plain WAV directly) to 16 kHz mono, split at
+  pauses into at most 30 s pieces, and transcribe offline with the same
+  tinyasr engine; live segment text, real decode/transcribe progress, safe
+  cancel/resume, and editable output with copy, share and txt/Markdown/Word
+  export stay wired. Long files stream through a PCM file in chunks instead
+  of one giant in-memory WAV.
+- Clear Persian errors for empty, too-short, corrupt and unsupported files;
+  raw codec text and file paths never reach the UI. File diagnostics log only
+  format, duration, segment/char counts and timings — never the file name,
+  path or transcript text.
+- Local/virtual tests before release: generated samples in every format
+  decoded to 16 kHz mono at the right duration, empty/corrupt rejected,
+  short/silence/cancel/long-file (3 min, segmented) unit tests, plus the full
+  unit suite and native smoke in CI. Android MediaCodec itself and a real
+  voice note still need Armin's device test.
+
 ## 0.1.10 (2026-12-18)
 
 From Armin's 0.1.9 device log (branches 1 bubble, 3 voice/live text). Healthy behaviour

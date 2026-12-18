@@ -27,7 +27,6 @@ import ir.tipstopnetwork.tipvoice.files.FileJob
 import ir.tipstopnetwork.tipvoice.files.FileTranscriptionService
 import ir.tipstopnetwork.tipvoice.files.JobStatus
 import ir.tipstopnetwork.tipvoice.files.MdTimestamps
-import ir.tipstopnetwork.tipvoice.files.ProfileParagraphCleaner
 import ir.tipstopnetwork.tipvoice.files.TranscriptDoc
 import ir.tipstopnetwork.tipvoice.files.TranscriptExport
 import kotlinx.coroutines.Dispatchers
@@ -76,7 +75,8 @@ fun FilesTabRoute(
     val app = context.applicationContext as TipVoiceApp
     val store = app.fileJobStore
     val jobs by store.jobs.collectAsStateWithLifecycle()
-    val profiles = settings.enabledProfiles
+    // Branch 7 is offline file transcription on this phone; a server profile is a later, separate choice.
+    val profiles = settings.enabledProfiles.filter { it.isOnDevice }
     var uris by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var draft by remember { mutableStateOf<NewJobDraft?>(null) }
     val scope = rememberCoroutineScope()
@@ -84,8 +84,9 @@ fun FilesTabRoute(
     fun offer(list: List<Uri>) {
         if (list.isEmpty()) return
         uris = list
-        val active = settings.activeProfile?.takeIf { it.enabled } ?: profiles.firstOrNull()
-        draft = NewJobDraft(fileNames = list.map { displayName(context, it) }, profileId = active?.id, cleanup = false)
+        val active = settings.activeProfile?.takeIf { it.enabled && it.isOnDevice } ?: profiles.firstOrNull()
+        val language = if (active != null && "fa" in jobLanguageChoices(active)) "fa" else null
+        draft = NewJobDraft(fileNames = list.map { displayName(context, it) }, profileId = active?.id, language = language, cleanup = false)
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { picked ->
@@ -104,14 +105,13 @@ fun FilesTabRoute(
         jobs = jobs,
         profiles = profiles,
         draft = draft,
-        onAdd = { picker.launch(arrayOf("audio/*", "video/*", "application/ogg")) },
+        onAdd = { picker.launch(arrayOf("audio/*", "application/ogg")) },
         onOpen = { onOpenJob(it.id) },
         onDraftChange = { draft = it },
         onDraftDismiss = { draft = null },
         onDraftConfirm = {
             val d = draft ?: return@FilesScreen
             val profile = profiles.firstOrNull { it.id == d.profileId } ?: return@FilesScreen
-            val canClean = ProfileParagraphCleaner.canClean(profile)
             val sources = uris
             scope.launch {
                 val created = withContext(Dispatchers.IO) {
@@ -125,7 +125,7 @@ fun FilesTabRoute(
                             onDevice = profile.isOnDevice,
                             language = d.language,
                             guardLanguages = d.language?.let { setOf(it) } ?: profile.languageCodes.ifEmpty { settings.effectiveLanguages },
-                            cleanup = d.cleanup && canClean,
+                            cleanup = false, // offline branch: no cleanup model, nothing leaves the phone
                         )
                     }
                 }

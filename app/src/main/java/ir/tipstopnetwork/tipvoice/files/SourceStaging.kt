@@ -14,7 +14,7 @@ import java.util.UUID
 object SourceStaging {
     /** Copies [input] into [dir] and returns the new file's `file:` URI string. */
     fun stage(dir: File, input: InputStream, extension: String): String {
-        if (!dir.isDirectory && !dir.mkdirs()) throw IOException("Could not create the storage folder")
+        if (!dir.isDirectory && !dir.mkdirs()) throw FileErrors.storeFailed()
         val ext = extension.filter { it.isLetterOrDigit() }.take(8).ifEmpty { "bin" }
         val file = File(dir, "${UUID.randomUUID()}.$ext")
         try {

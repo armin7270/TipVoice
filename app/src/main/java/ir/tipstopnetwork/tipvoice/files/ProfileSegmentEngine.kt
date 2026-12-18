@@ -30,9 +30,9 @@ class ProfileSegmentEngine(
     override suspend fun transcribe(wav: ByteArray, job: FileJob): SttResult {
         val s = settings()
         val profile = s.profiles.firstOrNull { it.id == job.profileId }
-            ?: return SttResult.Error("The profile used for this job was removed. Pick another one and try again.")
+            ?: return SttResult.Error(FileErrors.profileRemoved())
         if (profile.isOnDevice) {
-            val engine = onDevice ?: return SttResult.Error("The on-device engine is not available.")
+            val engine = onDevice ?: return SttResult.Error(FileErrors.engineUnavailable())
             val langs = job.language?.let { setOf(it) } ?: profile.languageCodes
             return engine.transcribe(wav, profile.packId, langs)
         }

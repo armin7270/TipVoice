@@ -2,6 +2,7 @@
 package ir.tipstopnetwork.tipvoice.files
 
 import ir.tipstopnetwork.tipvoice.audio.WavEncoder
+import ir.tipstopnetwork.tipvoice.data.LiveLog
 import ir.tipstopnetwork.tipvoice.network.SttResult
 import ir.tipstopnetwork.tipvoice.text.PersianTextNormalizer
 import ir.tipstopnetwork.tipvoice.text.TranscriptGuard
@@ -41,6 +42,8 @@ class FileJobRunner(
 ) {
     suspend fun run(jobId: String) {
         var job = store.get(jobId) ?: return
+        val startedAt = System.currentTimeMillis()
+        LiveLog.add("file", "start format=${FileErrors.formatOf(job.sourceName)} onDevice=${job.onDevice} language=${job.language ?: "auto"}")
         try {
             val pcm = store.pcmFile(jobId)
             if (!job.prepared || !pcm.exists()) {
@@ -48,6 +51,8 @@ class FileJobRunner(
                 decoder.decode(job, pcm) { p -> store.update(jobId) { it.copy(decodeProgress = p) } }
                 currentCoroutineContext().ensureActive()
                 val totalSamples = pcm.length() / 2
+                if (totalSamples <= 0L) throw FileErrors.empty()
+                if (totalSamples < Pcm.RATE / 3) throw FileErrors.tooShort()
                 val spans = segmenterFor(job).splitEnergies(energiesOf(pcm), totalSamples)
                 job = store.update(jobId) {
                     it.copy(
@@ -55,6 +60,7 @@ class FileJobRunner(
                         segments = spans.map { s -> JobSegment(s.start, s.end) },
                     )
                 } ?: return
+                LiveLog.add("file", "decoded durationMs=${job.durationMs} segments=${job.segments.size}")
             }
             job = store.update(jobId) { it.copy(status = JobStatus.TRANSCRIBING, error = null) } ?: return
             RandomAccessFile(pcm, "r").use { raf ->
@@ -66,7 +72,7 @@ class FileJobRunner(
                         is SttResult.Success -> r.text
                         is SttResult.Error -> {
                             store.update(jobId) {
-                                it.copy(status = JobStatus.FAILED, error = "Piece ${index + 1} of ${job.segments.size}: ${r.message}")
+                                it.copy(status = JobStatus.FAILED, error = FileErrors.pieceFailed(index, job.segments.size, r.message))
                             }
                             return
                         }
@@ -79,6 +85,7 @@ class FileJobRunner(
                             if (i == index) s.copy(text = normalized, guarded = guard.isSuspicious) else s
                         })
                     } ?: return
+                    LiveLog.add("file", "segment done=${job.doneSegments}/${job.segments.size} chars=${normalized.length}")
                 }
             }
             if (job.cleanup && cleaner != null) {
@@ -92,15 +99,18 @@ class FileJobRunner(
                     } ?: return
                 }
             }
-            store.update(jobId) { it.copy(status = JobStatus.DONE, error = null) }
+            val done = store.update(jobId) { it.copy(status = JobStatus.DONE, error = null) }
+            LiveLog.add("file", "done durationMs=${done?.durationMs ?: job.durationMs} segments=${job.segments.size} chars=${job.segments.sumOf { it.text?.length ?: 0 }} elapsedMs=${System.currentTimeMillis() - startedAt}")
             store.releaseSource(job)
             // The decoded audio (about 115 MB per hour) is only needed to resume; free it once the text is done.
             pcm.delete()
         } catch (e: CancellationException) {
+            LiveLog.add("file", "cancelled done=${store.get(jobId)?.doneSegments ?: 0}/${store.get(jobId)?.segments?.size ?: 0} elapsedMs=${System.currentTimeMillis() - startedAt}")
             store.update(jobId) { if (it.status.isActive) it.copy(status = JobStatus.CANCELLED) else it }
             throw e
         } catch (e: Exception) {
-            store.update(jobId) { it.copy(status = JobStatus.FAILED, error = e.message ?: e.javaClass.simpleName) }
+            LiveLog.add("file", "failed format=${FileErrors.formatOf(job.sourceName)} error=${e.javaClass.simpleName} elapsedMs=${System.currentTimeMillis() - startedAt}")
+            store.update(jobId) { it.copy(status = JobStatus.FAILED, error = FileErrors.message(e)) }
         }
     }
 

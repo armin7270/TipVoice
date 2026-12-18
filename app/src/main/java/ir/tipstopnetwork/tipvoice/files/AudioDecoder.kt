@@ -26,9 +26,9 @@ object AudioDecoder {
                 try {
                     context.contentResolver.openInputStream(uri)
                 } catch (e: SecurityException) {
-                    throw IOException("TipVoice can no longer read this file. Add it again from the Files tab.", e)
+                    throw FileErrors.unreadable().apply { initCause(e) }
                 } catch (e: java.io.FileNotFoundException) {
-                    throw IOException("The file is no longer there. Add it again from the Files tab.", e)
+                    throw FileErrors.missing().apply { initCause(e) }
                 }
             },
             compressed = { decodeWithMediaCodec(context, uri, out, cancelled, progress) },
@@ -43,7 +43,7 @@ object AudioDecoder {
         open: () -> InputStream?, compressed: () -> Long, out: OutputStream,
         cancelled: () -> Boolean = { false }, progress: Progress = Progress {},
     ): Long {
-        val stream = open() ?: throw IOException("Could not open the file")
+        val stream = open() ?: throw FileErrors.unreadable()
         var wavSamples: Long? = null
         stream.use { input ->
             Pcm.readWavHeader(input)?.let { info -> wavSamples = decodeWavBody(input, info, out, cancelled, progress) }
@@ -85,7 +85,7 @@ object AudioDecoder {
             extractor.setDataSource(context, uri, null)
             val track = (0 until extractor.trackCount).firstOrNull {
                 extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
-            } ?: throw IOException("This file has no audio track")
+            } ?: throw FileErrors.noAudioTrack()
             extractor.selectTrack(track)
             val format = extractor.getTrackFormat(track)
             val mime = format.getString(MediaFormat.KEY_MIME)!!
@@ -103,7 +103,7 @@ object AudioDecoder {
             throw e
         } catch (e: Exception) {
             if (e is java.util.concurrent.CancellationException) throw e
-            throw IOException("This audio format could not be decoded on this phone (${e.message ?: e.javaClass.simpleName})", e)
+            throw FileErrors.unsupported().apply { initCause(e) }
         } finally {
             extractor.release()
         }
@@ -175,7 +175,7 @@ object AudioDecoder {
         val tmp = File(file.path + ".tmp")
         try {
             val n = tmp.outputStream().buffered(256 * 1024).use { decode(context, uri, it, cancelled, progress) }
-            if (!tmp.renameTo(file)) throw IOException("Could not store the decoded audio")
+            if (!tmp.renameTo(file)) throw FileErrors.storeFailed()
             return n
         } finally {
             tmp.delete()

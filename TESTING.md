@@ -1,3 +1,22 @@
+## TipVoice 0.1.11 — branch 7: offline audio-file transcription (device)
+
+1. Update to 0.1.11 (the app should announce it on open); confirm version
+   0.1.11. Open the «فایل‌ها» tab: it must say transcription runs on this
+   phone, offline, with nothing uploaded.
+2. Tap «رونویسی فایل صوتی», pick a real voice note (m4a/ogg/opus from a
+   messenger is ideal), keep the offline Persian profile and fa language,
+   tap «شروع». Watch decode progress, then segment text appearing live with
+   «رونویسی N از M» progress; the bubble/dictation must stay unaffected.
+3. Midway, tap «لغو» once: the job stops as cancelled without a crash, then
+   «ادامه» resumes from the finished pieces. Let it finish.
+4. Edit one segment, then copy, share, and export TXT; check the exported
+   text matches. Copy the live log: `[file] start format=...`,
+   `[file] decoded durationMs=... segments=...`, `[file] done ...` must be
+   present with no file name, path or transcript text in the log.
+5. Pick a tiny/empty or unsupported file once: a clear Persian error must
+   show, with no crash. Branch 7 stays in progress until this device test
+   passes; server mode has not started.
+
 ## TipVoice 0.1.10 — longer pause, monotonic stable head, bubble flicker (device)
 
 1. Update to 0.1.10 (the app should announce it on open); confirm version 0.1.10 and

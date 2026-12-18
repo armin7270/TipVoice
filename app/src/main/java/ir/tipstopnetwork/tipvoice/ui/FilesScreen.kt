@@ -107,24 +107,24 @@ fun FilesScreen(
     Box(Modifier.fillMaxSize()) {
         GlassScreen(title = t("فایل‌ها", "Files")) {
             Text(
-                t("فایل صوتی یا ویدیوی صدادار را به متن تبدیل کن؛ برای رونویسی جلسه، سخنرانی یا ویس. فرمت‌های صوتی m4a، mp3، ogg و wav و ویدیوهای صدادار پشتیبانی می‌شوند و خروجی، متن رونویسی‌شده است. فایل را اینجا انتخاب کن یا از برنامهٔ ضبط صدا به TipVoice اشتراک بگذار.", "Turn a recording into text: a meeting, a lecture or a voice note. Pick a file here, or share one to TipVoice from your recorder app."),
+                t("ویس، جلسه یا سخنرانی آماده را همین‌جا روی گوشی و آفلاین به متن تبدیل کن؛ چیزی آپلود نمی‌شود. فرمت‌ها: m4a، mp3، ogg، opus، wav، aac و flac. فایل را انتخاب کن یا از برنامهٔ ضبط صدا به TipVoice اشتراک بگذار.", "Turn a voice note, meeting or lecture into text on this phone, offline; nothing is uploaded. Formats: m4a, mp3, ogg, opus, wav, aac and flac. Pick a file here, or share one to TipVoice."),
                 style = MaterialTheme.typography.bodyMedium,
                 color = Hd.colors.textSecondary,
             )
             Button(onClick = onAdd, enabled = profiles.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.GraphicEq, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text(t("رونویسی فایل صوتی یا ویدیو", "Transcribe a recording"))
+                Text(t("رونویسی فایل صوتی", "Transcribe an audio file"))
             }
             if (profiles.isEmpty()) {
                 Text(
-                    t("اول یک پروفایل بساز: در تب دیکته بستهٔ زبان را دانلود کن یا سرور خودت را اضافه کن.", "Set up a profile first: download a language pack or add your server on the Dictation tab."),
+                    t("اول بستهٔ فارسی آفلاین را در تب دیکته فعال کن؛ رونویسی فایل روی همین گوشی و بدون سرور انجام می‌شود.", "Enable the offline Persian pack on the Dictation tab first; file transcription runs on this phone, with no server."),
                     style = MaterialTheme.typography.bodySmall,
                     color = Hd.colors.danger,
                 )
             }
             if (jobs.isEmpty()) {
-                EmptyState(t("هنوز رونویسی‌ای نیست", "No transcripts yet"), t("پشتیبانی می‌شود: فایل صوتی m4a، aac، mp3، ogg، opus، wav، flac، amr، 3gp و webm و ویدیوهای صدادار؛ برای جلسه، ویس و سخنرانی، با خروجی متن.", "Supported: m4a, aac, mp3, ogg, opus, wav, flac, amr, 3gp, webm and videos with sound."))
+                EmptyState(t("هنوز رونویسی‌ای نیست", "No transcripts yet"), t("پشتیبانی می‌شود: m4a، mp3، ogg، opus، wav، aac و flac؛ برای ویس، جلسه و سخنرانی، با متن زنده، پیشرفت، لغو و خروجی متن.", "Supported: m4a, mp3, ogg, opus, wav, aac and flac, with live text, progress, cancel and text export."))
             } else {
                 Card(Modifier.fillMaxWidth()) {
                     jobs.forEachIndexed { i, job ->
@@ -226,8 +226,8 @@ fun NewJobDialog(
                 }
             }
         }
-        val canClean = profile != null && ir.tipstopnetwork.tipvoice.files.ProfileParagraphCleaner.canClean(profile)
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        val canClean = profile != null && !profile.isOnDevice && ir.tipstopnetwork.tipvoice.files.ProfileParagraphCleaner.canClean(profile)
+        if (profile?.isOnDevice != true) Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(t("پاک‌سازی متن", "Clean up the text"), style = MaterialTheme.typography.bodyLarge)
                 Text(
