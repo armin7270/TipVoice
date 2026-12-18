@@ -231,11 +231,10 @@ fun OnboardingScreen(
                 granted = status.batteryOptimizedExempt,
                 buttonLabel = t("معافیت باتری", "Exempt Battery"),
                 onAction = {
-                    val intent = Intent(
-                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                        Uri.parse("package:${context.packageName}")
-                    )
-                    runCatching { context.startActivity(intent) }.onFailure {
+                    // No REQUEST_IGNORE_BATTERY_OPTIMIZATIONS permission (Play Protect
+                    // audit 0.1.12): open the system battery-optimization list instead,
+                    // where the user can exempt TipVoice manually.
+                    runCatching {
                         context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                     }
                 }
