@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.1.14 (2026-12-18)
+
+Pack downloads were very slow on Armin's Iranian internet. Root cause: every
+pack (tr-az, en-fa, VAD) downloaded only from raw.githubusercontent.com
+(dkaraush/tinyasr, pinned commit) — neither GitHub Releases nor Google Drive.
+
+- The exact same pinned tr-az, en-fa and silero_vad files (identical size and
+  SHA-256, verified on upload and on read-back) are now mirrored on Armin's
+  Google Drive. The downloader tries Drive first and falls back to GitHub.
+- Resumable downloads: a partial file is kept and the next attempt continues
+  with a Range request, on whichever source serves it. Cancel keeps the
+  partial and shows «ادامه دانلود» (Paused) instead of starting over.
+- A failed, stalled or very slow source (< ~48 KiB/s sustained) is abandoned
+  automatically and the download resumes on the next source; whole rounds
+  retry with backoff. A corrupt copy is deleted and fetched once more from
+  the other source.
+- The pinned SHA-256 check is unchanged and mandatory: only a complete,
+  matching file is unpacked; a partial is never activated.
+- Progress UI (Settings Azerbaijani card, language-pack list) shows percent,
+  active source (Google Drive / GitHub) and live speed.
+- No new permissions; Azerbaijani Perso-Arabic script, bubble, insert, 3.0 s
+  silence and the 0.1.12 Play Protect fixes are untouched. Real speed on
+  Armin's Iranian connection is only proven by his device test.
+
 ## 0.1.13 (2026-12-18)
 
 Azerbaijani Turkish dictation in Perso-Arabic script. Armin (Urmia Azerbaijani

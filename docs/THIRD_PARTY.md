@@ -25,7 +25,7 @@ Audit date: 2026-12-05 (release runtime classpath plus test tooling, bundled res
 | Component | Where | License |
 |---|---|---|
 | [tinyasr](https://github.com/dkaraush/tinyasr) by Dmitry Karaush, commit `fd5849b` | Source vendored in `native/tinyasr`, built into `libtipvoice_asr.so` | GPL-3.0-or-later |
-| tinyasr model packs (12 `.tzf` files) | Downloaded at run time from the tinyasr repository, only when the user picks a pack | GPL-3.0-or-later |
+| tinyasr model packs (12 `.tzf` files) | Downloaded at run time only when the user picks a pack, from the tinyasr repository; tr-az, en-fa and the VAD are also mirrored byte-identical (same SHA-256) on the maintainer's Google Drive for networks where raw.githubusercontent.com is slow | GPL-3.0-or-later |
 | Silero VAD (`silero_vad.onnx`, as shipped in the tinyasr repository) | Downloaded with the first pack | MIT |
 | Training data of the models: YODAS v3 (ESPnet) | Not distributed; attribution only | CC BY 3.0 |
 | JNI bridge `native/jni/tipvoice_asr.c` | TipVoice | GPL-3.0-or-later |

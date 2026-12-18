@@ -27,6 +27,18 @@ class ModelPacksTest {
         ModelPacks.all.forEach { assertTrue(it.installedBytes > it.downloadBytes && it.downloadBytes > 20_000_000) }
     }
 
+    @Test fun mirroredPacksTryDriveFirstThenGithub() {
+        for (id in listOf("tr-az", "en-fa")) {
+            val sources = ModelPacks.find(id)!!.sources
+            assertEquals(listOf("drive", "github"), sources.map { it.id })
+            assertTrue(sources[0].url.startsWith("https://drive.usercontent.google.com/download?id="))
+            assertTrue(sources[1].url.startsWith("https://raw.githubusercontent.com/dkaraush/tinyasr/"))
+        }
+        assertEquals(listOf("drive", "github"), ModelPacks.vad.sources.map { it.id })
+        // Packs without a mirror keep the single pinned GitHub source.
+        assertEquals(listOf("github"), ModelPacks.find("ar")!!.sources.map { it.id })
+    }
+
     @Test fun everyPackLanguageIsAnAppLanguage() {
         ModelPacks.languageCodes.forEach { assertTrue(it, Languages.find(it) != null) }
         assertEquals(23, ModelPacks.languageCodes.size)

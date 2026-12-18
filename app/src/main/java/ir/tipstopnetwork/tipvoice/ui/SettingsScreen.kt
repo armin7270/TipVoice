@@ -354,13 +354,26 @@ fun SettingsScreen(
                                 )
                                 Text(
                                     t(
-                                        "در حال دانلود پک ترکی: ${ir.tipstopnetwork.tipvoice.engine.ModelPacks.formatMb(azStatus.doneBytes)} از ${ir.tipstopnetwork.tipvoice.engine.ModelPacks.formatMb(azStatus.totalBytes)}",
-                                        "Downloading the Azerbaijani pack: ${ir.tipstopnetwork.tipvoice.engine.ModelPacks.formatMb(azStatus.doneBytes)} of ${ir.tipstopnetwork.tipvoice.engine.ModelPacks.formatMb(azStatus.totalBytes)}"
+                                        "در حال دانلود پک ترکی: ${ir.tipstopnetwork.tipvoice.engine.ModelPacks.formatMb(azStatus.doneBytes)} از ${ir.tipstopnetwork.tipvoice.engine.ModelPacks.formatMb(azStatus.totalBytes)} · ${(azStatus.fraction * 100).toInt()}%" +
+                                            (if (azStatus.sourceLabelFa.isNotEmpty()) " · منبع: ${azStatus.sourceLabelFa}" else "") +
+                                            (if (azStatus.bytesPerSecond > 0) " · ${ir.tipstopnetwork.tipvoice.engine.ModelPacks.formatSpeed(azStatus.bytesPerSecond)}" else ""),
+                                        "Downloading the Azerbaijani pack: ${ir.tipstopnetwork.tipvoice.engine.ModelPacks.formatMb(azStatus.doneBytes)} of ${ir.tipstopnetwork.tipvoice.engine.ModelPacks.formatMb(azStatus.totalBytes)} · ${(azStatus.fraction * 100).toInt()}%" +
+                                            (if (azStatus.sourceLabelEn.isNotEmpty()) " · source: ${azStatus.sourceLabelEn}" else "") +
+                                            (if (azStatus.bytesPerSecond > 0) " · ${ir.tipstopnetwork.tipvoice.engine.ModelPacks.formatSpeed(azStatus.bytesPerSecond)}" else "")
                                     ),
                                     style = MaterialTheme.typography.bodySmall, color = Hd.colors.textSecondary
                                 )
                                 OutlinedButton(onClick = { azPack?.let { packStore?.cancel(it) } }) {
                                     Text(t("لغو دانلود", "Cancel download"))
+                                }
+                            }
+                            is ir.tipstopnetwork.tipvoice.engine.PackStatus.Paused -> {
+                                Text(
+                                    t("دانلود نیمه‌کاره نگه داشته شده: ${(azStatus.fraction * 100).toInt()}% — ادامه از همان‌جا می‌رود و اگر منبعی کند یا قطع شود خودش منبع را عوض می‌کند.", "Partial download kept: ${(azStatus.fraction * 100).toInt()}% — resuming continues from there and switches source by itself if one is slow or drops."),
+                                    style = MaterialTheme.typography.bodySmall, color = Hd.colors.textSecondary
+                                )
+                                Button(onClick = { azPack?.let { packStore?.download(it) } }, modifier = Modifier.fillMaxWidth()) {
+                                    Text(t("ادامه دانلود پک ترکی", "Resume the Azerbaijani pack download"))
                                 }
                             }
                             is ir.tipstopnetwork.tipvoice.engine.PackStatus.Failed -> {
@@ -383,8 +396,8 @@ fun SettingsScreen(
                         }
                         Text(
                             t(
-                                "پک فقط با زدن دانلود می‌آید، با SHA-256 ثابت بررسی می‌شود و در حافظهٔ خصوصی برنامه می‌ماند؛ مدل tinyasr با مجوز GPL-3.0-or-later است. روی کارت حباب هم با نگه‌داشتن حباب می‌توانی زبان را سریع عوض کنی.",
-                                "The pack downloads only when you tap, is checked against a fixed SHA-256 and stays in private storage; the tinyasr model is GPL-3.0-or-later. Long-press the bubble to switch language quickly."
+                                "پک فقط با زدن دانلود می‌آید، از Google Drive و GitHub (هرکدام سالم و سریع‌تر بود) با ادامهٔ خودکار دانلود می‌شود، با SHA-256 ثابت بررسی می‌شود و در حافظهٔ خصوصی برنامه می‌ماند؛ مدل tinyasr با مجوز GPL-3.0-or-later است. روی کارت حباب هم با نگه‌داشتن حباب می‌توانی زبان را سریع عوض کنی.",
+                                "The pack downloads only when you tap, from Google Drive or GitHub (whichever is healthy and faster) with automatic resume, is checked against a fixed SHA-256 and stays in private storage; the tinyasr model is GPL-3.0-or-later. Long-press the bubble to switch language quickly."
                             ),
                             style = MaterialTheme.typography.bodySmall, color = Hd.colors.textTertiary
                         )

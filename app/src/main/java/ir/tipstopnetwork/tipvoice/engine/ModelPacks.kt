@@ -19,6 +19,7 @@ data class ModelPack(
     val sha256: String,
 ) {
     val url: String get() = ModelPacks.urlFor("$id.tzf.gz")
+    val sources: List<DownloadSource> get() = ModelPacks.sourcesFor("$id.tzf.gz")
     val codes: Set<String> get() = languages.map { it.code }.toSet()
     fun modelCode(code: String): String? = languages.firstOrNull { it.code == code }?.modelCode
 }
@@ -26,7 +27,11 @@ data class ModelPack(
 /** The Silero VAD model tinyasr needs next to every pack (MIT, shipped in the tinyasr repository). */
 data class VadModel(val downloadBytes: Long, val installedBytes: Long, val sha256: String) {
     val url: String get() = ModelPacks.urlFor("silero_vad.onnx.gz")
+    val sources: List<DownloadSource> get() = ModelPacks.sourcesFor("silero_vad.onnx.gz")
 }
+
+/** One place a model file can be downloaded from. Every source serves the identical pinned file. */
+data class DownloadSource(val id: String, val labelFa: String, val labelEn: String, val url: String)
 
 object ModelPacks {
     /** tinyasr commit the native library in native/tinyasr and these model files come from. Bump both together. */
@@ -35,6 +40,28 @@ object ModelPacks {
     const val LIBRARY_VERSION = 8
 
     fun urlFor(file: String) = "https://raw.githubusercontent.com/dkaraush/tinyasr/$SOURCE_COMMIT/models/$file"
+
+    /**
+     * Google Drive mirrors of the exact same pinned files (identical size and SHA-256, verified on
+     * upload and on read-back), for networks where raw.githubusercontent.com is very slow (Iran).
+     * The downloader tries the mirror first and falls back to GitHub, resuming either way; the
+     * pinned SHA-256 decides what is accepted, never the source.
+     */
+    private val driveMirrors = mapOf(
+        "tr-az.tzf.gz" to "1CuvuJcHfYNuI0pL6LhoZn5cu9FTWcjM-",
+        "en-fa.tzf.gz" to "1rfvU-pfTCtkx-feVdRKJ72xeBhPWIYni",
+        "silero_vad.onnx.gz" to "1uwU5uCKMd3mfajSJwgInYoT2OzqNenha",
+    )
+
+    fun sourcesFor(file: String): List<DownloadSource> {
+        val github = DownloadSource("github", "GitHub", "GitHub", urlFor(file))
+        val driveId = driveMirrors[file] ?: return listOf(github)
+        val drive = DownloadSource(
+            "drive", "Google Drive", "Google Drive",
+            "https://drive.usercontent.google.com/download?id=$driveId&export=download&confirm=t",
+        )
+        return listOf(drive, github)
+    }
 
     val vad = VadModel(1_936_861, 2_204_103, "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13")
 
@@ -109,4 +136,10 @@ object ModelPacks {
     }
 
     fun formatMb(bytes: Long): String = "%.0f MB".format(bytes / 1_000_000.0)
+
+    fun formatSpeed(bytesPerSecond: Long): String = when {
+        bytesPerSecond <= 0 -> ""
+        bytesPerSecond < 1_000_000 -> "%.0f KB/s".format(bytesPerSecond / 1_000.0)
+        else -> "%.1f MB/s".format(bytesPerSecond / 1_000_000.0)
+    }
 }

@@ -1,3 +1,20 @@
+## TipVoice 0.1.14 — pack download mirrors + resume (device)
+
+1. Update to 0.1.14. Delete the tr-az pack first if installed (Settings →
+   language packs), then in the «زبان دیکته» card tap
+   «دانلود پک ترکی آذربایجانی» on your Iranian connection. The progress line
+   must show percent, active source (Google Drive first) and live speed.
+2. Midway, tap «لغو دانلود»: it must show the kept partial percent and
+   «ادامه دانلود پک ترکی». Tap resume: progress must continue from the kept
+   percent, not restart from 0.
+3. If a source is slow or drops, the source label may switch to GitHub by
+   itself and the download must still finish and verify (pack becomes ready).
+4. Repeat once for the Persian en-fa pack if you can (delete + download):
+   same source/speed/resume behaviour.
+5. Dictate one Azerbaijani and one Persian sentence; send the log plus how
+   long the pack download took and on which connection (Shatel/Irancell/Wi-Fi).
+   Speed in Iran is only proven by this test.
+
 ## TipVoice 0.1.12 — Play Protect install fix (target phone)
 
 ## TipVoice 0.1.13 — Azerbaijani Turkish in Perso-Arabic script (device)

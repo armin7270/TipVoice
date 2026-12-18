@@ -110,11 +110,22 @@ private fun PackRow(
                     trackColor = Hd.colors.divider,
                 )
                 Text(
-                    t("${ModelPacks.formatMb(status.doneBytes)} از ${ModelPacks.formatMb(status.totalBytes)} · ${(status.fraction * 100).toInt()}%", "${ModelPacks.formatMb(status.doneBytes)} of ${ModelPacks.formatMb(status.totalBytes)} · ${(status.fraction * 100).toInt()}%"),
+                    t(
+                        "${ModelPacks.formatMb(status.doneBytes)} از ${ModelPacks.formatMb(status.totalBytes)} · ${(status.fraction * 100).toInt()}%" +
+                            (if (status.sourceLabelFa.isNotEmpty()) " · منبع: ${status.sourceLabelFa}" else "") +
+                            (if (status.bytesPerSecond > 0) " · ${ModelPacks.formatSpeed(status.bytesPerSecond)}" else ""),
+                        "${ModelPacks.formatMb(status.doneBytes)} of ${ModelPacks.formatMb(status.totalBytes)} · ${(status.fraction * 100).toInt()}%" +
+                            (if (status.sourceLabelEn.isNotEmpty()) " · source: ${status.sourceLabelEn}" else "") +
+                            (if (status.bytesPerSecond > 0) " · ${ModelPacks.formatSpeed(status.bytesPerSecond)}" else ""),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = Hd.colors.textSecondary,
                 )
             }
+            is PackStatus.Paused -> Text(
+                t("دانلود نیمه‌کاره نگه داشته شده: ${ModelPacks.formatMb(status.doneBytes)} از ${ModelPacks.formatMb(status.totalBytes)} · ${(status.fraction * 100).toInt()}% — ادامه از همان‌جا می‌رود.", "Partial download kept: ${ModelPacks.formatMb(status.doneBytes)} of ${ModelPacks.formatMb(status.totalBytes)} · ${(status.fraction * 100).toInt()}% — resuming continues from there."),
+                style = MaterialTheme.typography.bodySmall, color = Hd.colors.textSecondary,
+            )
             is PackStatus.Failed -> Text(status.message, style = MaterialTheme.typography.bodySmall, color = Hd.colors.danger)
             else -> Unit
         }
@@ -127,7 +138,13 @@ private fun PackRow(
                 }
                 else -> {
                     Button(onClick = { onDownload(); onSelect?.invoke() }) {
-                        Text(if (onSelect != null) t("دانلود و استفاده", "Download and use") else t("دانلود", "Download"))
+                        Text(
+                            when {
+                                status is PackStatus.Paused -> t("ادامه دانلود", "Resume download")
+                                onSelect != null -> t("دانلود و استفاده", "Download and use")
+                                else -> t("دانلود", "Download")
+                            }
+                        )
                     }
                 }
             }
@@ -214,11 +231,19 @@ private fun PackProgressLine(pack: ModelPack, status: PackStatus) {
                     trackColor = Hd.colors.divider,
                 )
                 Text(
-                    t("${ModelPacks.formatMb(status.doneBytes)} از ${ModelPacks.formatMb(status.totalBytes)}", "${ModelPacks.formatMb(status.doneBytes)} of ${ModelPacks.formatMb(status.totalBytes)}"),
+                    t(
+                        "${ModelPacks.formatMb(status.doneBytes)} از ${ModelPacks.formatMb(status.totalBytes)}" +
+                            (if (status.sourceLabelFa.isNotEmpty()) " · ${status.sourceLabelFa}" else "") +
+                            (if (status.bytesPerSecond > 0) " · ${ModelPacks.formatSpeed(status.bytesPerSecond)}" else ""),
+                        "${ModelPacks.formatMb(status.doneBytes)} of ${ModelPacks.formatMb(status.totalBytes)}" +
+                            (if (status.sourceLabelEn.isNotEmpty()) " · ${status.sourceLabelEn}" else "") +
+                            (if (status.bytesPerSecond > 0) " · ${ModelPacks.formatSpeed(status.bytesPerSecond)}" else ""),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = Hd.colors.textSecondary,
                 )
             }
+            is PackStatus.Paused -> Text(t("دانلود نیمه‌کاره: ${(status.fraction * 100).toInt()}% — از تنظیمات ادامه‌اش بده.", "Partial download: ${(status.fraction * 100).toInt()}% — resume it in Settings."), style = MaterialTheme.typography.bodySmall, color = Hd.colors.textSecondary)
             PackStatus.Installed -> Text(t("آماده است", "Ready"), style = MaterialTheme.typography.bodySmall, color = Hd.colors.success)
             is PackStatus.Failed -> Text(status.message, style = MaterialTheme.typography.bodySmall, color = Hd.colors.danger)
             PackStatus.NotInstalled -> Text(t("دانلود نشده است. از تنظیمات، بخش «پک‌های زبان» را باز کن.", "Not downloaded. Open Settings → Language packs."), style = MaterialTheme.typography.bodySmall, color = Hd.colors.textSecondary)
@@ -257,6 +282,7 @@ fun ProfilePackRow(packId: String, status: PackStatus?, onClick: () -> Unit) {
     val state = when {
         pack == null -> t("انتخاب کن", "Choose")
         status is PackStatus.Downloading -> "${(status.fraction * 100).toInt()}%"
+        status is PackStatus.Paused -> t("ادامه ${(status.fraction * 100).toInt()}%", "Resume ${(status.fraction * 100).toInt()}%")
         status is PackStatus.Installed -> t("آماده است", "Ready")
         status is PackStatus.Failed -> t("ناموفق", "Failed")
         else -> t("دانلود", "Download")
