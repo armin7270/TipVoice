@@ -1,7 +1,8 @@
 <resources>
     <string name="app_name">TipVoice</string>
     <string name="accessibility_service_label">درج متن TipVoice</string>
-    <string name="accessibility_service_description">متن دیکته‌شده را در فیلد متنی فعال درج می‌کند و متن انتخاب‌شده را برای فرمان‌های صوتی می‌خواند. هرگز محتوای دیگری از صفحه را نمی‌خواند، ذخیره نمی‌کند و نمی‌فرستد.</string>
+    <string name="accessibility_service_description">TipVoice یک ابزار دسترسی‌پذیری برای دیکته است: متن دیکته‌شده را فقط در فیلد متنی فعال درج می‌کند و برای فرمان‌های صوتی فقط متن انتخاب‌شده فعلی را می‌خواند. هرگز محتوای دیگری از صفحه را نمی‌خواند، ذخیره نمی‌کند و نمی‌فرستد و در فیلد رمز و فیلدهای حساس پنهان می‌ماند.</string>
+    <string name="accessibility_service_summary">فقط متن دیکته‌شده را در فیلد فعال درج می‌کند.</string>
     <string name="tile_label">TipVoice</string>
     <string name="notification_channel_name">حباب دیکته</string>
     <string name="notification_channel_description">حباب شناور دیکته را هنگام صحبت‌کردن فعال نگه می‌دارد.</string>
