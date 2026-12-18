@@ -1,7 +1,8 @@
 <resources>
     <string name="app_name">TipVoice</string>
     <string name="accessibility_service_label">TipVoice Text Insertion</string>
-    <string name="accessibility_service_description">Inserts dictated text into the currently focused text field and reads selected text for voice commands. Never reads, stores, or sends other screen content.</string>
+    <string name="accessibility_service_description">TipVoice is an accessibility tool for dictation: it inserts the text you dictate into the currently focused text field and reads only the current selection for voice commands. It never reads, stores, or sends other screen content, and it stays hidden in password and other sensitive fields.</string>
+    <string name="accessibility_service_summary">Inserts your dictated text into the focused field only.</string>
     <string name="tile_label">TipVoice</string>
     <string name="notification_channel_name">Dictation Bubble</string>
     <string name="notification_channel_description">Keeps the floating dictation bubble active while you dictate.</string>
