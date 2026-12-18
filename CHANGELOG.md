@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.1.12 (2026-12-18)
+
+Play Protect blocked installation on a second phone («this app can request
+access to sensitive data») with no install-anyway option. Root-cause audit of
+the manifest and inherited libraries:
+
+- Removed REQUEST_INSTALL_PACKAGES (in-app update still downloads, verifies
+  SHA-256 and hands the APK to the system installer; Android now asks the
+  user to allow installs from TipVoice on first update instead of the app
+  holding the permission) and REQUEST_IGNORE_BATTERY_OPTIMIZATIONS (the
+  onboarding button now opens the system battery-optimization list).
+- Sensitive permissions (SMS, contacts, call log, phone, location, broad
+  storage, QUERY_ALL_PACKAGES, notification listener) are explicitly
+  stripped with tools:node="remove" so no library can merge them in. What
+  remains is the minimum: internet (update + model pack), microphone,
+  overlay bubble, foreground-service microphone/data-sync/media-processing,
+  notifications.
+- The accessibility service now declares isAccessibilityTool with a clear
+  FA/EN summary and description: it only inserts dictated text into the
+  focused field, reads only the current selection for voice commands, never
+  reads/stores/sends other screen content, and stays hidden in sensitive
+  fields. canRetrieveWindowContent stays because insertion must find the
+  focused editable node and verify the insert; event types stay limited to
+  focus/click/selection/window changes.
+- Launcher/adaptive icon verified as the single TipsTopNetwork double peak
+  in every density (the generic Android icon in the Play Protect dialog is
+  Google's placeholder for an unknown app, not the app icon).
+- Honest limit: Play Protect is Google-side. Removing sensitive permissions
+  and declaring the accessibility tool properly raises the chance of passing,
+  but only installation on the target phone proves it.
+
 ## 0.1.11 (2026-12-18)
 
 Branch 7 starts with offline audio-file transcription (Armin asked for the
