@@ -28,7 +28,7 @@ import java.util.zip.GZIPOutputStream
 class PackStoreTest {
     @get:Rule val tmp = TemporaryFolder()
     private val server = MockWebServer()
-    private val packBytes = ByteArray(300_000) { (it % 251).toByte() }
+    private val packBytes = ByteArray(300_000).also { kotlin.random.Random(42).nextBytes(it) } // incompressible: gz stays ~300 KB
     private val vadBytes = ByteArray(5_000) { (it % 13).toByte() }
     private val packGz = gzip(packBytes)
     private val vadGz = gzip(vadBytes)
