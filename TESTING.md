@@ -1,3 +1,15 @@
+## TipVoice 0.1.12 — Play Protect install fix (target phone)
+
+1. On the phone where Play Protect blocked 0.1.11, scan the same QR / open the
+   same Drive link again (the file behind it is now 0.1.12) and install.
+2. If Play Protect still blocks with only «متوجه‌ام»: Play Store → profile →
+   Play Protect → settings gear → turn off «Scan apps with Play Protect»,
+   install TipVoice, then turn it back on immediately.
+3. Open TipVoice, grant microphone + overlay + accessibility («درج متن
+   TipVoice» — the description must say it only inserts dictated text and
+   never reads/stores/sends other screen content), dictate one sentence into
+   any text field, and send the log.
+
 ## TipVoice 0.1.11 — branch 7: offline audio-file transcription (device)
 
 1. Update to 0.1.11 (the app should announce it on open); confirm version
