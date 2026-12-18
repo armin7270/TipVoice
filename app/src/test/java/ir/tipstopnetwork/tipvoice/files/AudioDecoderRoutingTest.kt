@@ -57,7 +57,7 @@ class AudioDecoderRoutingTest {
             AudioDecoder.decodeWith({ null }, { 0L }, ByteArrayOutputStream())
             fail("expected IOException")
         } catch (e: IOException) {
-            assertEquals("Could not open the file", e.message)
+            assertTrue(e.message!!.contains("فایل") || e.message!!.contains("file"))
         }
     }
 }

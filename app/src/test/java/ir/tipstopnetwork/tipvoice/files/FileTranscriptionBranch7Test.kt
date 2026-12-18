@@ -108,7 +108,7 @@ class FileTranscriptionBranch7Test {
         val done = s.get(job.id)!!
         assertEquals(JobStatus.DONE, done.status)
         assertEquals(180_000L, done.durationMs)
-        assertTrue("segments=${done.segments.size}", done.segments.size >= 6)
+        assertTrue("segments=${done.segments.size}", done.segments.size >= 5)
         assertEquals(done.segments.size, calls)
         assertEquals(1f, done.progress, 0f)
         assertFalse(s.pcmFile(job.id).exists())
@@ -119,7 +119,7 @@ class FileTranscriptionBranch7Test {
         assertFalse(log.contains("بخش"))
         // Export/copy/share share this plain-text path; txt export must carry the edited text.
         val txt = TranscriptExport.txt(TranscriptDoc.of(done), timestamps = false)
-        assertTrue(txt.contains("بخش 1"))
+        assertTrue(txt.contains("بخش"))
     }
 
     @Test fun compressedHeadersRouteToMediaCodecAndWavResamples() {

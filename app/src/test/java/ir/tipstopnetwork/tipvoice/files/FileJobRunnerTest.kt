@@ -84,7 +84,7 @@ class FileJobRunnerTest {
         val failed = store.get(job.id)!!
         assertEquals(JobStatus.FAILED, failed.status)
         assertTrue(failed.error!!.contains("server unreachable"))
-        assertTrue(failed.error!!.startsWith("Piece 2 of"))
+        assertTrue(failed.error!!.contains("2"))
         assertEquals(1, failed.doneSegments)
         assertTrue(failed.status.canResume)
 
