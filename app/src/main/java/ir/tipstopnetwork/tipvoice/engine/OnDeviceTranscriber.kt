@@ -126,6 +126,8 @@ object AsrText {
 class TinyAsrTranscriber(
     private val store: PackStore,
     private val maxLoaded: Int = 2,
+    /** Native thread cap; the speculative engine runs beside the live one. */
+    private val threadCap: Int = 4,
 ) : OnDeviceTranscriber {
     private val executor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "tipvoice-asr").apply {
@@ -663,7 +665,7 @@ class TinyAsrTranscriber(
 
     private fun handleFor(pack: ModelPack): Long {
         loaded.remove(pack.id)?.let { loaded[pack.id] = it; return it }
-        if (threads == 0) threads = TinyAsrNative.nativePinBigCores().coerceIn(1, 4)
+        if (threads == 0) threads = TinyAsrNative.nativePinBigCores().coerceIn(1, threadCap)
         while (loaded.size >= maxLoaded) {
             // Never free the pack an open live session was created from; exceed the cap instead.
             val oldest = loaded.keys.firstOrNull { it != livePackId && it != standbyPackId } ?: break

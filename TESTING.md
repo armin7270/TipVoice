@@ -1,3 +1,22 @@
+## TipVoice 0.1.17 — pending retry + periodic checkpoints (device)
+
+1. Update to 0.1.17 (in-app update or the release APK), automatic فارسی/ترکی,
+   both packs. In Google Messages dictate a LONG automatic take (~15 s,
+   Persian or Azerbaijani), tap the bubble to stop manually, and immediately
+   close the keyboard / go to the home screen while it processes. If the
+   insert fails, the pending card must appear; go back to Google Messages and
+   tap the text field — the text must insert BY ITSELF within a second or
+   two, no «درج دوباره» tap. Log: `pending auto-retry reason=focus-return
+   inserted=true`. It must never insert into the launcher or another app.
+2. Same long take, stay in Messages: manual tap must now finish fast. Log
+   must show `speculative=hit stopReason=manual-tap segments=...` with small
+   `tailDecodeMs`/`postEndpointDecodeMs`, not a multi-second finalPass.
+3. Short automatic sentences (pure Azerbaijani greeting + a Persian one)
+   still insert correctly; thinking pause ending on «و»/«که» still does not
+   cut off. Manual فارسی/ترکی unchanged.
+4. Send the log plus what you said vs what was inserted. Real latency and
+   accuracy are only proven by this device test.
+
 ## TipVoice 0.1.16 — speculative decode + faster endpoint (device)
 
 1. Update to 0.1.16, keep automatic فارسی/ترکی with both packs. Dictate the pure

@@ -44,6 +44,8 @@ object AutoLanguageChoice {
         val logpPerSecond: Double,
         val coverage: Double,
         val signs: Double,
+        /** Relative-coverage adjustment vs the other decode (0.1.17); 0 when comparable. */
+        val relativeCoverage: Double = 0.0,
     )
 
     data class Decision(val winner: Scored, val loser: Scored, val margin: Double, val usedPrior: Boolean)
@@ -53,8 +55,8 @@ object AutoLanguageChoice {
     private const val PRIOR_BONUS = 0.18
 
     fun choose(fa: Attempt, az: Attempt, speechMs: Long, prior: String): Decision {
-        val faScored = score(fa, speechMs, prior)
-        val azScored = score(az, speechMs, prior)
+        val faScored = withRelativeCoverage(score(fa, speechMs, prior), az)
+        val azScored = withRelativeCoverage(score(az, speechMs, prior), fa)
         val (winner, loser) = if (faScored.score >= azScored.score) faScored to azScored else azScored to faScored
         val gap = winner.score - loser.score
         // Conservative margin: a near-tie keeps the prior language.
@@ -76,12 +78,17 @@ object AutoLanguageChoice {
         }
         val logpPerSecond = if (attempt.logpSum != null) attempt.logpSum / speechSec else -6.0
         // Plausible dictation rate ~1.2-3.2 words/s; coverage peaks inside, falls outside.
+        // Above the plausible rate the penalty grows quadratically (0.1.17): a long
+        // hallucinated decode must not win on length/logp-per-second alone.
         val wps = words / speechSec
         val coverage = when {
             words == 0 -> -3.0
             wps < 0.7 -> -1.2 * (0.7 - wps) / 0.7
             wps <= 3.4 -> 0.0
-            else -> -0.35 * (wps - 3.4)
+            else -> {
+                val excess = wps - 3.4
+                -0.35 * excess - 0.15 * excess * excess
+            }
         }
         val signs = linguisticSigns(attempt)
         val damagePenalty = (attempt.damage / 250.0).coerceAtMost(3.0)
@@ -91,6 +98,32 @@ object AutoLanguageChoice {
             if (attempt.code == prior) PRIOR_BONUS else 0.0
         return Scored(attempt, total, meanLogp, logpPerSecond, coverage, signs)
     }
+
+    /**
+     * Relative coverage (0.1.17), from the 2026-12-19 14:26 device witness: a
+     * 16 s take decoded to fa 30 words (score 0.957) vs az 7 words (0.182) with
+     * prior=az. Absolute words/second already penalised the short side, but a
+     * short, confident, incomplete decode can still beat a full one when its
+     * mean logp is much better. When one decode covers under 60% of the other's
+     * words (and the longer one is substantial), the short side pays up to
+     * -1.2 scaled by the shortfall. Comparable lengths (pure-Azerbaijani
+     * witness 6 vs 4 words, mixed 9 vs 12) are untouched, and the long side
+     * gains nothing here — length alone never wins; an implausibly long decode
+     * is handled by the quadratic rate penalty in [score].
+     */
+    private fun withRelativeCoverage(scored: Scored, other: Attempt): Scored {
+        val words = wordCountOf(scored.attempt)
+        val otherWords = wordCountOf(other)
+        if (otherWords < 8 || words >= otherWords) return scored
+        val ratio = words.toDouble() / otherWords
+        if (ratio >= 0.6) return scored
+        val penalty = -1.2 * (0.6 - ratio) / 0.6
+        return scored.copy(score = scored.score + penalty, relativeCoverage = penalty)
+    }
+
+    private fun wordCountOf(attempt: Attempt): Int =
+        if (attempt.wordCount > 0) attempt.wordCount
+        else attempt.text.split(Regex("\\s+")).count { it.isNotBlank() }
 
     /**
      * Script/lexicon signs, bounded so they can tip a close call but never override a
@@ -161,7 +194,8 @@ object AutoLanguageChoice {
         fun fmt(s: Scored) = "${s.attempt.code} score=${"%.3f".format(s.score)} " +
             "meanLp=${"%.3f".format(s.meanLogp)} lpPerSec=${"%.2f".format(s.logpPerSecond)} " +
             "tokens=${s.attempt.tokenCount} words=${s.attempt.wordCount} " +
-            "damage=${s.attempt.damage} signs=${"%.2f".format(s.signs)} cov=${"%.2f".format(s.coverage)}"
+            "damage=${s.attempt.damage} signs=${"%.2f".format(s.signs)} cov=${"%.2f".format(s.coverage)} " +
+            "relCov=${"%.2f".format(s.relativeCoverage)}"
         val a = if (decision.winner.attempt.code == "fa") decision.winner else decision.loser
         val b = if (a === decision.winner) decision.loser else decision.winner
         return "auto-lang speechMs=$speechMs prior=$prior ${fmt(a)} | ${fmt(b)} " +

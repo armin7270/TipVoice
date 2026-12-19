@@ -146,4 +146,16 @@ class InsertionTargetTest {
         assertTrue(feed(100, 0))               // 3.0 s silence: stop + auto-insert
         assertEquals(EnergyVad.EndpointReason.TRAILING_SILENCE, detector.endpointReason)
     }
+
+    @Test fun launcherAndSystemUiCandidatesExcluded() {
+        val ranked = InsertionTarget.rank(
+            listOf(
+                candidate("home", TargetSource.FOCUS, packageName = "com.miui.home", isFocused = true),
+                candidate("sysui", TargetSource.TREE, packageName = "com.android.systemui", viewId = "id/sys"),
+                candidate("cached", TargetSource.CACHED, capturedAgeMs = 5_000),
+            ),
+            ownPackage = "ir.tipstopnetwork.tipvoice"
+        )
+        assertEquals(listOf("cached"), ranked.map { it.id })
+    }
 }

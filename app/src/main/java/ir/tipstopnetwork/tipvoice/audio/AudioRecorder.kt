@@ -76,10 +76,16 @@ class AudioRecorder {
         trailingSilenceMs: Int = EnergyVad.DEFAULT_TRAILING_SILENCE_MS,
         adaptiveEndpointEnabled: Boolean = false,
         autoLanguageMode: Boolean = false,
-        /** Speculative decode checkpoint (0.1.16): once per trailing-silence run, a
-         *  snapshot copy of the buffered PCM so far. Recording continues untouched. */
-        onSilenceCheckpoint: ((snapshot: ShortArray, silenceMs: Long, speechMs: Long) -> Unit)? = null,
-        /** Confirmed speech resumed after a checkpoint: the snapshot is stale. */
+        /** Speculative decode checkpoint (0.1.16, segment-based since 0.1.17): once
+         *  per trailing-silence run, a snapshot copy of the PCM segment since the
+         *  previous checkpoint, with its raw sample range. Recording continues. */
+        onSilenceCheckpoint: ((segment: ShortArray, fromSample: Int, toSample: Int, silenceMs: Long, speechMs: Long) -> Boolean)? = null,
+        /** Periodic speculative checkpoint during a long take (0.1.17): segment
+         *  snapshot at a stable pause or forced by speech length, so a manual tap
+         *  does not whole-decode the non-prior pack afterwards. Return false when
+         *  a checkpoint decode is already in flight; it is retried shortly. */
+        onPeriodicCheckpoint: ((segment: ShortArray, fromSample: Int, toSample: Int, speechMs: Long) -> Boolean)? = null,
+        /** Confirmed speech resumed after a silence checkpoint. */
         onSpeechResumed: (() -> Unit)? = null
     ): Boolean {
         if (!isRecordingFlag.compareAndSet(false, true)) return false
@@ -141,6 +147,12 @@ class AudioRecorder {
             var autoStopTriggered = false
             var checkpointFired = false
             var seenResumes = 0
+            // Speculative segment coverage (0.1.17): samples already handed to a
+            // checkpoint decode, and speech total at that point.
+            var checkpointOffsetSamples = 0
+            var speechAtCheckpointMs = 0L
+            var lastPeriodicAttemptAtMs = 0L
+            var lastSilenceAttemptAtMs = 0L
             try {
                 while (isActive && isRecordingFlag.get()) {
                     val readCount = recorder.read(chunk, 0, chunk.size)
@@ -161,34 +173,66 @@ class AudioRecorder {
                                 val floats = FloatArray(readCount) { chunk[it] / 32768f }
                                 runCatching { onChunk(floats) }
                             }
-                            if (detector != null && !autoStopTriggered) {
-                                if (detector.processChunk(chunk, readCount)) {
-                                    autoStopTriggered = true
-                                    logVadStats(detector, endpoint = true)
-                                    onAutoStop()
-                                    break
-                                }
-                                // Speculative checkpoint (0.1.16): speech resumed =>
-                                // invalidate; a fresh silence run may checkpoint again.
-                                if (detector.speechResumeCount != seenResumes) {
+                            if (detector != null && !autoStopTriggered &&
+                                detector.processChunk(chunk, readCount)
+                            ) {
+                                autoStopTriggered = true
+                                logVadStats(detector, endpoint = true)
+                                onAutoStop()
+                                break
+                            }
+                            if (!autoStopTriggered) {
+                                val speechMsNow = detector?.speechMs
+                                    ?: (synchronized(bufferLock) { pcmSize } * 1000L / 16_000)
+                                val silenceMsNow = detector?.currentSilenceMs ?: 0L
+                                // Speech resumed after a silence checkpoint: that
+                                // segment covers past audio and stays valid (0.1.17);
+                                // a fresh silence run may checkpoint the next segment.
+                                if (detector != null && detector.speechResumeCount != seenResumes) {
                                     seenResumes = detector.speechResumeCount
                                     checkpointFired = false
                                     runCatching { onSpeechResumed?.invoke() }
                                 }
-                                if (onSilenceCheckpoint != null && !checkpointFired &&
-                                    detector.hasSpeech &&
-                                    detector.currentSilenceMs >= SPECULATIVE_CHECKPOINT_MS
-                                ) {
-                                    checkpointFired = true
-                                    val snapshot = synchronized(bufferLock) {
-                                        pcmBuffer.copyOf(pcmSize)
+                                fun segmentSnapshot(): Triple<ShortArray, Int, Int> =
+                                    synchronized(bufferLock) {
+                                        val from = checkpointOffsetSamples.coerceAtMost(pcmSize)
+                                        Triple(pcmBuffer.copyOfRange(from, pcmSize), from, pcmSize)
                                     }
-                                    runCatching {
-                                        onSilenceCheckpoint(
-                                            snapshot,
-                                            detector.currentSilenceMs,
-                                            detector.speechMs,
+                                if (onSilenceCheckpoint != null && !checkpointFired &&
+                                    detector?.hasSpeech == true &&
+                                    silenceMsNow >= SPECULATIVE_CHECKPOINT_MS &&
+                                    System.currentTimeMillis() - lastSilenceAttemptAtMs >= 500L
+                                ) {
+                                    lastSilenceAttemptAtMs = System.currentTimeMillis()
+                                    val (segment, from, to) = segmentSnapshot()
+                                    val accepted = runCatching {
+                                        onSilenceCheckpoint(segment, from, to, silenceMsNow, speechMsNow)
+                                    }.getOrDefault(false)
+                                    if (accepted) {
+                                        checkpointFired = true
+                                        checkpointOffsetSamples = to
+                                        speechAtCheckpointMs = speechMsNow
+                                    }
+                                } else if (onPeriodicCheckpoint != null &&
+                                    (detector?.hasSpeech == true || detector == null) &&
+                                    ir.tipstopnetwork.tipvoice.engine.SpeculativeCheckpointPolicy
+                                        .shouldCheckpoint(
+                                            speechSinceCheckpointMs = speechMsNow - speechAtCheckpointMs,
+                                            currentSilenceMs = silenceMsNow,
+                                            checkpointInFlight = false,
                                         )
+                                ) {
+                                    val nowMs = System.currentTimeMillis()
+                                    if (nowMs - lastPeriodicAttemptAtMs >= 500L) {
+                                        lastPeriodicAttemptAtMs = nowMs
+                                        val (segment, from, to) = segmentSnapshot()
+                                        val accepted = runCatching {
+                                            onPeriodicCheckpoint(segment, from, to, speechMsNow)
+                                        }.getOrDefault(false)
+                                        if (accepted) {
+                                            checkpointOffsetSamples = to
+                                            speechAtCheckpointMs = speechMsNow
+                                        }
                                     }
                                 }
                             }

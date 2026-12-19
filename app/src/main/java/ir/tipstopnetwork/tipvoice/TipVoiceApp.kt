@@ -19,6 +19,15 @@ class TipVoiceApp : Application() {
     /** The on-device speech engine (tinyasr through JNI). */
     val onDeviceEngine: TinyAsrTranscriber by lazy { TinyAsrTranscriber(packStore) }
 
+    /**
+     * Second engine instance for speculative non-prior decodes (0.1.17): its own
+     * thread, so periodic checkpoint decodes during a long take never queue
+     * behind — or block — the live session on [onDeviceEngine]. One pack only.
+     */
+    val speculativeEngine: TinyAsrTranscriber by lazy {
+        TinyAsrTranscriber(packStore, maxLoaded = 1, threadCap = 2)
+    }
+
     /** File transcription jobs (Files tab), with their decoded audio, in app-private storage. */
     val fileJobStore: ir.tipstopnetwork.tipvoice.files.FileJobStore by lazy { ir.tipstopnetwork.tipvoice.files.FileJobStore(java.io.File(filesDir, "file-jobs")) }
 }

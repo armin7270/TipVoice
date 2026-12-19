@@ -59,4 +59,138 @@ data class SpeculativeAttempt(
     val decodeMs: Long,
     /** Trailing silence already elapsed when the decode started. */
     val startedAtSilenceMs: Long,
+    /** Raw PCM sample range this attempt covers (0.1.17 segments); -1 = whole take. */
+    val coveredFromSample: Int = 0,
+    val coveredToSample: Int = -1,
+    /** How many checkpoint segments were merged into this attempt. */
+    val segmentCount: Int = 1,
 )
+
+/**
+ * Periodic speculative checkpoints (0.1.17). The 0.1.16 silence checkpoint only
+ * helps silence endpoints: the 2026-12-19 14:26 witness was a 16 s take stopped
+ * by manual tap, so the non-prior pack whole-decoded after the tap and
+ * finalPass hit ~5 s. Now, during a long automatic take, the non-prior pack
+ * decodes the audio in segments at checkpoints (stable-commit pauses when
+ * they come, otherwise forced by speech length), on a separate engine thread
+ * so the live session is never queued behind it. At the stop — manual or
+ * endpoint — only the short tail since the last checkpoint is decoded, the
+ * segments merge into one attempt, and the prior language still comes from
+ * the live-final. A segment covers past audio only, so speech resuming never
+ * invalidates it; it just means another segment/tail follows. Anything
+ * doubtful (a segment failed, coverage gaps) falls back to the whole decode.
+ */
+object SpeculativeCheckpointPolicy {
+    /** Speech since the last checkpoint before a pause checkpoint may fire. */
+    const val MIN_SEGMENT_SPEECH_MS = 5_000L
+
+    /** Pause length that counts as a stable-commit boundary for a checkpoint. */
+    const val PAUSE_CHECKPOINT_MS = 350L
+
+    /** Forced checkpoint when speech runs this long without a usable pause. */
+    const val MAX_SEGMENT_SPEECH_MS = 9_000L
+
+    /** Tail overlap re-decoded at the stop so a boundary word is not split. */
+    const val TAIL_OVERLAP_MS = 400L
+
+    fun shouldCheckpoint(
+        speechSinceCheckpointMs: Long,
+        currentSilenceMs: Long,
+        checkpointInFlight: Boolean,
+    ): Boolean {
+        if (checkpointInFlight) return false
+        if (speechSinceCheckpointMs >= MAX_SEGMENT_SPEECH_MS) return true
+        return speechSinceCheckpointMs >= MIN_SEGMENT_SPEECH_MS &&
+            currentSilenceMs >= PAUSE_CHECKPOINT_MS
+    }
+}
+
+/** Merging checkpoint segment decodes into one scorer attempt (pure, tested). */
+object SpeculativeSegments {
+
+    /**
+     * Merges segment attempts (in audio order) plus an optional tail attempt
+     * decoded with [SpeculativeCheckpointPolicy.TAIL_OVERLAP_MS] of overlap.
+     * Overlapping words at the tail boundary are de-duplicated by exact word
+     * sequence match; scores/tokens/words sum, with the duplicated overlap
+     * words' share removed approximately by word fraction. Returns null when
+     * any segment failed or coverage is not contiguous — the caller then
+     * whole-decodes, exactly the pre-0.1.17 behaviour.
+     */
+    fun merge(segments: List<SpeculativeAttempt>): SpeculativeAttempt? {
+        if (segments.isEmpty()) return null
+        val first = segments.first()
+        if (segments.any { it.code != first.code || it.packId != first.packId }) return null
+        // Coverage must start at the beginning of the take; a missing head
+        // would silently drop words, so it falls back to the whole decode.
+        if (first.coveredFromSample > 0) return null
+        // Contiguous coverage: each segment starts where the previous ended
+        // (the tail may start earlier by the overlap, never later = a gap).
+        for (i in 1 until segments.size) {
+            val prevEnd = segments[i - 1].coveredToSample
+            val start = segments[i].coveredFromSample
+            if (prevEnd < 0 || start > prevEnd) return null
+        }
+        val successes = segments.map { it.result as? SttResult.Success ?: return null }
+        var text = ""
+        var logpSum = 0.0
+        var hasLogp = true
+        var tokenCount = 0
+        var wordCount = 0
+        var audioMs = 0L
+        for (s in successes) {
+            val merged = mergeText(text, s.text)
+            val dupWords = wordCountOf(text) + wordCountOf(s.text) - wordCountOf(merged)
+            text = merged
+            if (s.logpSum == null) hasLogp = false else logpSum += s.logpSum
+            tokenCount += s.tokenCount
+            wordCount += s.wordCount
+            audioMs += s.audioMs
+            if (dupWords > 0 && s.wordCount > 0) {
+                // Remove the duplicated overlap share from the tail's counts.
+                val frac = dupWords.toDouble() / s.wordCount
+                wordCount -= dupWords
+                tokenCount -= (s.tokenCount * frac).toInt()
+                if (s.logpSum != null) logpSum -= s.logpSum * frac
+            }
+        }
+        return SpeculativeAttempt(
+            code = first.code,
+            packId = first.packId,
+            result = SttResult.Success(
+                text = text,
+                latencyMs = successes.sumOf { it.latencyMs },
+                detectedLanguage = first.code,
+                logpSum = if (hasLogp && tokenCount > 0) logpSum else null,
+                tokenCount = tokenCount,
+                wordCount = wordCount,
+                audioMs = audioMs,
+            ),
+            decodeMs = segments.sumOf { it.decodeMs },
+            startedAtSilenceMs = first.startedAtSilenceMs,
+            coveredFromSample = first.coveredFromSample,
+            coveredToSample = segments.last().coveredToSample,
+            segmentCount = segments.size,
+        )
+    }
+
+    /** Joins [next] onto [base], dropping the longest exact word overlap. */
+    fun mergeText(base: String, next: String): String {
+        val a = base.trim()
+        val b = next.trim()
+        if (a.isEmpty()) return b
+        if (b.isEmpty()) return a
+        val aWords = a.split(Regex("\\s+"))
+        val bWords = b.split(Regex("\\s+"))
+        val maxOverlap = minOf(aWords.size, bWords.size, 6)
+        for (k in maxOverlap downTo 1) {
+            if (aWords.takeLast(k) == bWords.take(k)) {
+                return (aWords + bWords.drop(k)).joinToString(" ")
+            }
+        }
+        return "$a $b"
+    }
+
+    private fun wordCountOf(text: String): Int =
+        text.split(Regex("\\s+")).count { it.isNotBlank() }
+}

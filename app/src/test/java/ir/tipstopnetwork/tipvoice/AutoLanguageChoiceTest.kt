@@ -76,6 +76,53 @@ class AutoLanguageChoiceTest {
         assertEquals("fa", d.winner.attempt.code)
     }
 
+    @Test fun longTakeWitnessShortIncompleteDecodeLoses() {
+        // 2026-12-19 14:26 device witness numbers: 16.06 s speech, prior=az,
+        // fa 146 chars/30 words logpSum=-15.75 tokens=59 (score 0.957) vs
+        // az 47 chars/7 words logpSum=-9.28 tokens=24 (score 0.182).
+        val d = AutoLanguageChoice.choose(
+            AutoLanguageChoice.Attempt("fa", "من امروز به خانه می‌روم و خیلی خوب است و بعد به کار می‌روم", -15.75, 59, 30, 0),
+            AutoLanguageChoice.Attempt("az", "mən indi evə gedirəm və çox yaxşıdır", -9.28, 24, 7, 0),
+            speechMs = 16_060, prior = "az",
+        )
+        assertEquals("fa", d.winner.attempt.code)
+        // The short side paid the relative-coverage penalty.
+        assertTrue(d.loser.relativeCoverage < -0.5)
+        assertTrue(d.margin > 0.35)
+    }
+
+    @Test fun priorWitnessesUnchangedByRelativeCoverage() {
+        // Pure Azerbaijani witness: az 1.073 vs fa -2.350 (6 vs 4 words).
+        val pure = AutoLanguageChoice.choose(
+            AutoLanguageChoice.Attempt("fa", "نه وار نه یوخ", -12.91, 14, 4, 0),
+            AutoLanguageChoice.Attempt("az", "nə var nə yox necəsən hardasan", -4.61, 17, 6, 0),
+            speechMs = 2_460, prior = "fa",
+        )
+        assertEquals("az", pure.winner.attempt.code)
+        assertEquals(0.0, pure.winner.relativeCoverage, 0.001)
+        // Mixed witness: az -0.193 vs fa -0.428 (9 vs 12 words); the gap is
+        // inside the conservative margin, so the fa prior was kept on device.
+        val mixed = AutoLanguageChoice.choose(
+            AutoLanguageChoice.Attempt("fa", "من امروز به خانه می‌روم و خیلی خوب است چه خبر", -16.29, 31, 12, 0),
+            AutoLanguageChoice.Attempt("az", "nə var nə yox necəsən hardasan nə xəbər", -19.38, 37, 9, 0),
+            speechMs = 7_680, prior = "fa",
+        )
+        assertEquals("fa", mixed.winner.attempt.code)
+        assertEquals(0.0, mixed.winner.relativeCoverage, 0.001)
+        assertEquals(0.0, mixed.loser.relativeCoverage, 0.001)
+    }
+
+    @Test fun longHallucinatedDecodeDoesNotWinOnLength() {
+        // 4 s of speech cannot hold 30 words; the plausible decode must win
+        // even though the hallucination is confident and much longer.
+        val d = AutoLanguageChoice.choose(
+            fa("من امروز به خانه می‌روم و خیلی خوب است و بعد فردا صبح به کار می‌روم و شب برمی‌گردم خانه", -0.2, 60, 30),
+            az("mən indi evə gedirəm və çox yaxşıdır sabah", -0.5, 16, 8),
+            speechMs = 4_000, prior = "fa",
+        )
+        assertEquals("az", d.winner.attempt.code)
+    }
+
     @Test fun logLineHasNumbersOnlyNoUserText() {
         val d = AutoLanguageChoice.choose(
             fa("متن محرمانه کاربر", -0.3, 9, 3),

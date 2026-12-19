@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.1.17 (2026-12-19)
+
+Pending insert that actually retries, and fast manual stop on long automatic
+takes. From Armin's 0.1.15 device log (2026-12-19 14:26 Tehran; 0.1.16 was not
+installed yet, update check hit UnknownHost): a 16 s automatic take stopped by
+manual tap took finalPass ~5 s (both packs whole-decoded after the tap), the
+keyboard closed during processing, focus moved to com.miui.home, every insert
+round failed, the 147-char text went to clipboard + pending card — and when he
+returned to Google Messages nothing retried automatically. Manual Persian
+takes after that inserted fine.
+
+- Pending insert is a real state machine now: the text stays on the card until
+  a successful insert or the user's explicit dismiss (a new dictation no
+  longer silently drops it, and a second failed insert appends). It
+  auto-retries when focus/keyboard returns to the SAME package the dictation
+  started in, bounded by a 5-minute window, 10 attempts and an 800 ms minimum
+  interval, with numeric logging (decision/attempts/chars, never text).
+  Launcher/system-UI/own windows and sensitive fields never receive it —
+  insertion candidates from those packages are excluded outright — and a
+  different app needs the card's manual «درج دوباره» tap as confirmation.
+- Periodic speculative checkpoints: during a long automatic take the
+  non-prior pack decodes in segments at stable pauses (>=5 s speech + 350 ms
+  pause) or forced at 9 s of continuous speech, on a separate engine thread
+  so the live session is never queued behind it. Manual tap and silence
+  endpoint now share the fast path: only the tail since the last checkpoint
+  (400 ms overlap, boundary words de-duplicated) decodes after the stop, the
+  segments merge, and the prior language still comes from the live-final.
+  Segments cover past audio, so speech resuming invalidates only the
+  "that was the end" assumption, not the segment. Any gap/failure falls back
+  to the whole decode. Log: speculative hit/miss, stopReason, segments,
+  tailDecodeMs, savedMs, postEndpointDecodeMs.
+- Auto-language scoring: relative coverage — a decode covering under 60% of
+  the other's words (witness: az 7 vs fa 30 words on 16 s, prior=az) pays up
+  to -1.2 scaled by the shortfall, so a short confident fragment cannot beat
+  a full decode; comparable lengths are untouched (pure-Azerbaijani and mixed
+  witnesses unchanged). Above the plausible speaking rate the coverage
+  penalty is now quadratic, so a long hallucinated decode cannot win on
+  length alone. relCov added to the numeric auto-lang log.
+- No new permissions; bubble/update, pack downloader and Play Protect fixes
+  untouched. Real latency/accuracy only proven by Armin's device log.
+
 ## 0.1.16 (2026-12-19)
 
 Faster automatic fa/az insertion. Armin's 0.1.15 device logs proved the mechanism

@@ -477,7 +477,10 @@ class TipVoiceAccessibilityService : AccessibilityService() {
         val insertStartedAt = SystemClock.elapsedRealtime()
         var lastOutcome: InsertionOutcome? = null
         if (focused != null && (focused.isEditable || focused.isFocused) &&
-            focused.packageName?.toString() != packageName
+            focused.packageName?.toString() != packageName &&
+            // Launcher / system-UI fields are never dictation targets (0.1.17).
+            !ir.tipstopnetwork.tipvoice.text.PendingInsertPolicy
+                .isBlockedPackage(focused.packageName?.toString(), packageName)
         ) {
             LiveLog.add("insert", "candidates focus=true total=1 attempts=focus:${focused.packageName} lazy=true")
             val outcome = tryInsertIntoNode(focused, textToInsert)

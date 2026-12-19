@@ -71,6 +71,9 @@ object InsertionTarget {
         val eligible = candidates.filter { c ->
             !c.isSensitive &&
                 c.packageName != ownPackage &&
+                // Launcher / system-UI fields are never dictation targets
+                // (0.1.15 witness: insert rounds burned on com.miui.home).
+                !PendingInsertPolicy.isBlockedPackage(c.packageName, ownPackage) &&
                 c.windowType == WINDOW_TYPE_APPLICATION &&
                 (c.isEditable || (c.source == TargetSource.FOCUS && c.isFocused)) &&
                 (c.source != TargetSource.CACHED || c.capturedAgeMs <= MAX_CACHED_AGE_MS)

@@ -101,21 +101,28 @@ class FloatingBubbleService : Service() {
     @Volatile private var recordStartedAtMs: Long = 0L
     @Volatile private var firstPreviewAtMs: Long = 0L
 
-    // Speculative non-prior decode during trailing silence (0.1.16, auto fa/az only).
-    private val speculativeGate = ir.tipstopnetwork.tipvoice.engine.SpeculativeGate()
-    @Volatile private var speculativeDeferred:
-        kotlinx.coroutines.Deferred<ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt?>? = null
-    @Volatile private var speculativeToken = 0
+    // Speculative non-prior segment decodes (0.1.16 silence checkpoint, 0.1.17
+    // periodic checkpoints during long takes; auto fa/az only). Segments cover
+    // past audio, so speech resuming never invalidates them — at the stop only
+    // the tail since the last checkpoint is decoded and everything merges.
+    private val speculativeSegments =
+        java.util.concurrent.CopyOnWriteArrayList<
+            kotlinx.coroutines.Deferred<ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt?>>()
+    @Volatile private var speculativeInFlight = false
     @Volatile private var speculativeStartedAtMs = 0L
-    @Volatile private var speculativeReadyAtMs = 0L
     /** Record-start snapshot for the checkpoint callback (recording thread). */
     @Volatile private var recordingAutoFaAz = false
     @Volatile private var recordingPrior = "fa"
     @Volatile private var recordingEnergyThreshold = 0.0
+    /** Package the current dictation started in (pending-insert target). */
+    @Volatile private var recordingTargetPackage: String? = null
 
-    // Dictated text whose insert failed: kept on a card with retry/copy so it is never lost.
+    // Dictated text whose insert failed: kept on a card with retry/copy so it is
+    // never lost, and auto-retried when focus returns to the target package.
     private var pendingCardView: View? = null
     @Volatile private var pendingText: String = ""
+    @Volatile private var pendingState: ir.tipstopnetwork.tipvoice.text.PendingInsertState? = null
+    @Volatile private var pendingRetryInFlight = false
     private var pendingRetryJob: kotlinx.coroutines.Job? = null
 
     // Temporary hide for this keyboard session only (drag onto the ✕); never the permanent setting.
@@ -713,6 +720,15 @@ class FloatingBubbleService : Service() {
                             "autoHide=${settings.autoHideBubble} sessionHidden=${sessionHide.hidden}"
                     )
                 }
+                // Pending insert (0.1.17): focus/keyboard returning to the package
+                // the dictation started in retries automatically — the 0.1.15
+                // witness sat on the card after the user came back to Messages.
+                if (pendingState != null && snap.bubbleState == BubbleState.IDLE) {
+                    maybeRetryPendingOnFocus(
+                        editableFocused = editableFocused,
+                        sensitiveFocused = snap.sensitiveFocused,
+                    )
+                }
                 if (snap.bubbleState == BubbleState.IDLE) {
                     // Readiness is the normal state: model loaded and next live session
                     // pre-created before any tap, refreshed whenever settings/profile change.
@@ -820,7 +836,13 @@ class FloatingBubbleService : Service() {
             // Remember the field now, while the keyboard is up: by insert time Android may no
             // longer report an input-focused node (the 0.1.1 insert failure).
             TipVoiceAccessibilityService.captureTarget("record-start")
-            dismissPendingCard()
+            recordingTargetPackage = TipVoiceAccessibilityService.focusedPackage.value
+                ?: TipVoiceAccessibilityService.getFocusedPackage()
+            // A pending card survives a new dictation (0.1.17): it closes only on
+            // successful insert or the user's explicit dismiss, never silently.
+            if (pendingState != null) {
+                LiveLog.add("insert", "pending kept across new dictation chars=${pendingText.length}")
+            }
             capturedSelectionForCommand = TipVoiceAccessibilityService.getSelectedText()
 
             // Live preview only when the active profile transcribes on-device. Started before the recorder so
@@ -871,8 +893,9 @@ class FloatingBubbleService : Service() {
             recordingAutoFaAz = settings.dictationLanguageMode == DictationLanguageMode.AUTO_FA_AZ
             recordingPrior = if (settings.autoLanguagePrior == "az") "az" else "fa"
             recordingEnergyThreshold = settings.audio.energyThreshold
-            speculativeGate.reset()
-            speculativeDeferred = null
+            speculativeSegments.clear()
+            speculativeInFlight = false
+            speculativeStartedAtMs = 0L
             val started = audioRecorder.start(
                 scope = serviceScope,
                 vadAutoStop = settings.vadAutoStopEnabled,
@@ -900,39 +923,21 @@ class FloatingBubbleService : Service() {
                 } else {
                     null
                 },
-                onSilenceCheckpoint = { snapshot, silenceMs, speechMs ->
-                    // Auto fa/az only: decode the non-prior pack now, inside the
-                    // silence wait, instead of after the endpoint (0.1.16).
-                    if (recordingAutoFaAz && engine != null && speechMs >= 900) {
-                        val other = if (recordingPrior == "az") "fa" else "az"
-                        val packId = ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.packFor(other)
-                        val token = speculativeGate.begin()
-                        speculativeToken = token
-                        speculativeStartedAtMs = android.os.SystemClock.elapsedRealtime()
-                        speculativeReadyAtMs = 0L
-                        speculativeDeferred = serviceScope.async(Dispatchers.Default) {
-                            val vad = ir.tipstopnetwork.tipvoice.audio.SilenceGuard.evaluate(
-                                snapshot, energyThreshold = recordingEnergyThreshold,
-                            )
-                            if (!vad.hasSpeech) return@async null
-                            val decodeStarted = System.currentTimeMillis()
-                            val result = engine.transcribe(
-                                ir.tipstopnetwork.tipvoice.audio.WavEncoder.encodePcm16ToWav(vad.trimmedSamples),
-                                packId, setOf(other),
-                            )
-                            speculativeReadyAtMs = android.os.SystemClock.elapsedRealtime()
-                            ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt(
-                                code = other, packId = packId, result = result,
-                                decodeMs = System.currentTimeMillis() - decodeStarted,
-                                startedAtSilenceMs = silenceMs,
-                            )
-                        }
-                        LiveLog.add("asr", "speculative start code=$other silenceMs=$silenceMs speechMs=$speechMs")
-                    }
+                onSilenceCheckpoint = { segment, from, to, silenceMs, speechMs ->
+                    // Auto fa/az only: decode the non-prior pack's next segment now,
+                    // inside the silence wait, instead of after the endpoint.
+                    launchSpeculativeSegment(segment, from, to, silenceMs, speechMs, kind = "silence")
+                },
+                onPeriodicCheckpoint = { segment, from, to, speechMs ->
+                    // Long take (0.1.17): checkpoint segment at a stable pause or
+                    // forced by speech length, so manual-tap is fast too.
+                    launchSpeculativeSegment(segment, from, to, 0L, speechMs, kind = "periodic")
                 },
                 onSpeechResumed = {
-                    if (speculativeGate.invalidate()) {
-                        LiveLog.add("asr", "speculative invalidated reason=speech-resumed")
+                    // The silence segment covers past audio and stays valid; only
+                    // the "this was the end" assumption is invalidated.
+                    if (speculativeSegments.isNotEmpty()) {
+                        LiveLog.add("asr", "speculative invalidated reason=speech-resumed segmentKept=true")
                     }
                 }
             )
@@ -946,6 +951,80 @@ class FloatingBubbleService : Service() {
                 stopLivePreview()
             }
         }
+    }
+
+    /**
+     * Starts one speculative segment decode of the non-prior pack on the separate
+     * speculative engine (never queues behind the live session). Returns false
+     * when not applicable or a segment is already in flight — the recorder then
+     * retries the periodic checkpoint shortly, and the tail at the stop covers
+     * any gap by falling back to the whole decode if coverage is broken.
+     */
+    private fun launchSpeculativeSegment(
+        segment: ShortArray,
+        fromSample: Int,
+        toSample: Int,
+        silenceMs: Long,
+        speechMs: Long,
+        kind: String,
+    ): Boolean {
+        if (!recordingAutoFaAz || speechMs < 900 || speculativeInFlight) return false
+        if (toSample <= fromSample) return false
+        val other = if (recordingPrior == "az") "fa" else "az"
+        val packId = ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.packFor(other)
+        speculativeInFlight = true
+        if (speculativeStartedAtMs == 0L) {
+            speculativeStartedAtMs = android.os.SystemClock.elapsedRealtime()
+        }
+        val deferred = serviceScope.async(Dispatchers.Default) {
+            try {
+                decodeSpeculativeSegment(segment, fromSample, toSample, silenceMs, other, packId)
+            } finally {
+                speculativeInFlight = false
+            }
+        }
+        speculativeSegments.add(deferred)
+        LiveLog.add(
+            "asr",
+            "speculative start kind=$kind code=$other silenceMs=$silenceMs speechMs=$speechMs " +
+                "segmentMs=${(toSample - fromSample) * 1000 / 16_000} segments=${speculativeSegments.size}"
+        )
+        return true
+    }
+
+    /** Decodes one checkpoint segment; a speechless segment is an empty success
+     *  so merged coverage stays contiguous instead of forcing a whole decode. */
+    private suspend fun decodeSpeculativeSegment(
+        segment: ShortArray,
+        fromSample: Int,
+        toSample: Int,
+        silenceMs: Long,
+        code: String,
+        packId: String,
+    ): ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt {
+        val vad = ir.tipstopnetwork.tipvoice.audio.SilenceGuard.evaluate(
+            segment, energyThreshold = recordingEnergyThreshold,
+        )
+        val decodeStarted = System.currentTimeMillis()
+        val result = if (!vad.hasSpeech) {
+            ir.tipstopnetwork.tipvoice.network.SttResult.Success(
+                text = "", latencyMs = 0, detectedLanguage = code,
+                logpSum = 0.0, tokenCount = 0, wordCount = 0,
+                audioMs = (toSample - fromSample) * 1000L / 16_000,
+            )
+        } else {
+            (application as TipVoiceApp).speculativeEngine.transcribe(
+                ir.tipstopnetwork.tipvoice.audio.WavEncoder.encodePcm16ToWav(vad.trimmedSamples),
+                packId, setOf(code),
+            )
+        }
+        return ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt(
+            code = code, packId = packId, result = result,
+            decodeMs = System.currentTimeMillis() - decodeStarted,
+            startedAtSilenceMs = silenceMs,
+            coveredFromSample = fromSample,
+            coveredToSample = toSample,
+        )
     }
 
     private var sessionTicker: Runnable? = null
@@ -1013,18 +1092,38 @@ class FloatingBubbleService : Service() {
             // it provably covers the take, otherwise it decodes the whole recording.
             val liveFinal = finishingEngine?.finishLiveTranscript()
             if (liveFinal != null && liveFinal.text.isNotBlank()) lastLiveText = liveFinal.text
-            // Speculative attempt counts only if speech never resumed after its
-            // snapshot (gate) — a stale decode is discarded, never inserted.
-            val speculative = if (speculativeGate.consume(speculativeToken)) {
-                speculativeDeferred?.await()
-            } else {
-                null
+            // Speculative segments (0.1.17): await checkpoint decodes, decode only
+            // the tail since the last checkpoint (with a small overlap so a
+            // boundary word survives), merge. Manual tap and silence endpoint
+            // take the same path. Any gap/failure -> null -> pipeline whole-decodes.
+            var speculative: ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt? = null
+            var tailDecodeMs = 0L
+            if (recordingAutoFaAz && speculativeSegments.isNotEmpty()) {
+                val segments = speculativeSegments.mapNotNull { it.await() }
+                speculativeSegments.clear()
+                val lastTo = segments.lastOrNull()?.coveredToSample ?: 0
+                val overlapSamples = (ir.tipstopnetwork.tipvoice.engine
+                    .SpeculativeCheckpointPolicy.TAIL_OVERLAP_MS * 16).toInt()
+                val tailFrom = (lastTo - overlapSamples).coerceAtLeast(0)
+                val all = if (segments.isNotEmpty() && pcmSamples.size > lastTo) {
+                    val other = if (recordingPrior == "az") "fa" else "az"
+                    val packId = ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.packFor(other)
+                    val tail = decodeSpeculativeSegment(
+                        pcmSamples.copyOfRange(tailFrom, pcmSamples.size),
+                        tailFrom, pcmSamples.size, 0L, other, packId,
+                    )
+                    tailDecodeMs = tail.decodeMs
+                    segments + tail
+                } else {
+                    segments
+                }
+                speculative = ir.tipstopnetwork.tipvoice.engine.SpeculativeSegments.merge(all)
+                if (speculative == null) {
+                    LiveLog.add("asr", "speculative merge failed segments=${all.size} fallback=whole-decode")
+                }
             }
-            val speculativeSavedMs = if (speculative != null && speculativeReadyAtMs > 0) {
-                minOf(
-                    speculative.decodeMs,
-                    (finalStartedAt - speculativeStartedAtMs).coerceAtLeast(0),
-                )
+            val speculativeSavedMs = if (speculative != null) {
+                (speculative.decodeMs - tailDecodeMs).coerceAtLeast(0)
             } else {
                 0L
             }
@@ -1032,11 +1131,11 @@ class FloatingBubbleService : Service() {
                 LiveLog.add(
                     "asr",
                     "speculative=${if (speculative != null) "hit" else "miss"} " +
-                        "savedMs=$speculativeSavedMs finalPassSoFarMs=" +
+                        "stopReason=$reason segments=${speculative?.segmentCount ?: 0} " +
+                        "tailDecodeMs=$tailDecodeMs savedMs=$speculativeSavedMs finalPassSoFarMs=" +
                         "${android.os.SystemClock.elapsedRealtime() - finalStartedAt}"
                 )
             }
-            speculativeDeferred = null
             val pipelineStartedAt = android.os.SystemClock.elapsedRealtime()
             var result = pipeline.processPcm(
                 pcmSamples = pcmSamples,
@@ -1121,7 +1220,7 @@ class FloatingBubbleService : Service() {
                                 outcome.inserted, result.finalText
                             )
                         ) {
-                            showPendingCard(result.finalText)
+                            showPendingCard(result.finalText, recordingTargetPackage)
                         }
                         showToast(outcome.failureReason ?: "درج نشد؛ متن روی کارت ماند.")
                     } else if (result.cleanupUsedFallback) {
@@ -1150,6 +1249,8 @@ class FloatingBubbleService : Service() {
                 ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.AZERBAIJANI_PACK_ID
             }
             engine.warmPackOnly(otherPack)
+            // Speculative segment decodes run on their own engine (0.1.17).
+            (application as TipVoiceApp).speculativeEngine.warmPackOnly(otherPack)
         }
     }
 
@@ -1251,9 +1352,23 @@ class FloatingBubbleService : Service() {
      * Card holding dictated text whose automatic insert failed, with «درج دوباره» and «کپی متن».
      * The text itself is shown only here (the user's own dictation); it never goes to the log.
      */
-    private fun showPendingCard(text: String) {
+    private fun showPendingCard(newText: String, targetPackage: String?) {
+        // Never lose an earlier pending text: a second failed insert appends.
+        val previous = pendingState?.takeIf {
+            it.status == ir.tipstopnetwork.tipvoice.text.PendingInsertState.Status.ACTIVE
+        }
+        val text = if (previous != null && previous.text.isNotBlank() && previous.text != newText) {
+            previous.text + "\n" + newText
+        } else {
+            newText
+        }
         dismissPendingCard()
         pendingText = text
+        pendingState = ir.tipstopnetwork.tipvoice.text.PendingInsertState(
+            text = text,
+            targetPackage = targetPackage ?: previous?.targetPackage,
+            createdAtMs = android.os.SystemClock.elapsedRealtime(),
+        )
         val wm = windowManager ?: return
         val density = resources.displayMetrics.density
         val night = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
@@ -1330,14 +1445,17 @@ class FloatingBubbleService : Service() {
         }
         pendingCardView = card
         runCatching { wm.addView(card, params) }.onFailure { pendingCardView = null }
-        LiveLog.add("insert", "pending card shown chars=${text.length}")
+        LiveLog.add("insert", "pending card shown chars=${text.length} targetPackage=${pendingState?.targetPackage}")
         schedulePendingAutoRetry(text)
     }
 
     /**
-     * Immediate automatic retries after a failed insert (0.1.7: the text waited ~4 s for a
-     * manual tap while the keyboard reopened). Fast rounds, then the card stays for the
-     * user. Cancelled when the card is dismissed or a retry lands.
+     * Immediate automatic retries after a failed insert, gated by
+     * [ir.tipstopnetwork.tipvoice.text.PendingInsertPolicy]: never into a
+     * launcher/system UI/sensitive field or a different app than the dictation
+     * target. After these fast rounds, focus returning to the target package
+     * retries again (maybeRetryPendingOnFocus); the card stays until success
+     * or the user's explicit dismiss.
      */
     private fun schedulePendingAutoRetry(text: String) {
         pendingRetryJob?.cancel()
@@ -1345,43 +1463,117 @@ class FloatingBubbleService : Service() {
             for (waitMs in ir.tipstopnetwork.tipvoice.text.InsertionTarget.PENDING_AUTO_RETRY_DELAYS_MS) {
                 kotlinx.coroutines.delay(waitMs)
                 if (pendingText != text) return@launch
-                TipVoiceAccessibilityService.captureTarget("pending-auto-retry")
-                val startedAt = android.os.SystemClock.elapsedRealtime()
-                val outcome = TipVoiceAccessibilityService.insertText(text)
-                LiveLog.add(
-                    "insert",
-                    "pending auto-retry inserted=${outcome.inserted} insertMs=" +
-                        "${android.os.SystemClock.elapsedRealtime() - startedAt} chars=${text.length}"
-                )
-                if (outcome.inserted) {
-                    dismissPendingCard()
-                    bubbleView?.flash(BubbleView.Visual.DONE)
-                    showToast("درج شد.")
-                    return@launch
-                }
+                if (attemptPendingAutoInsert(reason = "immediate")) return@launch
             }
+        }
+    }
+
+    /** Focus/keyboard returned: auto-retry pending text into its target package. */
+    private fun maybeRetryPendingOnFocus(editableFocused: Boolean, sensitiveFocused: Boolean) {
+        val state = pendingState ?: return
+        val decision = ir.tipstopnetwork.tipvoice.text.PendingInsertPolicy.decide(
+            state = state,
+            focusedPackage = TipVoiceAccessibilityService.focusedPackage.value,
+            editableFocused = editableFocused,
+            sensitiveFocused = sensitiveFocused,
+            ownPackage = packageName,
+            nowMs = android.os.SystemClock.elapsedRealtime(),
+        )
+        if (decision != ir.tipstopnetwork.tipvoice.text.PendingInsertPolicy.Decision.RETRY) return
+        serviceScope.launch { attemptPendingAutoInsert(reason = "focus-return") }
+    }
+
+    /** One policy-gated automatic pending attempt. True when inserted. */
+    private suspend fun attemptPendingAutoInsert(reason: String): Boolean {
+        val state = pendingState ?: return false
+        if (pendingRetryInFlight || currentState != BubbleState.IDLE) return false
+        val decision = ir.tipstopnetwork.tipvoice.text.PendingInsertPolicy.decide(
+            state = state,
+            focusedPackage = TipVoiceAccessibilityService.focusedPackage.value,
+            editableFocused = TipVoiceAccessibilityService.isEditableFocused.value,
+            sensitiveFocused = TipVoiceAccessibilityService.isSensitiveFocused.value,
+            ownPackage = packageName,
+            nowMs = android.os.SystemClock.elapsedRealtime(),
+        )
+        if (decision != ir.tipstopnetwork.tipvoice.text.PendingInsertPolicy.Decision.RETRY) {
+            LiveLog.add(
+                "insert",
+                "pending auto-retry skipped reason=$reason decision=${decision.name.lowercase()} " +
+                    "attempts=${state.autoAttempts} chars=${state.text.length}"
+            )
+            return false
+        }
+        pendingRetryInFlight = true
+        try {
+            TipVoiceAccessibilityService.captureTarget("pending-auto-retry")
+            val startedAt = android.os.SystemClock.elapsedRealtime()
+            val outcome = TipVoiceAccessibilityService.insertText(state.text)
+            if (pendingState !== state && pendingText != state.text) return outcome.inserted
+            val updated = ir.tipstopnetwork.tipvoice.text.PendingInsertPolicy
+                .onAutoAttempt(state, outcome.inserted, android.os.SystemClock.elapsedRealtime())
+            pendingState = updated
+            LiveLog.add(
+                "insert",
+                "pending auto-retry reason=$reason inserted=${outcome.inserted} " +
+                    "attempts=${updated.autoAttempts} insertMs=" +
+                    "${android.os.SystemClock.elapsedRealtime() - startedAt} chars=${state.text.length}"
+            )
+            if (outcome.inserted) {
+                onPendingInserted(state.text)
+                return true
+            }
+            return false
+        } finally {
+            pendingRetryInFlight = false
+        }
+    }
+
+    private fun onPendingInserted(text: String) {
+        dismissPendingCard()
+        bubbleView?.flash(BubbleView.Visual.DONE)
+        showToast("درج شد.")
+        serviceScope.launch {
+            val settings = (application as TipVoiceApp).settingsRepository.getSettings()
+            if (settings.historyEnabled) (application as TipVoiceApp).historyStore.add(text)
         }
     }
 
     private fun retryPendingInsert() {
         val text = pendingText
-        if (text.isBlank()) return
-        // The user may have tapped the field again since the failure: recapture, then insert.
+        if (text.isBlank() || pendingRetryInFlight) return
+        // Manual tap = the user's confirmation, also for a different app than
+        // the original target. Launcher/system UI still never receives it.
+        val focusedPackage = TipVoiceAccessibilityService.focusedPackage.value
+        if (ir.tipstopnetwork.tipvoice.text.PendingInsertPolicy
+                .isBlockedPackage(focusedPackage, packageName) &&
+            focusedPackage != null
+        ) {
+            showToast("اول به برنامه‌ای که متن را می‌خواهی برگرد، بعد «درج دوباره» را بزن.")
+            LiveLog.add("insert", "pending manual retry blocked package=$focusedPackage chars=${text.length}")
+            return
+        }
         TipVoiceAccessibilityService.captureTarget("pending-retry")
+        pendingRetryInFlight = true
         serviceScope.launch {
-            val startedAt = android.os.SystemClock.elapsedRealtime()
-            val outcome = TipVoiceAccessibilityService.insertText(text)
-            LiveLog.add(
-                "insert",
-                "pending retry inserted=${outcome.inserted} insertMs=" +
-                    "${android.os.SystemClock.elapsedRealtime() - startedAt} chars=${text.length}"
-            )
-            if (outcome.inserted) {
-                dismissPendingCard()
-                bubbleView?.flash(BubbleView.Visual.DONE)
-                showToast("درج شد.")
-            } else {
-                showToast("باز هم درج نشد؛ روی فیلد متن بزن و دوباره «درج دوباره» را بزن.")
+            try {
+                val startedAt = android.os.SystemClock.elapsedRealtime()
+                val outcome = TipVoiceAccessibilityService.insertText(text)
+                pendingState?.let {
+                    pendingState = ir.tipstopnetwork.tipvoice.text.PendingInsertPolicy
+                        .onManualResult(it, outcome.inserted)
+                }
+                LiveLog.add(
+                    "insert",
+                    "pending retry inserted=${outcome.inserted} insertMs=" +
+                        "${android.os.SystemClock.elapsedRealtime() - startedAt} chars=${text.length}"
+                )
+                if (outcome.inserted) {
+                    onPendingInserted(text)
+                } else {
+                    showToast("باز هم درج نشد؛ روی فیلد متن بزن و دوباره «درج دوباره» را بزن.")
+                }
+            } finally {
+                pendingRetryInFlight = false
             }
         }
     }
@@ -1389,6 +1581,10 @@ class FloatingBubbleService : Service() {
     private fun dismissPendingCard() {
         pendingRetryJob?.cancel()
         pendingRetryJob = null
+        pendingState?.let {
+            pendingState = ir.tipstopnetwork.tipvoice.text.PendingInsertPolicy.onDismiss(it)
+        }
+        pendingState = null
         val view = pendingCardView ?: run { pendingText = ""; return }
         runCatching { windowManager?.removeView(view) }
         pendingCardView = null
@@ -1511,8 +1707,6 @@ class FloatingBubbleService : Service() {
 
     /** Ends the live session and removes the preview card. Safe when no preview is running. Main thread only. */
     private fun stopLivePreview() {
-        speculativeGate.invalidate()
-        speculativeDeferred = null
         liveEngine?.cancelLive()
         detachLivePreviewForFinal()
     }
