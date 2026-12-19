@@ -52,7 +52,9 @@ class DictationPipeline(
         /** Speculative non-prior whole decode finished during the silence (0.1.16). */
         speculative: ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt? = null,
         /** Speculative prior whole decode finished during the silence (0.1.18). */
-        speculativePrior: ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt? = null
+        speculativePrior: ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt? = null,
+        /** Per-segment speculative attempts, both packs (0.1.19 segment choice). */
+        speculativeSegments: List<ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt> = emptyList()
     ): PipelineResult {
         val vad = SilenceGuard.evaluate(pcmSamples, energyThreshold = settings.audio.energyThreshold)
         ir.tipstopnetwork.tipvoice.data.LiveLog.add(
@@ -103,7 +105,7 @@ class DictationPipeline(
             return routeFaAzAuto(
                 wavBytes, vad.speechDurationMs, settings, selectedTextForCommand,
                 appPackage, secretsFor, liveFinal, vad.originalMs.toLong(), speculative,
-                speculativePrior,
+                speculativePrior, speculativeSegments,
             )
         }
         return processTrimmedWav(
@@ -191,6 +193,7 @@ class DictationPipeline(
         recordedMs: Long = 0L,
         speculative: ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt? = null,
         speculativePrior: ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt? = null,
+        speculativeSegments: List<ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt> = emptyList(),
     ): PipelineResult {
         val faProfile = DictationLanguageSwitch.profileFor(settings.profiles, "fa")
         val azProfile = DictationLanguageSwitch.profileFor(settings.profiles, "az")
@@ -201,6 +204,14 @@ class DictationPipeline(
             )
         }
         val engine = onDevice ?: return PipelineResult.Error("The on-device engine is not available.")
+        // Segment-level choice (0.1.19): a mixed fa+az take must not be decided
+        // as one block. When checkpoint segments cover the take, each segment
+        // picks its own winner; anything doubtful falls through to the
+        // whole-take choice below.
+        routeFaAzSegments(
+            speculativeSegments, settings, selectedTextForCommand, appPackage,
+            secretsFor, faProfile, azProfile, recordedMs,
+        )?.let { return it }
         val started = System.currentTimeMillis()
         var postEndpointDecodeMs = 0L
         val prior = if (settings.autoLanguagePrior == "az") "az" else "fa"
@@ -308,6 +319,103 @@ class DictationPipeline(
             settings = settings, selectedTextForCommand = selectedTextForCommand,
             appPackage = appPackage, latencyMs = System.currentTimeMillis() - started,
             scriptPure = true,
+        )
+    }
+
+    /**
+     * Segment-level automatic fa/az (0.1.19). Groups the speculative segment
+     * attempts by covered sample range; needs at least two segments, both
+     * packs successful in each, contiguous coverage of the take. Each segment
+     * is scored alone ([AutoSegmentChoice], neighbour smoothing for short
+     * uncertain segments), finished with only its winner language's
+     * corrections, and joined. Returns null on any doubt — the caller then
+     * runs the whole-take choice, exactly the 0.1.18 behaviour.
+     */
+    private suspend fun routeFaAzSegments(
+        segments: List<ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt>,
+        settings: AppSettings,
+        selectedTextForCommand: String?,
+        appPackage: String?,
+        secretsFor: (String) -> ProfileSecrets,
+        faProfile: ServerProfile,
+        azProfile: ServerProfile,
+        recordedMs: Long,
+    ): PipelineResult? {
+        if (segments.size < 4) return null
+        val groups = segments.groupBy { it.coveredFromSample to it.coveredToSample }
+            .entries.sortedBy { it.key.first }
+        if (groups.size < 2) return null
+        // Coverage: starts at the take's beginning, no gaps (the tail segment
+        // may overlap the previous one), reaches near the end of the take.
+        if (groups.first().key.first > 16_000) return null
+        for (i in 1 until groups.size) {
+            if (groups[i].key.first > groups[i - 1].key.second) return null
+        }
+        if (recordedMs > 0 && groups.last().key.second / 16L < recordedMs - 800) return null
+        val inputs = mutableListOf<AutoSegmentChoice.SegmentInput>()
+        val rawBySegment = mutableListOf<Pair<String, String>>() // fa raw, az raw
+        for ((range, attempts) in groups) {
+            val fa = attempts.firstOrNull { it.code == "fa" }?.result as? SttResult.Success
+            val az = attempts.firstOrNull { it.code == "az" }?.result as? SttResult.Success
+            if (fa == null || az == null) return null
+            if (fa.text.isBlank() && az.text.isBlank()) continue
+            fun attempt(code: String, result: SttResult.Success): AutoLanguageChoice.Attempt {
+                val guard = TranscriptGuard.inspect(result.text, setOf(code), settings.transcriptGuard)
+                return AutoLanguageChoice.Attempt(
+                    code = code, text = guard.text, logpSum = result.logpSum,
+                    tokenCount = result.tokenCount, wordCount = result.wordCount,
+                    damage = guard.damage,
+                )
+            }
+            val rangeMs = (range.second - range.first) * 1000L / 16_000
+            val speechMs = maxOf(fa.audioMs, az.audioMs).takeIf { it > 0 }
+                ?.coerceIn(400L, maxOf(400L, rangeMs)) ?: rangeMs.coerceAtLeast(400L)
+            inputs += AutoSegmentChoice.SegmentInput(attempt("fa", fa), attempt("az", az), speechMs)
+            rawBySegment += fa.text to az.text
+        }
+        if (inputs.size < 2) return null
+        val started = System.currentTimeMillis()
+        val decisions = AutoSegmentChoice.chooseAll(inputs, settings.autoLanguagePrior)
+        val finishedParts = mutableListOf<Pair<String, String>>()
+        val rawParts = mutableListOf<Pair<String, String>>()
+        for (d in decisions) {
+            val faWords = inputs[d.index].fa.wordCount
+            val azWords = inputs[d.index].az.wordCount
+            ir.tipstopnetwork.tipvoice.data.LiveLog.add(
+                "asr",
+                "auto-seg index=${d.index} winner=${d.winnerCode} " +
+                    "margin=${"%.3f".format(d.decision.margin)} faWords=$faWords azWords=$azWords " +
+                    "speechMs=${inputs[d.index].speechMs} smoothed=${d.smoothed}"
+            )
+            val profile = if (d.winnerCode == "az") azProfile else faProfile
+            val raw = if (d.winnerCode == "az") rawBySegment[d.index].second
+                else rawBySegment[d.index].first
+            if (raw.isBlank()) continue
+            val finished = finish(
+                raw = raw, profile = profile, secrets = secretsFor(profile.id),
+                settings = settings, selectedTextForCommand = selectedTextForCommand,
+                appPackage = appPackage, latencyMs = 0, scriptPure = true,
+            )
+            if (finished is PipelineResult.Success) {
+                finishedParts += d.winnerCode to finished.finalText
+                rawParts += d.winnerCode to raw
+            }
+        }
+        if (finishedParts.isEmpty()) return null
+        val finalText = AutoSegmentChoice.joinSegments(finishedParts)
+        if (finalText.isBlank()) return null
+        ir.tipstopnetwork.tipvoice.data.LiveLog.add(
+            "asr",
+            "auto-lang segments=${decisions.size} " +
+                "winners=${decisions.joinToString(",") { it.winnerCode }} " +
+                "postEndpointDecodeMs=0 dualDecodeMs=${System.currentTimeMillis() - started}"
+        )
+        return PipelineResult.Success(
+            finalText = finalText,
+            rawText = AutoSegmentChoice.joinSegments(rawParts),
+            textAfterCleanup = finalText,
+            sttLatencyMs = System.currentTimeMillis() - started,
+            detectedLanguageCode = decisions.last().winnerCode,
         )
     }
 

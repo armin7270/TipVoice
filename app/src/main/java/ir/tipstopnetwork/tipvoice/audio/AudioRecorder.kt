@@ -206,7 +206,7 @@ class AudioRecorder {
                                     lastSilenceAttemptAtMs = System.currentTimeMillis()
                                     val (segment, from, to) = segmentSnapshot()
                                     val accepted = runCatching {
-                                        onSilenceCheckpoint(segment, from, to, silenceMsNow, speechMsNow)
+                                        onSilenceCheckpoint(segment, from, to, silenceMsNow, speechMsNow - speechAtCheckpointMs)
                                     }.getOrDefault(false)
                                     if (accepted) {
                                         checkpointFired = true
@@ -227,7 +227,7 @@ class AudioRecorder {
                                         lastPeriodicAttemptAtMs = nowMs
                                         val (segment, from, to) = segmentSnapshot()
                                         val accepted = runCatching {
-                                            onPeriodicCheckpoint(segment, from, to, speechMsNow)
+                                            onPeriodicCheckpoint(segment, from, to, speechMsNow - speechAtCheckpointMs)
                                         }.getOrDefault(false)
                                         if (accepted) {
                                             checkpointOffsetSamples = to
@@ -417,6 +417,6 @@ class AudioRecorder {
     companion object {
         /** Trailing silence before the speculative-decode snapshot (0.1.16): early
          *  enough that a 400-650 ms decode finishes inside the endpoint wait. */
-        const val SPECULATIVE_CHECKPOINT_MS = 600L
+        const val SPECULATIVE_CHECKPOINT_MS = 450L
     }
 }

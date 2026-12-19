@@ -72,8 +72,11 @@ class SpeculativeDecodeTest {
     @Test fun periodicCheckpointPolicy() {
         // Pause boundary after enough speech: checkpoint.
         assertTrue(SpeculativeCheckpointPolicy.shouldCheckpoint(5_000, 350, false))
+        // Sentence checkpoint (0.1.19): a pause after ~1.2 s of speech segments
+        // the take for per-segment language choice.
+        assertTrue(SpeculativeCheckpointPolicy.shouldCheckpoint(1_200, 350, false))
         // Not enough speech yet, even with a pause.
-        assertFalse(SpeculativeCheckpointPolicy.shouldCheckpoint(4_000, 1_000, false))
+        assertFalse(SpeculativeCheckpointPolicy.shouldCheckpoint(1_000, 1_000, false))
         // Continuous speech is forced at the cap (manual-tap witness).
         assertTrue(SpeculativeCheckpointPolicy.shouldCheckpoint(9_000, 0, false))
         // Never two checkpoint decodes at once.

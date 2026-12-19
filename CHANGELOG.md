@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.1.19 (2026-12-19)
+
+Segment-level automatic fa/az choice. Armin's 0.1.18 device witness
+(2026-12-19 20:20 Tehran) was a mixed take — a Persian sentence, then an
+Azerbaijani one («سن حالین نئجه‌دی، هارداسان؟»). Both packs whole-decoded
+speculatively (postEndpointDecodeMs=0, finalPass 160 ms, speech-end-to-insert
+2160 ms), but whole-take scoring picked fa (73 chars/16 words, score -0.351)
+over az (28 chars/4 words, -0.537 — the az decode only covered the
+Azerbaijani tail), and the Azerbaijani part was inserted Persian-mangled
+(«سن هال ن جده هارداسان»). One language per take is not enough.
+
+- Checkpoint segments are now sentence-sized: a pause checkpoint fires after
+  ~1.2 s of speech (350 ms pause, silence checkpoint at 450 ms), so each
+  sentence is whole-decoded by both packs speculatively during the take.
+  Each segment is scored on its own (whole-vs-whole, conservative margin),
+  finished with only its winner language's corrections, and the winners are
+  joined in order — boundary word overlap de-duplicated, a sentence stop
+  added only on a language switch without terminal punctuation, no invented
+  punctuation inside one language. A short/uncertain segment (<=3 winner
+  words or <1.5 s, margin <0.6) follows its neighbours instead of flipping
+  the language on its own; a clear margin always wins, which is what lets a
+  genuine fa->az or az->fa switch through. Per-segment numeric log
+  (winner/margin/words per side/smoothed), never user text.
+- Anything doubtful (fewer than two segments, a failed pack in a segment,
+  coverage gaps) falls back to the 0.1.18 whole-take choice exactly.
+  Pure Persian, pure Azerbaijani, greeting fixes, pending insert, long-take
+  manual stop and the adaptive endpoint are unchanged; real accuracy is only
+  proven by Armin's device log.
+
 ## 0.1.18 (2026-12-19)
 
 Automatic-mode text quality back to whole-decode level, without giving back

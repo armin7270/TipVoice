@@ -319,6 +319,43 @@ class DictationPipelineRoutingTest {
         assertTrue(!result.finalText.contains("میخون "))
     }
 
+    @Test fun autoMixedSegmentsPickWinnerPerSegment() = runBlocking {
+        // 0.1.19 witness: Persian sentence + Azerbaijani sentence in one take.
+        // Whole-take choice picked fa and mangled the Azerbaijani tail; each
+        // checkpoint segment now picks its own winner, no post-endpoint decode.
+        var calls = 0
+        val engine = OnDeviceTranscriber { _, _, _ -> calls++; SttResult.Error("no post decode") }
+        fun seg(code: String, pack: String, text: String, lp: Double, tokens: Int,
+                words: Int, from: Int, to: Int) =
+            ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt(
+                code = code, packId = pack,
+                result = SttResult.Success(text, 400, detectedLanguage = code,
+                    logpSum = lp, tokenCount = tokens, wordCount = words,
+                    audioMs = (to - from) * 1000L / 16_000),
+                decodeMs = 400, startedAtSilenceMs = 450,
+                coveredFromSample = from, coveredToSample = to,
+            )
+        val segments = listOf(
+            seg("az", "tr-az", "yeni versiya ilə danışıram", -12.0, 12, 4, 0, 64_000),
+            seg("fa", "en-fa", "خب آنا با نسخه جدید دارم باهات صحبت می‌کنم", -6.0, 20, 9, 0, 64_000),
+            seg("az", "tr-az", "sən halın necədir hardasan", -1.6, 12, 4, 64_000, 112_000),
+            seg("fa", "en-fa", "سن هال ن جده هارداسان", -8.0, 14, 6, 64_000, 112_000),
+        )
+        val pcm = ShortArray(112_000) { 8000 }
+        val result = DictationPipeline(onDevice = engine).processPcm(
+            pcmSamples = pcm, settings = autoSettings(),
+            secretsFor = { ProfileSecrets() },
+            speculativeSegments = segments,
+        ) as PipelineResult.Success
+        assertEquals(0, calls)
+        assertEquals("az", result.detectedLanguageCode)
+        assertTrue(result.finalText.contains("صحبت می‌کنم"))
+        assertTrue(result.finalText.contains("هارداسان"))
+        assertTrue(!result.finalText.contains("جده"))
+        // Single script: no Latin survives either segment.
+        assertTrue(result.finalText.none { it in 'a'..'z' || it in 'A'..'Z' })
+    }
+
     @Test fun autoModeMissingPackIsTransparentError() = runBlocking {
         val engine = OnDeviceTranscriber { _, packId, _ ->
             if (packId == "tr-az") SttResult.Error("Download the Azerbaijani language pack in TipVoice settings.")

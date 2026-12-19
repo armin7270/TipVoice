@@ -82,8 +82,12 @@ data class SpeculativeAttempt(
  * doubtful (a segment failed, coverage gaps) falls back to the whole decode.
  */
 object SpeculativeCheckpointPolicy {
-    /** Speech since the last checkpoint before a pause checkpoint may fire. */
-    const val MIN_SEGMENT_SPEECH_MS = 5_000L
+    /** Speech since the last checkpoint before a pause checkpoint may fire.
+     *  0.1.19: sentence-level language choice needs sentence-sized segments,
+     *  so a pause checkpoint fires after ~1.2 s of speech, not only on long
+     *  takes; neighbour smoothing keeps a mid-sentence pause from flipping
+     *  the language. */
+    const val MIN_SEGMENT_SPEECH_MS = 1_200L
 
     /** Pause length that counts as a stable-commit boundary for a checkpoint. */
     const val PAUSE_CHECKPOINT_MS = 350L

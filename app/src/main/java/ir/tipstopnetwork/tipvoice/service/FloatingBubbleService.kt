@@ -1114,6 +1114,8 @@ class FloatingBubbleService : Service() {
             // whole-decodes that side after the endpoint.
             var speculative: ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt? = null
             var speculativePrior: ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt? = null
+            var segmentAttempts: List<ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt> =
+                emptyList()
             var tailDecodeMs = 0L
             if (recordingAutoFaAz && speculativeSegments.isNotEmpty()) {
                 val segments = speculativeSegments.flatMap { it.await() }
@@ -1137,6 +1139,7 @@ class FloatingBubbleService : Service() {
                 } else {
                     segments
                 }
+                segmentAttempts = all
                 speculative = ir.tipstopnetwork.tipvoice.engine.SpeculativeSegments
                     .merge(all.filter { it.code == other })
                 speculativePrior = ir.tipstopnetwork.tipvoice.engine.SpeculativeSegments
@@ -1171,7 +1174,8 @@ class FloatingBubbleService : Service() {
                 secretsFor = { repo.loadSecrets(it) },
                 liveFinal = liveFinal,
                 speculative = speculative,
-                speculativePrior = speculativePrior
+                speculativePrior = speculativePrior,
+                speculativeSegments = segmentAttempts
             )
 
             val finalMs = android.os.SystemClock.elapsedRealtime() - finalStartedAt

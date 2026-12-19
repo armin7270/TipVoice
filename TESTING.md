@@ -1,3 +1,21 @@
+## TipVoice 0.1.19 — segment-level automatic fa/az (device)
+
+1. Update to 0.1.19, automatic فارسی/ترکی, both packs. Dictate ONE take with
+   a Persian sentence, a short pause, then an Azerbaijani sentence
+   («خب آنا با نسخه جدید دارم باهات صحبت می‌کنم. سن حالین نئجه‌دی، هارداسان؟»).
+   Both parts must come out in their own language, Azerbaijani in
+   Perso-Arabic script, no Latin letters, no Persian-mangled tail. Then the
+   reverse order (Azerbaijani first, Persian second). Log must show
+   `auto-seg index=0 winner=...` / `index=1 ...` lines and
+   `auto-lang segments=2 winners=fa,az` (or az,fa), small
+   `speechEndToInsertEstMs`.
+2. Pure Persian and pure Azerbaijani takes, and a short 2-3 word aside in
+   the other language mid-take: no spurious language flip.
+3. Thinking pause ending on «و»/«که» ~2 s must not cut off; long automatic
+   take with manual tap and leaving mid-processing (pending) unchanged.
+4. Manual فارسی/ترکی unchanged. Send said-vs-inserted plus the log; real
+   accuracy only proven by this device test.
+
 ## TipVoice 0.1.18 — whole-decode quality in automatic mode (device)
 
 1. Update to 0.1.18 (in-app update or the release APK), automatic فارسی/ترکی,
