@@ -40,6 +40,8 @@ object AdaptiveEndpoint {
         val commitAgeMs: Long? = null,
         /** Last word ends with final punctuation (. ؟ ! …). */
         val finalPunctuation: Boolean = false,
+        /** Wall-clock time the live text last changed (0.1.16); 0 when unknown. */
+        val textStableSinceMs: Long = 0L,
     )
 
     const val HINT_TTL_MS = 4_000L
@@ -54,6 +56,8 @@ object AdaptiveEndpoint {
     const val WEAK_SILENCE_MS = 2_400
     /** Below this much speech, never end early (greetings, one-word answers). */
     const val MIN_SPEECH_FOR_EARLY_MS = 900L
+    /** Live text unchanged this long (with a settled head) counts as sentence-complete. */
+    const val STABLE_TEXT_MS = 700L
 
     /**
      * Required trailing silence (ms) given the current hint. Never above [maxSilenceMs],
@@ -80,15 +84,21 @@ object AdaptiveEndpoint {
                 if (autoLanguageMode) MEDIUM_SILENCE_AUTO_MS else MEDIUM_SILENCE_MS
             eou != null && eou >= 0.5f -> WEAK_SILENCE_MS
             // No EOU head in the fa/az packs: a fresh native commit with nothing open
-            // and stable text is the complete-sentence signal. Final punctuation takes
-            // the fast floor (silence is already ~1.6 s by commit time); without it,
-            // the medium floor adds a safety margin against thinking pauses.
-            hint.commitAgeMs != null && hint.commitAgeMs <= COMMIT_FRESH_MS &&
-                hint.partialWords == 0 && hint.stableWords >= 3 && hint.finalPunctuation ->
-                if (autoLanguageMode) COMPLETE_SILENCE_AUTO_MS else COMPLETE_SILENCE_MS
+            // and stable text is the complete-sentence signal. 0.1.15 device log: the
+            // commit arrived at ~1.6 s of silence and, without final punctuation, the
+            // medium auto floor (2.1 s) stretched the wait to 1.97 s. A native commit
+            // already means the engine closed the sentence, so it takes the complete
+            // floor with or without punctuation.
             hint.commitAgeMs != null && hint.commitAgeMs <= COMMIT_FRESH_MS &&
                 hint.partialWords == 0 && hint.stableWords >= 3 ->
-                if (autoLanguageMode) MEDIUM_SILENCE_AUTO_MS else MEDIUM_SILENCE_MS
+                if (autoLanguageMode) COMPLETE_SILENCE_AUTO_MS else COMPLETE_SILENCE_MS
+            // Stable-text signal (0.1.16): the live text has not changed for a while,
+            // almost nothing is open and the ending is not a conjunction (checked
+            // above). This fires before the native commit (~1.6 s), so a complete
+            // sentence really ends at the 1.5 s auto floor instead of after it.
+            hint.textStableSinceMs > 0 && nowMs - hint.textStableSinceMs >= STABLE_TEXT_MS &&
+                hint.partialWords <= 1 && hint.stableWords >= 3 ->
+                if (autoLanguageMode) COMPLETE_SILENCE_AUTO_MS else COMPLETE_SILENCE_MS
             else -> maxSilenceMs
         }
         return minOf(required, maxSilenceMs)

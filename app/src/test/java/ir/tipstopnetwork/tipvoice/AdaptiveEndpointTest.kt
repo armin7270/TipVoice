@@ -54,12 +54,39 @@ class AdaptiveEndpointTest {
         // fa/az packs emit no eou events (host smoke): fresh commit + stable + punctuation.
         val committed = hint(eou = null).copy(commitAgeMs = 200, finalPunctuation = true)
         assertEquals(AdaptiveEndpoint.COMPLETE_SILENCE_MS, required(committed))
+        // 0.1.16: a native commit is sentence-complete even without punctuation
+        // (device log: medium auto floor stretched the wait to 1.97 s).
         val noPunct = hint(eou = null).copy(commitAgeMs = 200, finalPunctuation = false)
-        assertEquals(AdaptiveEndpoint.MEDIUM_SILENCE_MS, required(noPunct))
+        assertEquals(AdaptiveEndpoint.COMPLETE_SILENCE_MS, required(noPunct))
+        assertEquals(
+            AdaptiveEndpoint.COMPLETE_SILENCE_AUTO_MS, required(noPunct, auto = true),
+        )
         val stale = hint(eou = null).copy(commitAgeMs = 9_000, finalPunctuation = true)
         assertEquals(3000, required(stale))
         val openPartial = hint(eou = null, partial = 2).copy(commitAgeMs = 200, finalPunctuation = true)
         assertEquals(3000, required(openPartial))
+    }
+
+    @Test fun stableTextEndsAtAutoFloorBeforeNativeCommit() {
+        // Live text unchanged for >=700 ms, settled head, nothing open: complete.
+        val stable = hint(eou = null, lastWord = "هارداسان")
+            .copy(textStableSinceMs = 10_500 - AdaptiveEndpoint.STABLE_TEXT_MS)
+        assertEquals(AdaptiveEndpoint.COMPLETE_SILENCE_AUTO_MS, required(stable, auto = true))
+        assertEquals(AdaptiveEndpoint.COMPLETE_SILENCE_MS, required(stable))
+        // Just changed: not yet stable.
+        val fresh = hint(eou = null).copy(textStableSinceMs = 10_400)
+        assertEquals(3000, required(fresh, auto = true))
+        // Thinking pause ending in a conjunction never ends early.
+        val thinking = hint(eou = null, lastWord = "و")
+            .copy(textStableSinceMs = 10_500 - 2_000)
+        assertEquals(3000, required(thinking, auto = true))
+        val thinkingAz = hint(eou = null, lastWord = "ki")
+            .copy(textStableSinceMs = 10_500 - 2_000)
+        assertEquals(3000, required(thinkingAz, auto = true))
+        // Too much still open / too little settled: keep waiting.
+        val open = hint(eou = null, partial = 3, stable = 6)
+            .copy(textStableSinceMs = 10_500 - 2_000)
+        assertEquals(3000, required(open, auto = true))
     }
 
     @Test fun neverAboveUserMaximum() {

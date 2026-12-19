@@ -61,6 +61,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -99,6 +100,18 @@ class FloatingBubbleService : Service() {
     @Volatile private var recordingAzerbaijani: Boolean = false
     @Volatile private var recordStartedAtMs: Long = 0L
     @Volatile private var firstPreviewAtMs: Long = 0L
+
+    // Speculative non-prior decode during trailing silence (0.1.16, auto fa/az only).
+    private val speculativeGate = ir.tipstopnetwork.tipvoice.engine.SpeculativeGate()
+    @Volatile private var speculativeDeferred:
+        kotlinx.coroutines.Deferred<ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt?>? = null
+    @Volatile private var speculativeToken = 0
+    @Volatile private var speculativeStartedAtMs = 0L
+    @Volatile private var speculativeReadyAtMs = 0L
+    /** Record-start snapshot for the checkpoint callback (recording thread). */
+    @Volatile private var recordingAutoFaAz = false
+    @Volatile private var recordingPrior = "fa"
+    @Volatile private var recordingEnergyThreshold = 0.0
 
     // Dictated text whose insert failed: kept on a card with retry/copy so it is never lost.
     private var pendingCardView: View? = null
@@ -855,6 +868,11 @@ class FloatingBubbleService : Service() {
                 )
             }
 
+            recordingAutoFaAz = settings.dictationLanguageMode == DictationLanguageMode.AUTO_FA_AZ
+            recordingPrior = if (settings.autoLanguagePrior == "az") "az" else "fa"
+            recordingEnergyThreshold = settings.audio.energyThreshold
+            speculativeGate.reset()
+            speculativeDeferred = null
             val started = audioRecorder.start(
                 scope = serviceScope,
                 vadAutoStop = settings.vadAutoStopEnabled,
@@ -881,6 +899,41 @@ class FloatingBubbleService : Service() {
                     { pcm -> if (livePreviewActive) engine.pushLive(pcm) }
                 } else {
                     null
+                },
+                onSilenceCheckpoint = { snapshot, silenceMs, speechMs ->
+                    // Auto fa/az only: decode the non-prior pack now, inside the
+                    // silence wait, instead of after the endpoint (0.1.16).
+                    if (recordingAutoFaAz && engine != null && speechMs >= 900) {
+                        val other = if (recordingPrior == "az") "fa" else "az"
+                        val packId = ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.packFor(other)
+                        val token = speculativeGate.begin()
+                        speculativeToken = token
+                        speculativeStartedAtMs = android.os.SystemClock.elapsedRealtime()
+                        speculativeReadyAtMs = 0L
+                        speculativeDeferred = serviceScope.async(Dispatchers.Default) {
+                            val vad = ir.tipstopnetwork.tipvoice.audio.SilenceGuard.evaluate(
+                                snapshot, energyThreshold = recordingEnergyThreshold,
+                            )
+                            if (!vad.hasSpeech) return@async null
+                            val decodeStarted = System.currentTimeMillis()
+                            val result = engine.transcribe(
+                                ir.tipstopnetwork.tipvoice.audio.WavEncoder.encodePcm16ToWav(vad.trimmedSamples),
+                                packId, setOf(other),
+                            )
+                            speculativeReadyAtMs = android.os.SystemClock.elapsedRealtime()
+                            ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt(
+                                code = other, packId = packId, result = result,
+                                decodeMs = System.currentTimeMillis() - decodeStarted,
+                                startedAtSilenceMs = silenceMs,
+                            )
+                        }
+                        LiveLog.add("asr", "speculative start code=$other silenceMs=$silenceMs speechMs=$speechMs")
+                    }
+                },
+                onSpeechResumed = {
+                    if (speculativeGate.invalidate()) {
+                        LiveLog.add("asr", "speculative invalidated reason=speech-resumed")
+                    }
                 }
             )
             if (started) {
@@ -960,6 +1013,30 @@ class FloatingBubbleService : Service() {
             // it provably covers the take, otherwise it decodes the whole recording.
             val liveFinal = finishingEngine?.finishLiveTranscript()
             if (liveFinal != null && liveFinal.text.isNotBlank()) lastLiveText = liveFinal.text
+            // Speculative attempt counts only if speech never resumed after its
+            // snapshot (gate) — a stale decode is discarded, never inserted.
+            val speculative = if (speculativeGate.consume(speculativeToken)) {
+                speculativeDeferred?.await()
+            } else {
+                null
+            }
+            val speculativeSavedMs = if (speculative != null && speculativeReadyAtMs > 0) {
+                minOf(
+                    speculative.decodeMs,
+                    (finalStartedAt - speculativeStartedAtMs).coerceAtLeast(0),
+                )
+            } else {
+                0L
+            }
+            if (recordingAutoFaAz) {
+                LiveLog.add(
+                    "asr",
+                    "speculative=${if (speculative != null) "hit" else "miss"} " +
+                        "savedMs=$speculativeSavedMs finalPassSoFarMs=" +
+                        "${android.os.SystemClock.elapsedRealtime() - finalStartedAt}"
+                )
+            }
+            speculativeDeferred = null
             val pipelineStartedAt = android.os.SystemClock.elapsedRealtime()
             var result = pipeline.processPcm(
                 pcmSamples = pcmSamples,
@@ -967,7 +1044,8 @@ class FloatingBubbleService : Service() {
                 selectedTextForCommand = selectionSnapshot,
                 appPackage = packageSnapshot,
                 secretsFor = { repo.loadSecrets(it) },
-                liveFinal = liveFinal
+                liveFinal = liveFinal,
+                speculative = speculative
             )
 
             val finalMs = android.os.SystemClock.elapsedRealtime() - finalStartedAt
@@ -1029,7 +1107,11 @@ class FloatingBubbleService : Service() {
                     if (outcome.inserted && settings.historyEnabled) {
                         (application as TipVoiceApp).historyStore.add(result.finalText)
                     }
-                    LiveLog.add("metrics", "insertMs=$insertMs finalPassMs=$finalMs")
+                    LiveLog.add(
+                        "metrics",
+                        "insertMs=$insertMs finalPassMs=$finalMs " +
+                            "speechEndToInsertEstMs=${audioRecorder.lastSpeechToStopMs + finalMs + insertMs}"
+                    )
                     LiveLog.add("dictation", "inserted=${outcome.inserted} path=${outcome.nodeInfo?.insertionPath.orEmpty()} chars=${result.finalText.length}")
                     bubbleView?.flash(if (outcome.inserted) BubbleView.Visual.DONE else BubbleView.Visual.ERROR)
                     if (!outcome.inserted) {
@@ -1429,6 +1511,8 @@ class FloatingBubbleService : Service() {
 
     /** Ends the live session and removes the preview card. Safe when no preview is running. Main thread only. */
     private fun stopLivePreview() {
+        speculativeGate.invalidate()
+        speculativeDeferred = null
         liveEngine?.cancelLive()
         detachLivePreviewForFinal()
     }

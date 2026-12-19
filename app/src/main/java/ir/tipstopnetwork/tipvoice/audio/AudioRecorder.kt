@@ -53,6 +53,10 @@ class AudioRecorder {
         vadDetector?.updateEndpointHint(hint)
     }
 
+    /** Last take's speech-end to stop wait (ms), for the insert-latency estimate log. */
+    @Volatile var lastSpeechToStopMs: Long = 0L
+        private set
+
     @SuppressLint("MissingPermission")
     /**
      * @param onChunk optional live tap: called on the recording thread with each chunk after gain, as a fresh
@@ -71,7 +75,12 @@ class AudioRecorder {
         onChunk: ((FloatArray) -> Unit)? = null,
         trailingSilenceMs: Int = EnergyVad.DEFAULT_TRAILING_SILENCE_MS,
         adaptiveEndpointEnabled: Boolean = false,
-        autoLanguageMode: Boolean = false
+        autoLanguageMode: Boolean = false,
+        /** Speculative decode checkpoint (0.1.16): once per trailing-silence run, a
+         *  snapshot copy of the buffered PCM so far. Recording continues untouched. */
+        onSilenceCheckpoint: ((snapshot: ShortArray, silenceMs: Long, speechMs: Long) -> Unit)? = null,
+        /** Confirmed speech resumed after a checkpoint: the snapshot is stale. */
+        onSpeechResumed: (() -> Unit)? = null
     ): Boolean {
         if (!isRecordingFlag.compareAndSet(false, true)) return false
 
@@ -130,6 +139,8 @@ class AudioRecorder {
             // 50 ms chunks: halves the live-preview feed latency versus 100 ms chunks.
             val chunk = ShortArray(800)
             var autoStopTriggered = false
+            var checkpointFired = false
+            var seenResumes = 0
             try {
                 while (isActive && isRecordingFlag.get()) {
                     val readCount = recorder.read(chunk, 0, chunk.size)
@@ -156,6 +167,29 @@ class AudioRecorder {
                                     logVadStats(detector, endpoint = true)
                                     onAutoStop()
                                     break
+                                }
+                                // Speculative checkpoint (0.1.16): speech resumed =>
+                                // invalidate; a fresh silence run may checkpoint again.
+                                if (detector.speechResumeCount != seenResumes) {
+                                    seenResumes = detector.speechResumeCount
+                                    checkpointFired = false
+                                    runCatching { onSpeechResumed?.invoke() }
+                                }
+                                if (onSilenceCheckpoint != null && !checkpointFired &&
+                                    detector.hasSpeech &&
+                                    detector.currentSilenceMs >= SPECULATIVE_CHECKPOINT_MS
+                                ) {
+                                    checkpointFired = true
+                                    val snapshot = synchronized(bufferLock) {
+                                        pcmBuffer.copyOf(pcmSize)
+                                    }
+                                    runCatching {
+                                        onSilenceCheckpoint(
+                                            snapshot,
+                                            detector.currentSilenceMs,
+                                            detector.speechMs,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -284,6 +318,7 @@ class AudioRecorder {
         if (vadStatsLogged) return
         vadStatsLogged = true
         val s = detector.stats
+        lastSpeechToStopMs = s.lastSpeechToStopMs
         LiveLog.add(
             "vad",
             "endpoint=${s.endpointReason.name.lowercase()} autoStop=$endpoint " +
@@ -333,5 +368,11 @@ class AudioRecorder {
             candidate?.release()
         }
         return null
+    }
+
+    companion object {
+        /** Trailing silence before the speculative-decode snapshot (0.1.16): early
+         *  enough that a 400-650 ms decode finishes inside the endpoint wait. */
+        const val SPECULATIVE_CHECKPOINT_MS = 600L
     }
 }

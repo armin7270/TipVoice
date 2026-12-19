@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.1.16 (2026-12-19)
+
+Faster automatic fa/az insertion. Armin's 0.1.15 device logs proved the mechanism
+and exposed the cost: adaptive endpoint stopped after ~1.9 s of silence, then both
+packs re-decoded sequentially (616+612 ms mixed sentence, 400+411 ms pure
+Azerbaijani), so speech-end to insert stayed ~3.2-3.5 s. The pure Azerbaijani
+sentence «نه وار، نه یوخ، نئجه‌سن، هارداسان؟» inserted perfectly (az 1.073 vs
+fa -2.350); the mixed one's Azerbaijani head came out garbled.
+
+- Speculative decode: in automatic mode the non-prior pack now decodes the
+  buffered audio during the trailing silence (checkpoint at 600 ms of silence),
+  and the prior language is scored from the live-final — the live session already
+  decoded the take incrementally and its words carry native logp, so no second
+  whole decode of the prior pack happens after the endpoint. Choice justified by
+  host smoke with the real packs (jfk.wav, both packs): live-final mean logp per
+  token -0.346 vs whole-decode -0.367 (en-fa) and -0.144 vs -0.096 (tr-az), same
+  word counts — the scorer compares like with like. Speech resuming after the snapshot invalidates the
+  speculative result (generation gate); recording continues and a fresh checkpoint
+  may run. Anything doubtful (live coverage/logp missing, speculative absent or
+  invalidated) falls back to the 0.1.15 whole decode for that side. Numeric log:
+  speculative hit/miss, savedMs, prior/other source, postEndpointDecodeMs and an
+  estimated speech-end-to-insert total; never user text.
+- Endpoint: a native sentence commit now takes the complete floor even without
+  final punctuation, and stable live text (unchanged >=700 ms, settled head,
+  nothing much open, no conjunction ending) ends a complete sentence at the
+  1.5 s automatic floor instead of waiting for the ~1.6 s native commit plus the
+  old 2.1 s medium floor (the witnessed 1.97 s). Thinking pauses ending in
+  «و/که»/ki still wait for the user's maximum; disabling adaptive endpointing
+  restores the old behaviour exactly.
+- Azerbaijani greeting lexicon: witnessed mishearings repaired conservatively in
+  greeting context only («ناوار نایخ» -> «نه وار، نه یوخ», «نجاسا/نجسن» ->
+  «نئجه‌سن» after the greeting or before «هارداسان»); the garbled tail is not
+  guessed at, and Persian dictation never passes through these fixes.
+- No new permissions; bubble/insert/update, pack downloader and Play Protect
+  fixes untouched. Real latency/accuracy only proven by Armin's device log.
+
 ## 0.1.15 (2026-12-19)
 
 Automatic Persian/Azerbaijani dictation and a shorter, adaptive pause. Armin

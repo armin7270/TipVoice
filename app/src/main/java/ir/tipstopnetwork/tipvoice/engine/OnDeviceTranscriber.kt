@@ -47,6 +47,11 @@ data class LiveFinalTranscript(
     val finishMs: Long,
     val liveCharsBeforeFinish: Int,
     val committedWords: Int,
+    /** Native decode score of the live words (0.1.16): auto fa/az scores the prior
+     *  language from this instead of a second whole decode. Null when unavailable. */
+    val logpSum: Double? = null,
+    val tokenCount: Int = 0,
+    val wordCount: Int = 0,
 )
 
 object AsrText {
@@ -576,6 +581,9 @@ class TinyAsrTranscriber(
                 finishMs = finishMs,
                 liveCharsBeforeFinish = liveCharsBefore,
                 committedWords = livePreview.nativeCommittedWordCount,
+                logpSum = if (livePreview.tokenCount > 0) livePreview.logpSum else null,
+                tokenCount = livePreview.tokenCount,
+                wordCount = livePreview.wordCount,
             )
             LiveLog.add(
                 "asr",

@@ -1,3 +1,22 @@
+## TipVoice 0.1.16 — speculative decode + faster endpoint (device)
+
+1. Update to 0.1.16, keep automatic فارسی/ترکی with both packs. Dictate the pure
+   Azerbaijani sentence «نه وار، نه یوخ، نئجه‌سن، هارداسان؟» and a full Persian
+   sentence, alternating. Insertion should now come roughly 1.5 s of silence
+   after you stop, not ~3.2 s. Send the log: it must show
+   `speculative=hit`, `savedMs=...`, `priorSource=live-final`,
+   `otherSource=speculative`, small `postEndpointDecodeMs`, and
+   `speechEndToInsertEstMs` in the metrics line.
+2. Thinking pause: dictate, pause mid-sentence ending on «و»/«که» for ~2 s, then
+   continue. It must not cut you off, and the log should show
+   `speculative invalidated reason=speech-resumed` with the full sentence inserted.
+3. Mixed sentence: «نه وار، نه یوخ، نئجه‌سن، هارداسان؟ چه خبر؟ چیکار می‌کنی؟
+   کجایی؟» — send what was inserted vs what you said (greeting fixes + scoring
+   calibration).
+4. Turn «مکث تطبیقی» off: fixed maximum silence wait exactly as before.
+5. Manual فارسی and manual ترکی still insert as before. Real latency/accuracy
+   are only proven by this device test and log.
+
 ## TipVoice 0.1.15 — automatic fa/az + adaptive pause (device)
 
 1. First the manual Turkish test still owed from 0.1.14: select

@@ -192,6 +192,11 @@ object EnergyVad {
         @Volatile private var endpointHint: AdaptiveEndpoint.Hint? = null
         private var lastRequiredSilenceMs: Int = trailingSilenceMs
 
+        /** Silence currently required to end (adaptive may lower it); speculative gate. */
+        val requiredSilenceMs: Int get() = lastRequiredSilenceMs
+        /** Confirmed speech resumes after a real pause; speculative invalidation. */
+        val speechResumeCount: Int get() = speechResumes
+
         /** Thread-safe: called from the ASR thread while recording runs on its own thread. */
         fun updateEndpointHint(hint: AdaptiveEndpoint.Hint?) {
             endpointHint = hint

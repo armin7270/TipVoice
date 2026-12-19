@@ -83,6 +83,33 @@ class AzerbaijaniTextTest {
         assertEquals("سلام، نئجه‌سن", AzerbaijaniText.convert("Salam vergül necəsən"))
     }
 
+    @Test fun witnessedGreetingMishearingsRepaired() {
+        // Armin's 0.1.15 device witness (mixed sentence, az winner).
+        assertEquals(
+            "نه وار، نه یوخ، نئجه‌سن، هار تا سانه‌ای نیستن",
+            AzerbaijaniText.convert("ناوار نایخ نجاسا، هار تا سانه‌ای نیستن"),
+        )
+        assertEquals(
+            "نه وار، نه یوخ، نئجه‌سن، هارداسان؟",
+            AzerbaijaniText.convert("navar nayx nəcəsə, hardasan?"),
+        )
+        // نجسن only in greeting context, not as a random word.
+        assertEquals(
+            "نه وار، نه یوخ، نئجه‌سن؟",
+            AzerbaijaniText.convert("ناوار نایخ، نجسن؟"),
+        )
+        assertEquals("نجسن", AzerbaijaniText.convert("نجسن"))
+    }
+
+    @Test fun greetingFixesNeverTouchPersianPath() {
+        // Persian cleanup/normalisation must not apply Azerbaijani greeting fixes.
+        val persian = "ناوار نایخ نجاسا"
+        assertTrue(
+            ir.tipstopnetwork.tipvoice.text.PersianTextNormalizer.normalize(persian, true)
+                .contains("ناوار"),
+        )
+    }
+
     @Test fun stableLengthForLiveCard() {
         val raw = "Salam necəsən"
         val stable = AzerbaijaniText.convertedStableLength(raw, 5)

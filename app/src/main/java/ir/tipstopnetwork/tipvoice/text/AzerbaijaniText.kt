@@ -54,7 +54,29 @@ object AzerbaijaniText {
                 else -> { out.append(ch); i++ }
             }
         }
-        return out.toString()
+        return applyGreetingFixes(out.toString())
+    }
+
+    /**
+     * Conservative greeting fixes (0.1.16, Armin's device witness): in the mixed
+     * sentence «نه وار، نه یوخ، نئجه‌سن، هارداسان؟» the az decode came out as
+     * «ناوار نایخ نجاسا، هار تا سانه‌ای نیستن». Only the witnessed, unambiguous
+     * greeting forms are repaired, and only in greeting context; the garbled
+     * «هار تا سانه‌ای نیستن» tail is deliberately NOT guessed at. This runs only
+     * on Azerbaijani output — Persian dictation never passes through here.
+     */
+    private fun applyGreetingFixes(text: String): String {
+        var t = text
+        t = Regex("""ناوار\s*[،,]?\s*نایخ""").replace(t, "نه وار، نه یوخ")
+        t = Regex("""ناوار\s*[،,]?\s*نایوخ""").replace(t, "نه وار، نه یوخ")
+        // نجاسا/نجسن -> نئجه‌سن only right after the greeting or before هارداسان/؟.
+        t = Regex("""نه یوخ\s*[،,]?\s+(?:نجاسا|نجسن)(?=\s*[،,؟?]|$)""")
+            .replace(t, "نه یوخ، نئجه‌سن")
+        t = Regex("""(?:نجاسا|نجسن)(?=\s*[،,]\s*هارداسان)""").replace(t, "نئجه‌سن")
+        // Latin mishearings convert word by word; restore the greeting commas.
+        t = Regex("""نه وار\s+نه یوخ\s+نئجه‌سن""").replace(t, "نه وار، نه یوخ، نئجه‌سن")
+        t = Regex("""نه وار\s+نه یوخ(?=\s*[،,؟?]|$)""").replace(t, "نه وار، نه یوخ")
+        return t
     }
 
     /** Length of the converted stable head, for the live-preview card's two-tone text. */
@@ -182,6 +204,9 @@ object AzerbaijaniText {
         "salam" to "سلام", "sağ" to "ساغ", "ol" to "اول", "olun" to "اولون",
         "xoş" to "خوش", "gəldin" to "گلدین", "gəldiniz" to "گلدینیز",
         "necəsən" to "نئجه‌سن", "necəsiniz" to "نئجه‌سینیز", "necə" to "نئجه",
+        // Witnessed mishearings of the greeting (0.1.16 device log).
+        "navar" to "نه وار", "nayox" to "نه یوخ", "nayx" to "نه یوخ",
+        "nəcəsə" to "نئجه‌سن", "hardasan" to "هارداسان", "hardasınız" to "هارداسینیز",
         "yaxşıyam" to "یاخشی‌یام", "yaxşısan" to "یاخشی‌سان", "yaxşı" to "یاخشی",
         "təşəkkür" to "تشکر", "edirəm" to "ائدیرم", "çox" to "چوخ",
         "bəli" to "بلی", "yox" to "یوخ", "hə" to "هه", "xeyr" to "خیر",

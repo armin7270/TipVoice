@@ -90,6 +90,15 @@ class LivePreview {
      *  the fa/az packs have no EOU head, verified by host smoke in 0.1.15). */
     var lastCommitAtMs: Long? = null
         private set
+    /** Wall-clock time the shown text last changed; drives the stable-text endpoint (0.1.16). */
+    var textStableSinceMs: Long = 0L
+        private set
+
+    /** Decode score over the shown words (native logp patch): lets auto fa/az score the
+     *  prior language from the live-final instead of re-decoding it (0.1.16). */
+    val logpSum: Double get() = (committed + partial).sumOf { it.lp }
+    val tokenCount: Int get() = (committed + partial).sumOf { it.nt }
+    val wordCount: Int get() = (committed + partial).count { it.text.isNotBlank() }
 
     /**
      * Adaptive-endpoint hint snapshot for the recorder. A fresh partial with new words
@@ -108,6 +117,7 @@ class LivePreview {
             commitAgeMs = lastCommitAtMs?.let { nowMs - it },
             finalPunctuation = (committed + partial).lastOrNull()?.text
                 ?.trimEnd()?.lastOrNull() in setOf('.', '؟', '!', '…', '?'),
+            textStableSinceMs = textStableSinceMs,
         )
 
     /**
@@ -115,6 +125,7 @@ class LivePreview {
      * Null, blank or malformed input leaves the preview untouched.
      */
     fun apply(eventsJson: String?): String {
+        val before = text
         if (!eventsJson.isNullOrBlank()) {
             val events = runCatching { json.decodeFromString<List<LiveEvent>>(eventsJson) }.getOrNull()
             if (events != null) {
@@ -153,6 +164,7 @@ class LivePreview {
                 }
             }
         }
+        if (text != before) textStableSinceMs = System.currentTimeMillis()
         return text
     }
 
@@ -164,6 +176,7 @@ class LivePreview {
         lastEouP = null
         lastEouAtSec = null
         lastCommitAtMs = null
+        textStableSinceMs = 0L
     }
 
     /** Appends only the part of [words] that does not repeat the committed tail. */

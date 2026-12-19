@@ -68,6 +68,64 @@ class TinyAsrHostSmokeTest {
     }
 
     /**
+     * 0.1.16 justification: auto fa/az scores the prior language from the live-final
+     * instead of a second whole decode. This measures both on the real pack: whole
+     * decode (beam 5) vs live session (beam 4, low_cpu, finish) must both carry a
+     * native logp score over a comparable token count, so the scorer compares like
+     * with like. Timings are printed for the changelog, not asserted (host != phone).
+     */
+    @Test
+    fun liveFinalScoreComparableToWholeDecode() {
+        val models = System.getProperty("tipvoice.asr.models").orEmpty()
+        val wav = System.getProperty("tipvoice.asr.wav").orEmpty()
+        assumeTrue(models.isNotEmpty() && wav.isNotEmpty())
+        assertNull(TinyAsrNative.loadError)
+        val pack = File(models).listFiles { f -> f.name.endsWith(".tzf") }!!.sorted().first()
+        val handle = TinyAsrNative.nativeLoad(pack.path, File(models, "silero_vad.onnx").path, 2)
+        try {
+            val pcm = AsrText.wavToFloats(File(wav).readBytes())
+            val wholeStarted = System.nanoTime()
+            val whole = AsrText.parseScored(TinyAsrNative.nativeTranscribe(handle, pcm, null, 5))
+            val wholeMs = (System.nanoTime() - wholeStarted) / 1_000_000
+
+            val session = TinyAsrNative.nativeSessionNew(handle, null, null, 4, true)
+            assertTrue("live session must start", session != 0L)
+            val preview = ir.tipstopnetwork.tipvoice.engine.LivePreview()
+            try {
+                val liveStarted = System.nanoTime()
+                var offset = 0
+                while (offset < pcm.size) {
+                    val end = minOf(offset + 1600, pcm.size)
+                    preview.apply(TinyAsrNative.nativeSessionPush(session, pcm.copyOfRange(offset, end)))
+                    offset = end
+                }
+                preview.apply(TinyAsrNative.nativeSessionFinish(session))
+                val liveMs = (System.nanoTime() - liveStarted) / 1_000_000
+                println(
+                    "live-vs-whole pack=${pack.name} wholeMs=$wholeMs wholeLp=${whole.logpSum} " +
+                        "wholeTokens=${whole.tokenCount} wholeWords=${whole.wordCount} | " +
+                        "liveMs=$liveMs liveLp=${preview.logpSum} liveTokens=${preview.tokenCount} " +
+                        "liveWords=${preview.wordCount} liveText=[${preview.text}]"
+                )
+                assertTrue("whole decode carries logp", whole.tokenCount > 0 && whole.logpSum < 0)
+                assertTrue("live-final carries logp", preview.tokenCount > 0 && preview.logpSum < 0)
+                assertTrue("live text non-blank", preview.text.isNotBlank())
+                // Comparable scale: mean logp per token within a factor of three.
+                val wholeMean = whole.logpSum / whole.tokenCount
+                val liveMean = preview.logpSum / preview.tokenCount
+                assertTrue(
+                    "mean logp comparable whole=$wholeMean live=$liveMean",
+                    liveMean < 0 && liveMean > wholeMean * 3 - 1.0,
+                )
+            } finally {
+                TinyAsrNative.nativeSessionFree(session)
+            }
+        } finally {
+            TinyAsrNative.nativeFree(handle)
+        }
+    }
+
+    /**
      * Files tab end to end on the real engine: the clip is repeated six times with pauses into a stereo WAV
      * (about 80 s), then decoded, split, transcribed piece by piece and exported, exactly as a job runs.
      */
