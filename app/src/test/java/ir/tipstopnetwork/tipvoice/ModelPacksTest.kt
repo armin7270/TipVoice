@@ -40,7 +40,12 @@ class ModelPacksTest {
     }
 
     @Test fun everyPackLanguageIsAnAppLanguage() {
-        ModelPacks.languageCodes.forEach { assertTrue(it, Languages.find(it) != null) }
+        // Sole exception (0.1.21): tinyasr has no pure-az pack, so the tr-az
+        // file still carries an internal tr model. Istanbul Turkish is not
+        // an app language and no route may select it; only az is used.
+        ModelPacks.languageCodes.filter { it != "tr" }
+            .forEach { assertTrue(it, Languages.find(it) != null) }
+        assertTrue(Languages.find("tr") == null)
         assertEquals(23, ModelPacks.languageCodes.size)
         assertEquals("uz-Latn", ModelPacks.find("uz")!!.modelCode("uz"))
         assertEquals("zh-Hans", ModelPacks.find("zh")!!.modelCode("zh"))

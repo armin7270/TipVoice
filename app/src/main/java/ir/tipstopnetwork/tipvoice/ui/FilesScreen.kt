@@ -186,7 +186,8 @@ fun statusLabel(job: FileJob): String = when (job.status) {
 fun jobLanguageChoices(profile: ServerProfile?): List<String> = when {
     profile == null -> emptyList()
     profile.languageCodes.isNotEmpty() -> Languages.all.map { it.code }.filter { it in profile.languageCodes }
-    profile.isOnDevice -> ModelPacks.find(profile.packId)?.languages?.map { it.code }.orEmpty()
+    // Never Istanbul Turkish: the tr-az pack serves Azerbaijani only here.
+    profile.isOnDevice -> ModelPacks.find(profile.packId)?.languages?.map { it.code }?.filter { it != "tr" }.orEmpty()
     else -> emptyList()
 }
 

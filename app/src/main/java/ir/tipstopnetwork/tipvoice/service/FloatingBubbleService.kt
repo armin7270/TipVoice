@@ -520,7 +520,7 @@ class FloatingBubbleService : Service() {
             listOf(
                 "fa" to "فارسی",
                 "az" to "ترکی آذربایجانی (خط فارسی)",
-                "auto" to "خودکار فارسی/ترکی",
+                "auto" to "خودکار فارسی/آذربایجانی",
             ).forEach { (code, label) ->
                 val selected = if (code == "auto") {
                     settings.dictationLanguageMode == DictationLanguageMode.AUTO_FA_AZ
@@ -548,7 +548,7 @@ class FloatingBubbleService : Service() {
                                 val faOk = installed(ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.PERSIAN_PACK_ID)
                                 val azOk = installed(ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.AZERBAIJANI_PACK_ID)
                                 if (!faOk || !azOk) {
-                                    showToast("حالت خودکار هر دو پک فارسی و ترکی را می‌خواهد؛ اول پکِ نیست را دانلود کن.")
+                                    showToast("حالت خودکار هر دو پک فارسی و آذربایجانی را می‌خواهد؛ اول پکِ نیست را دانلود کن.")
                                     openLanguagePacks()
                                 } else {
                                     repo.setDictationLanguageMode(DictationLanguageMode.AUTO_FA_AZ)
@@ -855,7 +855,7 @@ class FloatingBubbleService : Service() {
                 val azOk = store.statusOf(ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.AZERBAIJANI_PACK_ID) is
                     ir.tipstopnetwork.tipvoice.engine.PackStatus.Installed
                 if (!faOk || !azOk) {
-                    showToast("حالت خودکار هر دو پک فارسی و ترکی را می‌خواهد؛ اول پکِ نیست را دانلود کن.")
+                    showToast("حالت خودکار هر دو پک فارسی و آذربایجانی را می‌خواهد؛ اول پکِ نیست را دانلود کن.")
                     openLanguagePacks()
                     return@launch
                 }

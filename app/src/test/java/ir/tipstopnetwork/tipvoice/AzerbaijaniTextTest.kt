@@ -25,6 +25,28 @@ class AzerbaijaniTextTest {
         assertEquals("آنا حالین نئجه‌دی", AzerbaijaniText.convert("آناهالین نئجه‌دی"))
     }
 
+    @Test fun tabriziUrmiaWitnessSpellings() {
+        // 0.1.20 witness 23:39, regional Tabriz/Urmia Azerbaijani.
+        assertEquals(
+            "آنا، نئجه‌سن؟ نظرین کیبورد قشنگ ایشلییر",
+            AzerbaijaniText.convert("آنا، نئجه‌سن؟ نزریین کیبور قشه ایشلییر"),
+        )
+        assertEquals(
+            "آنا، نئجه‌سن؟ نظرین کیبورد قشنگ ایشلییر؟",
+            AzerbaijaniText.convert("Ana, necəsən? Nəzərin klaviatura qəşəng işləyir?"),
+        )
+        // Persian pass untouched by Azerbaijani fixes.
+        assertEquals(
+            "نزریین کیبور قشه",
+            AzerbaijaniText.convert("نزریین کیبور قشه", keepTechnical = false, greetingFixes = false),
+        )
+        assertEquals("آنا حالین نئجه‌دی، نه خبر", AzerbaijaniText.convert("آناهالین ایجادینا خبر"))
+        assertEquals("حالین نئجه‌دی، نه خبر", AzerbaijaniText.convert("هالته تؤرجه خبر"))
+        // Family everyday regional forms; no Istanbul forms produced.
+        assertEquals("آنام ائوده‌دی، ننه‌م گلیر.", AzerbaijaniText.convert("Anam evdədir, nənəm gəlir."))
+        assertEquals("زحمت اولماسا بویورون.", AzerbaijaniText.convert("Zəhmət olmasa buyurun."))
+    }
+
     @Test fun greetingsInPersoArabicScript() {
         assertEquals("سلام، نئجه‌سن؟", AzerbaijaniText.convert("Salam, necəsən?"))
         assertEquals("یاخشی‌یام، چوخ ساغ اول.", AzerbaijaniText.convert("Yaxşıyam, çox sağ ol."))

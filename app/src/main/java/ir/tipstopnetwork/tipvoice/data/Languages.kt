@@ -1,6 +1,10 @@
 package ir.tipstopnetwork.tipvoice.data
 
-/** Languages offered for dictation. Codes are the ISO 639-1 codes speech servers expect. */
+/** Languages offered for dictation. Codes are the ISO 639-1 codes speech servers expect.
+ *  Istanbul Turkish ("tr") is deliberately NOT offered (Armin, 0.1.21): the only
+ *  Turkish in TipVoice is Azerbaijani/Tabrizi ("az", Perso-Arabic script). The
+ *  tr-az pack file still contains a tr model internally — tinyasr publishes no
+ *  pure-az pack — but no path here selects it. */
 data class DictationLanguage(val code: String, val name: String, val native: String)
 
 object Languages {
@@ -8,7 +12,6 @@ object Languages {
         DictationLanguage("en", "English", "English"),
         DictationLanguage("fa", "Persian", "فارسی"),
         DictationLanguage("ar", "Arabic", "العربية"),
-        DictationLanguage("tr", "Turkish", "Türkçe"),
         DictationLanguage("de", "German", "Deutsch"),
         DictationLanguage("fr", "French", "Français"),
         DictationLanguage("es", "Spanish", "Español"),
@@ -96,7 +99,6 @@ object Languages {
         "farsi" to "fa",
         "dari" to "fa",
         "arabic" to "ar",
-        "turkish" to "tr",
         "german" to "de",
         "french" to "fr",
         "spanish" to "es",

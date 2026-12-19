@@ -217,35 +217,75 @@ class TinyAsrTranscriber(
                 // showed a 24 s sentence costing decodeMs=3026 in a single pass.
                 // (Native beam semantics, tinyasr.h: 0 = default width 4, 1 = greedy.)
                 val decodeStarted = System.currentTimeMillis()
-                val segments = segmentFloatsAtPauses(pcm)
-                var lang: String? = null
-                var logpSum = 0.0
-                var tokenCount = 0
-                var wordCount = 0
-                val parts = ArrayList<String>()
-                val segmentMs = ArrayList<Long>()
-                for (segment in segments) {
-                    val segmentStarted = System.currentTimeMillis()
-                    val raw = TinyAsrNative.nativeTranscribe(handle, segment, modelCodes, FINAL_BEAM)
-                    segmentMs.add(System.currentTimeMillis() - segmentStarted)
-                    val parsed = AsrText.parseScored(raw)
-                    if (lang == null) lang = parsed.lang
-                    logpSum += parsed.logpSum
-                    tokenCount += parsed.tokenCount
-                    wordCount += parsed.wordCount
-                    if (parsed.text.isNotBlank()) parts.add(parsed.text.trim())
+                // One whole decode of [audio] at [beam]; returns parsed aggregate.
+                fun decodeWhole(audio: FloatArray, beam: Int): AsrText.Parsed {
+                    var lang: String? = null
+                    var logpSum = 0.0
+                    var tokenCount = 0
+                    var wordCount = 0
+                    val parts = ArrayList<String>()
+                    val segmentMs = ArrayList<Long>()
+                    val segments = segmentFloatsAtPauses(audio)
+                    for (segment in segments) {
+                        val segmentStarted = System.currentTimeMillis()
+                        val raw = TinyAsrNative.nativeTranscribe(handle, segment, modelCodes, beam)
+                        segmentMs.add(System.currentTimeMillis() - segmentStarted)
+                        val parsed = AsrText.parseScored(raw)
+                        if (lang == null) lang = parsed.lang
+                        logpSum += parsed.logpSum
+                        tokenCount += parsed.tokenCount
+                        wordCount += parsed.wordCount
+                        if (parsed.text.isNotBlank()) parts.add(parsed.text.trim())
+                    }
+                    LiveLog.add(
+                        "asr",
+                        "final source=whole-decode reason=no-usable-live-final beam=$beam " +
+                            "segments=${segments.size} segmentMs=${segmentMs.joinToString(",")} " +
+                            "audioMs=${audio.size * 1000 / 16_000} chars=${parts.joinToString(" ").length} " +
+                            "logpSum=${"%.2f".format(logpSum)} tokens=$tokenCount words=$wordCount"
+                    )
+                    return AsrText.Parsed(lang, parts.joinToString(" "), logpSum, tokenCount, wordCount)
                 }
+                var parsed = decodeWhole(pcm, FINAL_BEAM)
+                // Empty whole decode (0.1.20 witness: az chars=0 on real speech,
+                // one-pack-failed, fa won by default). Host experiment with the
+                // real packs: a language-restricted decode of mismatched speech
+                // returns empty (en-fa/fa on English JFK: chars=0 at every gain/
+                // padding), and the native file pass also returns nothing when
+                // its Silero VAD marks no speech frame. So an empty side is not
+                // proof of silence: retry the SAME restricted language with
+                // silence padding (VAD onset/offset room the tight trim removed)
+                // and with peak-normalised gain (quiet takes under the pack's
+                // VAD thresholds), then greedy. Never widen the language set —
+                // Azerbaijani stays az-only, never Istanbul tr (Armin, 0.1.21).
+                if (parsed.text.isBlank() && pcm.size >= 4_800) {
+                    val peak = pcm.maxOfOrNull { kotlin.math.abs(it) } ?: 0f
+                    if (peak > 0.01f) {
+                        val pad = FloatArray(12_800) // 800 ms
+                        val padded = pad + pcm + pad
+                        val gain = (0.7f / peak).coerceIn(0.5f, 4.0f)
+                        val variants = listOf(
+                            "pad" to (padded to FINAL_BEAM),
+                            "gain-pad" to (FloatArray(padded.size) { padded[it] * gain } to FINAL_BEAM),
+                            "greedy-pad" to (padded to 1),
+                        )
+                        for ((name, variant) in variants) {
+                            val retry = decodeWhole(variant.first, variant.second)
+                            LiveLog.add(
+                                "asr",
+                                "empty-retry pack=$packId variant=$name chars=${retry.text.length} " +
+                                    "tokens=${retry.tokenCount} words=${retry.wordCount}"
+                            )
+                            if (retry.text.isNotBlank()) { parsed = retry; break }
+                        }
+                    }
+                }
+                val lang = parsed.lang
+                val logpSum = parsed.logpSum
+                val tokenCount = parsed.tokenCount
+                val wordCount = parsed.wordCount
                 val decodeMs = System.currentTimeMillis() - decodeStarted
-                val text = parts.joinToString(" ")
-                // Whole-decode is the fallback path now (live-final reuse is the fast path);
-                // per-segment times show exactly where a slow fallback spent its budget.
-                LiveLog.add(
-                    "asr",
-                    "final source=whole-decode reason=no-usable-live-final beam=$FINAL_BEAM " +
-                        "segments=${segments.size} segmentMs=${segmentMs.joinToString(",")} " +
-                        "audioMs=${pcm.size * 1000 / 16_000} decodeMs=$decodeMs chars=${text.length} " +
-                        "logpSum=${"%.2f".format(logpSum)} tokens=$tokenCount words=$wordCount"
-                )
+                val text = parsed.text
                 val appCode = lang?.let { m -> pack.languages.firstOrNull { it.modelCode.equals(m, true) }?.code ?: m.substringBefore('-') }
                 SttResult.Success(
                     text = text, latencyMs = System.currentTimeMillis() - started, detectedLanguage = appCode,

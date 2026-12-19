@@ -217,6 +217,8 @@ object AutoLanguageChoice {
         // نئجه‌دی، نه خبر؟»): these decide short takes, so they must count.
         "ana", "halın", "halin", "necədir", "necəsən", "hardasan", "harda",
         "xəbər", "danışıram", "danışırsan", "sənə", "mənə", "təzə",
+        // Regional Tabriz/Urmia Azerbaijani (0.1.21), not Istanbul, not Baku-only.
+        "nəzərin", "qəşəng", "işləyir", "klaviatura", "nənə", "anam", "evdə",
         "çox", "az", "yaxşı", "pis", "evə", "evdə", "işə", "işdə", "sabah", "bu gün",
         "dünən", "axşam", "səhər", "uşaq", "adam", "qadın", "kişi", "pul", "maşın",
     )
@@ -231,6 +233,7 @@ object AutoLanguageChoice {
     // they are genuine Azerbaijani signs. Shared words (خبر، سلام) excluded.
     private val AZ_PERSO_WORDS = setOf(
         "حالین", "نئجه", "نئجه‌سن", "نئجه‌دی", "هارداسان", "هاردا", "دانیشیرام",
+        "نظرین", "قشنگ", "ایشلییر", "کیبورد", "تزه", "ننه", "آنام",
         "دانیشیرسان", "ایندی", "سنه", "منه", "یوخ", "چوخ", "یاخشی", "گئدیرم",
         "گلیرم", "ائو", "ایسته‌ییرم",
     )

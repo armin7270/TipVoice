@@ -1,3 +1,18 @@
+## TipVoice 0.1.21 — Tabriz/Urmia Azerbaijani (device)
+
+1. Update to 0.1.21, automatic فارسی/آذربایجانی, both packs. Dictate
+   «آنا نئجه‌سن؟ نظرین کیبورد قشنگ ایشلییر» — must insert نظرین/کیبورد/قشنگ
+   (not نزریین/کیبور/قشه), Azerbaijani in Perso-Arabic script.
+2. Short greeting «آنا حالین نئجه‌دی، نه خبر؟» three times; short Persian
+   right after Azerbaijani and back; one mixed fa+az take. No Istanbul
+   forms, no Latin letters.
+3. Log: check `empty-retry pack=tr-az variant=...` if a decode comes back
+   empty, and `one-pack-failed failed=... prior=...` must keep the prior
+   language. Send said-vs-inserted plus the log; real accuracy only proven
+   by this device test. Note: tinyasr has no pure-az pack, so the tr-az
+   file stays (internal tr model not removed) but nothing in the app
+   offers or selects Istanbul Turkish.
+
 ## TipVoice 0.1.20 — short Azerbaijani takes (device)
 
 1. Update to 0.1.20, automatic فارسی/ترکی, both packs. Dictate the short

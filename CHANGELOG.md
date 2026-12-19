@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.1.21 (2026-12-19)
+
+Regional Tabriz/Urmia Azerbaijani focus (Armin's mother will use it; his
+order: Azerbaijani of Azerbaijan/Tabriz/Urmia and the Turkic towns around
+Urmia — NOT Istanbul Turkish, NOT Baku standard alone). Witness 0.1.20
+2026-12-19 23:39 Tehran: «آنا نئجه‌سن؟ نظرین کیبورد قشنگ ایشلییر» inserted
+as «آنا، نئجه‌سن؟ نزریین کیبور قشه ایشلییر»; two takes were
+one-pack-failed with empty az (chars=0) and fa won by default.
+
+- Pack check, transparent limit: tinyasr has NO pure-az pack (checked the
+  pinned commit and upstream main: only tr-az.tzf.gz). The tr-az file
+  therefore stays and its internal Istanbul model is NOT removed — but no
+  route, label, picker or vocabulary in the app offers/selects Istanbul
+  Turkish any more: `tr` left the app language list and name normalisation,
+  the pack is labelled just "Azerbaijani", file transcription never offers
+  tr, and every decode stays restricted to `az` (never widened to tr).
+- Empty whole decode root cause: the native file pass gates on Silero VAD
+  frames and a language-restricted decode can return chars=0 on real
+  speech (host-verified: en-fa restricted to fa returns empty on English
+  speech in every variant). An empty decode of energetic audio now retries
+  the SAME restricted language with 800 ms silence padding, then
+  peak-normalised gain + padding, then greedy + padding, each logged
+  numerically (`empty-retry pack=... variant=... chars=...`).
+- one-pack-failed is no language evidence: the survivor's text still
+  inserts, but the prior language stays the detected/prior language
+  (logged `failed=... prior=...`) instead of silently flipping to fa.
+- Regional spelling/lexicon: نظرین/کیبورد/قشنگ witnessed fixes, exact
+  greeting garbles («هالته تؤرجه خبر», «آناهالین ایجادینا خبر») and family
+  everyday Tabriz/Urmia vocabulary (ننه/آنام/ائوده‌دی/زحمت اولماسا/بویورون…),
+  Azerbaijani output only; Persian text untouched. Istanbul forms
+  (nasıl/nerede/istiyorum/anne/evet/lütfen…) are deliberately absent.
+- Short-take, fa/az switching, segments, pending insert and speed paths
+  unchanged; no new permissions. Real accuracy only proven by Armin's
+  device log.
+
 ## 0.1.20 (2026-12-19)
 
 Short Azerbaijani takes in automatic mode. Armin's 0.1.19 device witness

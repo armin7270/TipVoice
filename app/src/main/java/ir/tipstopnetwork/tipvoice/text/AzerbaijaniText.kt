@@ -11,7 +11,10 @@ package ir.tipstopnetwork.tipvoice.text
  * file transcription. Persian dictation never comes here, and Persian cleanup
  * rules (می‌/نمی‌, ها/های, spoken Persian punctuation) never run on this text.
  *
- * Orthography follows common Iranian Azerbaijani practice (Varlıq-style, as
+ * Orthography follows the regional Azerbaijani of Tabriz, Urmia and the
+ * Turkic towns around Urmia (Armin, 0.1.21) — not Istanbul Turkish and not
+ * Baku standard alone: نئجه‌سن، حالین، هارداسان، ایشلییر، قشنگ، تزه.
+ * Varlıq-style, as
  * typed on a Persian keyboard): a=ا/آ, ə=ا/ه (short medial ə unwritten, as in
  * من، گل، شهر), e=ائ/ئ, i/ı=ای/ی, o/u/ü=او/و, ö=اؤ/ؤ, ğ=غ, x=خ, q=ق, ç=چ, ş=ش,
  * c=ج, j=ژ. A lexicon pins frequent words and Persian loanwords to their usual
@@ -92,8 +95,18 @@ object AzerbaijaniText {
         // only on Azerbaijani output.
         t = Regex("""کی\s*[،,]\s*بوردان""").replace(t, "کیبوردنان")
         t = Regex("""کی\s+بوردان(?=\s|$)""").replace(t, "کیبوردنان")
+        // Exact witnessed greeting garbles (0.1.19/20) -> Tabrizi Azerbaijani.
+        t = Regex("""هالته\s+تؤرجه\s+خبر""").replace(t, "حالین نئجه‌دی، نه خبر")
+        t = Regex("""آناهالین\s+ایجادینا\s+خبر""").replace(t, "آنا حالین نئجه‌دی، نه خبر")
         // «آناهالین» joined greeting (0.1.20 witness) -> «آنا حالین».
         t = Regex("""آناهالین(?=\s|$)""").replace(t, "آنا حالین")
+        // 0.1.20 witness 23:39: «آنا نئجه‌سن؟ نظرین کیبورد قشنگ ایشلییر»
+        // came out «نزریین کیبور قشه ایشلییر». Only these witnessed
+        // Azerbaijani-context spellings are repaired; Persian text never
+        // passes through here (greetingFixes=false on the Persian pass).
+        t = Regex("""نزریین(?=\s|$|[،؟?.])""").replace(t, "نظرین")
+        t = Regex("""کیبور(?=\s|$|[،؟?.])""").replace(t, "کیبورد")
+        t = Regex("""قشه(?=\s|$|[،؟?.])""").replace(t, "قشنگ")
         return t
     }
 
@@ -289,6 +302,36 @@ object AzerbaijaniText {
         "belə" to "بئله", "elə" to "ائله", "həm" to "هم", "və" to "و", "ya" to "یا",
         "amma" to "اما", "çünki" to "چونکی", "əgər" to "اگر", "bəlkə" to "بلکه",
         "bir az" to "بیر آز", "az" to "آز", "böyük" to "بؤیوک", "kiçik" to "کیچیک",
-        "yeni" to "یئنی", "köhnə" to "کؤهنه", "isti" to "ایستی", "soyuq" to "سویوق"
+        "yeni" to "یئنی", "köhnə" to "کؤهنه", "isti" to "ایستی", "soyuq" to "سویوق",
+        // Tabrizi Azerbaijani everyday/family vocabulary (0.1.21, for Armin's
+        // mother). Azerbaijani/Tabrizi forms only — no Istanbul Turkish
+        // (nasıl/nerede/geliyorum/istiyorum/anne/kardeş/abla/evet/hayır/
+        // lütfen/günaydın are deliberately absent and never produced).
+        "nəzər" to "نظر", "nəzərin" to "نظرین", "nəzərində" to "نظرینده",
+        "nəzərimdə" to "نظریمده", "qəşəng" to "قشنگ",
+        "klaviatura" to "کیبورد", "kibord" to "کیبورد", "kibordnan" to "کیبوردنان",
+        "işləyir" to "ایشلییر", "işləyirsən" to "ایشلییرسن", "işləyirəm" to "ایشلییرم",
+        "işləmir" to "ایشله‌میر", "təzə" to "تزه",
+        "nənə" to "ننه", "baba" to "بابا", "mama" to "ماما",
+        "sabahın" to "صاباحین", "xeyir" to "خئیر", "gecən" to "گئجه‌ن",
+        "xoş" to "خوش", "gəldiniz" to "گلدینیز", "sağ" to "ساغ", "olun" to "اولون",
+        "acmısan" to "آجمیسان", "susamısan" to "سوسامی‌سان", "yorulmusan" to "یورولموسان",
+        "ağrıyır" to "آغریییر", "başım" to "باشیم", "başın" to "باشین",
+        "xəstəxana" to "خسته‌خانا", "həkimə" to "حکیمه", "dərmanı" to "درمانی",
+        "otur" to "اوتور", "dur" to "دور", "yat" to "یات", "ye" to "یئ",
+        "iç" to "ایچ", "bax" to "باخ", "dinlə" to "دینله", "danış" to "دانیش",
+        "gör" to "گؤر", "eşit" to "ائشیت", "de" to "دئ", "demə" to "دئمه",
+        "istəyirsən" to "ایسته‌ییرسن", "istəmirəm" to "ایسته‌میرم",
+        "nə" to "نه", "istəyir" to "ایسته‌ییر", "hansı" to "هانسی",
+        "neçə" to "نئچه", "qədər" to "قدر", "üçün" to "اوچون",
+        "əvvəl" to "اول", "sonra" to "سونرا", "həmişə" to "همیشه",
+        "heç" to "هئچ", "vaxt" to "واخت", "bəlkə" to "بلکه",
+        "ona" to "اونا", "görə" to "گؤره", "evdə" to "ائوده", "evdən" to "ائودن", "evdədir" to "ائوده‌دی",
+        "bazara" to "بازارا", "bazardan" to "بازاردان", "çörəyi" to "چؤره‌یی",
+        "çayı" to "چایی", "suyu" to "سویو", "yeməyi" to "یئمه‌یی",
+        "gündüz" to "گوندوز", "gecə" to "گئجه", "səhər" to "سحر",
+        "uşaqlar" to "اوشاقلار", "qardaşım" to "قارداشیم", "bacım" to "باجیم",
+        "anam" to "آنام", "atam" to "آتام", "nənəm" to "ننه‌م",
+        "zəhmət" to "زحمت", "olmasa" to "اولماسا", "buyurun" to "بویورون"
     )
 }

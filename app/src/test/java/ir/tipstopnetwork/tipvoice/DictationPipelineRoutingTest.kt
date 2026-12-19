@@ -269,6 +269,8 @@ class DictationPipelineRoutingTest {
     @Test fun autoModeWholeFailureNeverFallsBackToLiveFinal() = runBlocking {
         // Prior whole decode fails transiently: the other pack's whole decode
         // wins alone; the live-final is not scored or inserted (0.1.20).
+        // 0.1.21: a failed pack is no language evidence, so the prior (fa)
+        // stays the detected/prior language even though az text inserts.
         val engine = OnDeviceTranscriber { _, packId, _ ->
             if (packId == "en-fa") SttResult.Error("native hiccup")
             else SttResult.Success("mən indi evə gedirəm", 400, detectedLanguage = "az",
@@ -284,8 +286,25 @@ class DictationPipelineRoutingTest {
             pcmSamples = pcm, settings = autoSettings(),
             secretsFor = { ProfileSecrets() }, liveFinal = liveFinal, speculative = null,
         ) as PipelineResult.Success
-        assertEquals("az", result.detectedLanguageCode)
+        assertEquals("fa", result.detectedLanguageCode)
         assertTrue(!result.finalText.contains("سلام"))
+    }
+
+    @Test fun autoOnePackFailedKeepsPriorAndInsertsSurvivor() = runBlocking {
+        // 0.1.20 witness: az whole decode empty (chars=0), prior=az, fa won
+        // by default and became the new prior. A failed pack is no language
+        // evidence: survivor inserts, prior stays az.
+        val engine = OnDeviceTranscriber { _, packId, _ ->
+            if (packId == "tr-az") SttResult.Success("", 300, detectedLanguage = "az",
+                logpSum = null, tokenCount = 0, wordCount = 0)
+            else SttResult.Success("آنا چطوری به نظرت کیبورد درست کار می‌کند", 300,
+                detectedLanguage = "fa", logpSum = -3.0, tokenCount = 12, wordCount = 7)
+        }
+        val result = DictationPipeline(onDevice = engine)
+            .processTrimmedWav(wav, speechDurationMs = 3_000, settings = autoSettings(prior = "az"),
+                secretsFor = { ProfileSecrets() }) as PipelineResult.Success
+        assertEquals("az", result.detectedLanguageCode)
+        assertTrue(result.finalText.contains("کیبورد"))
     }
 
     @Test fun autoWinnerTextIsSingleScriptNoLatin() = runBlocking {

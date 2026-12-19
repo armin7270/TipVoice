@@ -50,7 +50,11 @@ class LanguagesTest {
     @Test fun searchMatchesNameNativeAndCode() {
         assertEquals(listOf("fa"), Languages.filter("فارسی").map { it.code })
         assertEquals(listOf("de"), Languages.filter("deut").map { it.code })
-        assertEquals(listOf("tr"), Languages.filter("TR").map { it.code })
+        // Istanbul Turkish is never offered (Armin, 0.1.21); Azerbaijani is.
+        assertEquals(emptyList<String>(), Languages.filter("TR").map { it.code })
+        assertEquals(listOf("az"), Languages.filter("آذربایجانی").map { it.code })
+        org.junit.Assert.assertNull(Languages.normalizeCode("turkish"))
+        org.junit.Assert.assertNull(Languages.normalizeCode("tr"))
         assertEquals(Languages.all.size, Languages.filter(" ").size)
     }
 

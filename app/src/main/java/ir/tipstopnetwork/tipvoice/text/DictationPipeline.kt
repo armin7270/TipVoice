@@ -204,7 +204,7 @@ class DictationPipeline(
         val azProfile = DictationLanguageSwitch.profileFor(settings.profiles, "az")
         if (faProfile == null || azProfile == null) {
             return PipelineResult.Error(
-                "Automatic Persian/Turkish needs both language packs. " +
+                "Automatic Persian/Azerbaijani needs both language packs. " +
                     "Choose Persian or Azerbaijani in TipVoice settings, or download the missing pack."
             )
         }
@@ -277,7 +277,7 @@ class DictationPipeline(
         // Missing pack: say so, do not silently fall back to one language.
         listOf(faResult, azResult).filterIsInstance<SttResult.Error>()
             .firstOrNull { it.message.startsWith("Download the") }
-            ?.let { return PipelineResult.Error(it.message + " Automatic Persian/Turkish needs both packs installed.") }
+            ?.let { return PipelineResult.Error(it.message + " Automatic Persian/Azerbaijani needs both packs installed.") }
         // A blank whole decode is a failed side, never a scored attempt.
         val faSuccess = (faResult as? SttResult.Success)?.takeIf { it.text.isNotBlank() }
         val azSuccess = (azResult as? SttResult.Success)?.takeIf { it.text.isNotBlank() }
@@ -290,14 +290,26 @@ class DictationPipeline(
             // One pack failed transiently (not a missing download): keep the dictation.
             val only = faSuccess ?: azSuccess!!
             val profile = if (faSuccess != null) faProfile else azProfile
+            val failedCode = if (faSuccess == null) "fa" else "az"
             ir.tipstopnetwork.tipvoice.data.LiveLog.add(
                 "asr", "auto-lang one-pack-failed winner=${profile.languageCodes.singleOrNull()} " +
+                    "failed=$failedCode prior=$prior " +
                     "winnerSource=${if (faSuccess != null) faSource else azSource} " +
                     "postEndpointDecodeMs=$postEndpointDecodeMs"
             )
-            return finish(only.text, profile, secretsFor(profile.id), settings,
+            val finished = finish(only.text, profile, secretsFor(profile.id), settings,
                 selectedTextForCommand, appPackage, System.currentTimeMillis() - started,
                 scriptPure = true)
+            // 0.1.21: a failed pack is no evidence about the language, so it
+            // must not flip the auto prior — Armin's 0.1.20 log had az empty
+            // (chars=0) with prior=az and fa silently won AND became the new
+            // prior, making the next Azerbaijani take start from fa. The
+            // surviving text is still inserted; the prior stays where it was.
+            return if (finished is PipelineResult.Success) {
+                finished.copy(detectedLanguageCode = prior)
+            } else {
+                finished
+            }
         }
         fun attempt(code: String, result: SttResult.Success): AutoLanguageChoice.Attempt {
             val guard = TranscriptGuard.inspect(result.text, setOf(code), settings.transcriptGuard)

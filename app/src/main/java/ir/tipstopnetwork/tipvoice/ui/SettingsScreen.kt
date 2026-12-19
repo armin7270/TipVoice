@@ -355,7 +355,7 @@ fun SettingsScreen(
                                         }
                                     }
                                 },
-                                label = { Text(t("خودکار فارسی/ترکی", "Automatic Persian/Turkish")) }
+                                label = { Text(t("خودکار فارسی/آذربایجانی", "Automatic Persian/Azerbaijani")) }
                             )
                         }
                         Text(
@@ -370,7 +370,7 @@ fun SettingsScreen(
                                 t(
                                     "برای حالت خودکار هر دو پک باید نصب باشند" +
                                         (if (faStatus !is ir.tipstopnetwork.tipvoice.engine.PackStatus.Installed) "؛ پک فارسی (en-fa) هنوز نصب نیست" else "") +
-                                        (if (azStatus !is ir.tipstopnetwork.tipvoice.engine.PackStatus.Installed) "؛ پک ترکی (tr-az) هنوز نصب نیست" else "") +
+                                        (if (azStatus !is ir.tipstopnetwork.tipvoice.engine.PackStatus.Installed) "؛ پک آذربایجانی (tr-az) هنوز نصب نیست" else "") +
                                         ".",
                                     "Automatic mode needs both packs installed" +
                                         (if (faStatus !is ir.tipstopnetwork.tipvoice.engine.PackStatus.Installed) "; the Persian pack (en-fa) is not installed yet" else "") +
@@ -382,7 +382,7 @@ fun SettingsScreen(
                         }
                         when (azStatus) {
                             is ir.tipstopnetwork.tipvoice.engine.PackStatus.Installed -> Text(
-                                t("پک ترکی (tr-az) دانلود شده و آماده است.", "The Azerbaijani pack (tr-az) is downloaded and ready."),
+                                t("پک آذربایجانی (tr-az) دانلود شده و آماده است.", "The Azerbaijani pack (tr-az) is downloaded and ready."),
                                 style = MaterialTheme.typography.bodySmall, color = Hd.colors.success
                             )
                             is ir.tipstopnetwork.tipvoice.engine.PackStatus.Downloading -> {
@@ -394,7 +394,7 @@ fun SettingsScreen(
                                 )
                                 Text(
                                     t(
-                                        "در حال دانلود پک ترکی: ${ir.tipstopnetwork.tipvoice.engine.ModelPacks.formatMb(azStatus.doneBytes)} از ${ir.tipstopnetwork.tipvoice.engine.ModelPacks.formatMb(azStatus.totalBytes)} · ${(azStatus.fraction * 100).toInt()}%" +
+                                        "در حال دانلود پک آذربایجانی: ${ir.tipstopnetwork.tipvoice.engine.ModelPacks.formatMb(azStatus.doneBytes)} از ${ir.tipstopnetwork.tipvoice.engine.ModelPacks.formatMb(azStatus.totalBytes)} · ${(azStatus.fraction * 100).toInt()}%" +
                                             (if (azStatus.sourceLabelFa.isNotEmpty()) " · منبع: ${azStatus.sourceLabelFa}" else "") +
                                             (if (azStatus.bytesPerSecond > 0) " · ${ir.tipstopnetwork.tipvoice.engine.ModelPacks.formatSpeed(azStatus.bytesPerSecond)}" else ""),
                                         "Downloading the Azerbaijani pack: ${ir.tipstopnetwork.tipvoice.engine.ModelPacks.formatMb(azStatus.doneBytes)} of ${ir.tipstopnetwork.tipvoice.engine.ModelPacks.formatMb(azStatus.totalBytes)} · ${(azStatus.fraction * 100).toInt()}%" +
@@ -413,13 +413,13 @@ fun SettingsScreen(
                                     style = MaterialTheme.typography.bodySmall, color = Hd.colors.textSecondary
                                 )
                                 Button(onClick = { azPack?.let { packStore?.download(it) } }, modifier = Modifier.fillMaxWidth()) {
-                                    Text(t("ادامه دانلود پک ترکی", "Resume the Azerbaijani pack download"))
+                                    Text(t("ادامه دانلود پک آذربایجانی", "Resume the Azerbaijani pack download"))
                                 }
                             }
                             is ir.tipstopnetwork.tipvoice.engine.PackStatus.Failed -> {
                                 Text(azStatus.message, style = MaterialTheme.typography.bodySmall, color = Hd.colors.danger)
                                 Button(onClick = { azPack?.let { packStore?.download(it) } }, modifier = Modifier.fillMaxWidth()) {
-                                    Text(t("تلاش دوباره برای دانلود پک ترکی", "Retry the Azerbaijani pack download"))
+                                    Text(t("تلاش دوباره برای دانلود پک آذربایجانی", "Retry the Azerbaijani pack download"))
                                 }
                             }
                             else -> Button(
@@ -428,7 +428,7 @@ fun SettingsScreen(
                             ) {
                                 Text(
                                     t(
-                                        "دانلود پک ترکی آذربایجانی (tr-az، حدود ${azPack?.let { ir.tipstopnetwork.tipvoice.engine.ModelPacks.formatMb(it.downloadBytes) } ?: ""})",
+                                        "دانلود پک آذربایجانی آذربایجانی (tr-az، حدود ${azPack?.let { ir.tipstopnetwork.tipvoice.engine.ModelPacks.formatMb(it.downloadBytes) } ?: ""})",
                                         "Download the Azerbaijani pack (tr-az, about ${azPack?.let { ir.tipstopnetwork.tipvoice.engine.ModelPacks.formatMb(it.downloadBytes) } ?: ""})"
                                     )
                                 )
