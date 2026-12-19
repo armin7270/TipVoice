@@ -177,9 +177,14 @@ class DictationPipeline(
      * other pack first, then prior; witness decodes 353-522 ms each fit inside
      * the 1.5-1.9 s silence wait), scores whole-vs-whole logp, and inserts the
      * winner's whole-decode text through the same [finish] corrections as the
-     * manual path. The live-final is only a last-resort fallback when a whole
-     * decode fails; a missing speculative attempt whole-decodes that side after
-     * the endpoint (0.1.15 behaviour for that side). Never two live sessions.
+     * manual path. 0.1.20: the live-final is NEVER scored or inserted in auto
+     * mode — Armin's 0.1.19 short-Azerbaijani witness had an empty speculative
+     * az decode (chars=0), the old last-resort fallback scored/inserted the
+     * garbled live-final (priorSource=live-final) and the take came out
+     * mangled. An empty/failed speculative side whole-decodes again on the
+     * trimmed audio after the endpoint (source=whole-retry); if that also
+     * fails, the other pack's whole decode wins alone or the error is shown —
+     * never a fake score. Never two live sessions.
      * A missing pack is reported transparently instead of silently guessing.
      */
     private suspend fun routeFaAzAuto(
@@ -218,46 +223,44 @@ class DictationPipeline(
         val other = if (prior == "az") "fa" else "az"
         val priorProfile = if (prior == "az") azProfile else faProfile
         val otherProfile = if (other == "az") azProfile else faProfile
-        // Live-final: last-resort fallback only (0.1.18) — never the scored or
-        // inserted text while a whole decode of the prior pack is available.
-        val liveUsable = liveFinal != null && liveFinal.packId == priorProfile.packId &&
-            liveFinal.text.isNotBlank() && liveFinal.logpSum != null && liveFinal.tokenCount > 0 &&
-            (recordedMs <= 0 || liveFinal.audioMs >= recordedMs - FinalPassChoice.MAX_MISSING_AUDIO_MS)
-        fun liveResult(): SttResult.Success = SttResult.Success(
-            text = liveFinal!!.text, latencyMs = liveFinal.finishMs,
-            detectedLanguage = prior, logpSum = liveFinal.logpSum,
-            tokenCount = liveFinal.tokenCount, wordCount = liveFinal.wordCount,
-            audioMs = liveFinal.audioMs,
-        )
+        // 0.1.20: live-final never enters auto scoring/insertion (see above).
+        // A speculative side counts only with real text; an empty speculative
+        // decode (chars=0 in the witness) is a failed side and whole-decodes
+        // again on the trimmed audio.
         suspend fun wholePost(packId: String, code: String): SttResult {
             val t0 = System.currentTimeMillis()
             val r = engine.transcribe(wavBytes, packId, setOf(code))
             postEndpointDecodeMs += System.currentTimeMillis() - t0
             return r
         }
-        val priorSpecHit = speculativePrior != null && speculativePrior.code == prior &&
-            speculativePrior.packId == priorProfile.packId &&
-            speculativePrior.result is SttResult.Success
-        var priorSource = if (priorSpecHit) "whole-speculative" else "whole-post"
-        var priorResult: SttResult = if (priorSpecHit) {
-            speculativePrior!!.result
-        } else {
-            wholePost(priorProfile.packId, prior)
+        fun specUsable(
+            attempt: ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt?,
+            code: String, packId: String,
+        ): Boolean {
+            val r = attempt?.result as? SttResult.Success ?: return false
+            return attempt.code == code && attempt.packId == packId &&
+                r.text.isNotBlank() && r.tokenCount > 0
         }
-        if ((priorResult !is SttResult.Success || priorResult.text.isBlank()) && liveUsable &&
-            (priorResult as? SttResult.Error)?.message?.startsWith("Download the") != true
-        ) {
-            priorResult = liveResult()
-            priorSource = "live-final"
-        }
-        val otherSpecHit = speculative != null && speculative.code == other &&
-            speculative.packId == otherProfile.packId &&
-            speculative.result is SttResult.Success
-        val otherSource = if (otherSpecHit) "whole-speculative" else "whole-post"
-        val otherResult: SttResult = if (otherSpecHit) {
-            speculative!!.result
+        val priorSpecHit = specUsable(speculativePrior, prior, priorProfile.packId)
+        val priorSource: String
+        val priorResult: SttResult
+        if (priorSpecHit) {
+            priorSource = "whole-speculative"
+            priorResult = speculativePrior!!.result
         } else {
-            wholePost(otherProfile.packId, other)
+            // Speculative attempt existed but was empty/failed: retry whole.
+            priorSource = if (speculativePrior != null) "whole-retry" else "whole-post"
+            priorResult = wholePost(priorProfile.packId, prior)
+        }
+        val otherSpecHit = specUsable(speculative, other, otherProfile.packId)
+        val otherSource: String
+        val otherResult: SttResult
+        if (otherSpecHit) {
+            otherSource = "whole-speculative"
+            otherResult = speculative!!.result
+        } else {
+            otherSource = if (speculative != null) "whole-retry" else "whole-post"
+            otherResult = wholePost(otherProfile.packId, other)
         }
         val faResult = if (prior == "fa") priorResult else otherResult
         val azResult = if (prior == "az") priorResult else otherResult
@@ -275,8 +278,9 @@ class DictationPipeline(
         listOf(faResult, azResult).filterIsInstance<SttResult.Error>()
             .firstOrNull { it.message.startsWith("Download the") }
             ?.let { return PipelineResult.Error(it.message + " Automatic Persian/Turkish needs both packs installed.") }
-        val faSuccess = faResult as? SttResult.Success
-        val azSuccess = azResult as? SttResult.Success
+        // A blank whole decode is a failed side, never a scored attempt.
+        val faSuccess = (faResult as? SttResult.Success)?.takeIf { it.text.isNotBlank() }
+        val azSuccess = (azResult as? SttResult.Success)?.takeIf { it.text.isNotBlank() }
         if (faSuccess == null && azSuccess == null) {
             val message = (faResult as? SttResult.Error)?.message
                 ?: (azResult as? SttResult.Error)?.message ?: "On-device transcription failed."
@@ -309,6 +313,7 @@ class DictationPipeline(
         ir.tipstopnetwork.tipvoice.data.LiveLog.add(
             "asr", AutoLanguageChoice.logLine(decision, speechDurationMs.toLong(), settings.autoLanguagePrior) +
                 " winnerSource=${if (decision.winner.attempt.code == "az") azSource else faSource}" +
+                " faSource=$faSource azSource=$azSource" +
                 " postEndpointDecodeMs=$postEndpointDecodeMs" +
                 " dualDecodeMs=${System.currentTimeMillis() - started}"
         )
@@ -358,7 +363,10 @@ class DictationPipeline(
             val fa = attempts.firstOrNull { it.code == "fa" }?.result as? SttResult.Success
             val az = attempts.firstOrNull { it.code == "az" }?.result as? SttResult.Success
             if (fa == null || az == null) return null
-            if (fa.text.isBlank() && az.text.isBlank()) continue
+            // 0.1.20: an empty side in any segment doubts the whole segment
+            // path — fall through to the whole-take choice, which retries
+            // that pack whole on the trimmed audio instead of scoring empty.
+            if (fa.text.isBlank() || az.text.isBlank()) return null
             fun attempt(code: String, result: SttResult.Success): AutoLanguageChoice.Attempt {
                 val guard = TranscriptGuard.inspect(result.text, setOf(code), settings.transcriptGuard)
                 return AutoLanguageChoice.Attempt(

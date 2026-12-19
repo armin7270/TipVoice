@@ -156,6 +156,61 @@ class AutoLanguageChoiceTest {
         assertTrue(line.contains("usedPrior="))
     }
 
+    @Test fun shortAzerbaijaniWitnessAttemptsAllPickAzerbaijani() {
+        // 0.1.19 device witness 2026-12-19 20:47 Tehran: three short az takes,
+        // prior=az, garbled output. Numeric log values per attempt; az text is
+        // the whole-decode form of the greeting (attempt 1's az side was the
+        // empty speculative + garbled live-final, fixed in the pipeline).
+        // Attempt 1: speech 2100, fa logp -5.54/11 tok/5 words, az -10.98/17.
+        val a1 = AutoLanguageChoice.choose(
+            AutoLanguageChoice.Attempt("fa", "آنا هالته تؤرجه خبر", -5.54, 11, 5, 0),
+            AutoLanguageChoice.Attempt("az", "ana halın necədir nə xəbər", -10.98, 17, 5, 0),
+            speechMs = 2_100, prior = "az",
+        )
+        assertEquals("az", a1.winner.attempt.code)
+        // Attempt 2: speech 2200, fa -4.68/11/5, az -4.50/14/4 (az 0.115 on device).
+        val a2 = AutoLanguageChoice.choose(
+            AutoLanguageChoice.Attempt("fa", "آناهالین ایجادینا خبر", -4.68, 11, 5, 0),
+            AutoLanguageChoice.Attempt("az", "ana halın necədir xəbər", -4.50, 14, 4, 0),
+            speechMs = 2_200, prior = "az",
+        )
+        assertEquals("az", a2.winner.attempt.code)
+        // Attempt 3: speech 2220, fa -4.63/9/5, az -4.83/12/3 (az -0.221 on device).
+        val a3 = AutoLanguageChoice.choose(
+            AutoLanguageChoice.Attempt("fa", "آنا حالین نئجه خبر", -4.63, 9, 5, 0),
+            AutoLanguageChoice.Attempt("az", "ana halın necədir", -4.83, 12, 3, 0),
+            speechMs = 2_220, prior = "az",
+        )
+        assertEquals("az", a3.winner.attempt.code)
+    }
+
+    @Test fun shortPersianAfterAzerbaijaniPriorStillWins() {
+        // Short calibration must not lock the prior: a clear short Persian
+        // sentence after Azerbaijani dictation still flips to fa.
+        val d = AutoLanguageChoice.choose(
+            fa("من الان به خانه می‌روم", -0.30, 10, 5),
+            az("mən indi evə gedirəm", -1.30, 10, 4),
+            speechMs = 2_200, prior = "az",
+        )
+        assertEquals("fa", d.winner.attempt.code)
+        // And a clear short Azerbaijani sentence after Persian prior flips too.
+        val d2 = AutoLanguageChoice.choose(
+            fa("من خانه می‌روم", -1.30, 8, 3),
+            az("mən indi evə gedirəm", -0.30, 10, 4),
+            speechMs = 2_200, prior = "fa",
+        )
+        assertEquals("az", d2.winner.attempt.code)
+    }
+
+    @Test fun fragmentedPersianAttemptLosesToCleanAzerbaijani() {
+        val d = AutoLanguageChoice.choose(
+            fa("سن هال ن جده هارداسان", -0.45, 12, 6),
+            az("sən halın necədir hardasan", -0.50, 13, 4),
+            speechMs = 2_400, prior = "fa",
+        )
+        assertEquals("az", d.winner.attempt.code)
+    }
+
     @Test fun logLineHasNumbersOnlyNoUserText() {
         val d = AutoLanguageChoice.choose(
             fa("متن محرمانه کاربر", -0.3, 9, 3),

@@ -54,13 +54,33 @@ object AutoLanguageChoice {
     const val MARGIN = 0.35
     private const val PRIOR_BONUS = 0.18
 
+    /**
+     * Short-take calibration (0.1.20). Armin's 0.1.19 device witness
+     * (2026-12-19 20:47 Tehran): three short Azerbaijani takes (~2.1-2.2 s
+     * speech, prior=az) came out garbled («آنا، هالته تؤرجه خبر» /
+     * «آناهالین ایجادینا خبر») while longer takes the same evening were
+     * clean. On a short take the model scores are close and noisy, so the
+     * prior counts more and the flip margin widens; a clearly better decode
+     * (gap beyond [SHORT_MARGIN]) still wins, which is what keeps a short
+     * Persian sentence after an Azerbaijani one working.
+     */
+    const val SHORT_MARGIN = 0.55
+    private const val SHORT_PRIOR_BONUS = 0.38
+    private const val SHORT_SPEECH_MS = 3_000L
+
+    private fun isShort(speechMs: Long, fa: Attempt, az: Attempt): Boolean =
+        speechMs in 1..SHORT_SPEECH_MS ||
+            (wordCountOf(fa) <= 5 && wordCountOf(az) <= 5 && speechMs <= 4_500L)
+
     fun choose(fa: Attempt, az: Attempt, speechMs: Long, prior: String): Decision {
         val faScored = withRelativeCoverage(score(fa, speechMs, prior), az)
         val azScored = withRelativeCoverage(score(az, speechMs, prior), fa)
         val (winner, loser) = if (faScored.score >= azScored.score) faScored to azScored else azScored to faScored
         val gap = winner.score - loser.score
-        // Conservative margin: a near-tie keeps the prior language.
-        if (gap < MARGIN && loser.attempt.code == prior && winner.attempt.code != prior) {
+        // Conservative margin: a near-tie keeps the prior language; wider on
+        // short takes, where the scores are noisiest (0.1.20 witness).
+        val margin = if (isShort(speechMs, fa, az)) SHORT_MARGIN else MARGIN
+        if (gap < margin && loser.attempt.code == prior && winner.attempt.code != prior) {
             return Decision(loser, winner, gap, usedPrior = true)
         }
         return Decision(winner, loser, gap, usedPrior = false)
@@ -95,7 +115,9 @@ object AutoLanguageChoice {
         val total = 1.6 * meanLogp +
             0.22 * logpPerSecond.coerceIn(-30.0, 0.0) +
             coverage + signs - damagePenalty +
-            if (attempt.code == prior) PRIOR_BONUS else 0.0
+            if (attempt.code == prior) {
+                if (speechMs in 1..SHORT_SPEECH_MS) SHORT_PRIOR_BONUS else PRIOR_BONUS
+            } else 0.0
         return Scored(attempt, total, meanLogp, logpPerSecond, coverage, signs)
     }
 
@@ -144,10 +166,15 @@ object AutoLanguageChoice {
                 .coerceAtMost(0.6)
             // English-looking Latin (the tr-az pack also knows Turkish/English neighbours).
             s -= (tokens.count { it in EN_WORDS } * 0.35).coerceAtMost(1.4)
+            // Azerbaijani words already in Perso-Arabic script (حالین، نئجه،
+            // هارداسان) are Azerbaijani signs, not script mixing (0.1.20).
+            s += (tokens.count { it in AZ_PERSO_WORDS } * 0.30).coerceAtMost(1.2)
             // Arabic-script output from the az pack is not Azerbaijani dictation
             // (0.1.18: Armin — the letters keep getting mixed). Penalise per
             // Arabic-script token, Persian-only letters پ چ گ ژ hardest.
-            val arabicTokens = tokens.count { t -> t.any { it.code in 0x0600..0x06FF } }
+            val arabicTokens = tokens.count { t ->
+                t !in AZ_PERSO_WORDS && t.any { it.code in 0x0600..0x06FF }
+            }
             s -= (arabicTokens * 0.35).coerceAtMost(1.4)
             val faLettersInAz = text.count { it in "پچگژ" }
             s -= (faLettersInAz * 0.15).coerceAtMost(0.6)
@@ -164,10 +191,19 @@ object AutoLanguageChoice {
             s -= (latinTokens * 0.30).coerceAtMost(1.5)
             val azLettersInFa = text.count { it in "əğışçöü" }
             s -= (azLettersInFa * 0.15).coerceAtMost(0.6)
-            // Arabic-specific letters that Persian dictation rarely produces.
+            // Arabic-specific letters that Persian dictation rarely produces;
+            // «تؤرجه» in the 0.1.20 witness is this class of nonsense.
             val arabicOnly = text.count { it in "ةؤإأٱ" }
-            s -= (arabicOnly * 0.25).coerceAtMost(0.75)
+            s -= (arabicOnly * 0.40).coerceAtMost(1.2)
+            // Azerbaijani words in Perso-Arabic script inside the fa attempt
+            // mean the fa pack heard Azerbaijani and spelled it Persian-style
+            // («سن هال ن جده هارداسان», 0.1.18 witness).
+            s -= (tokens.count { it in AZ_PERSO_WORDS } * 0.30).coerceAtMost(1.2)
         }
+        // Fragmented decode («هال ن جده»): stray single-letter tokens are a
+        // mishearing sign in both languages (Persian «و» excluded).
+        val fragments = tokens.count { it.length == 1 && it != "و" }
+        s -= (fragments * 0.18).coerceAtMost(0.72)
         return s.coerceIn(-2.0, 2.0)
     }
 
@@ -177,12 +213,26 @@ object AutoLanguageChoice {
         "mən", "sən", "biz", "siz", "onlar", "bu", "və", "da", "də", "ki", "üçün", "ilə",
         "edirəm", "edirsən", "edir", "gedirəm", "gedir", "gəlirəm", "gəlir", "istəyirəm",
         "deyil", "yox", "var", "necə", "nə", "hara", "harada", "nə vaxt", "indi", "sonra",
+        // Short-greeting vocabulary from the 0.1.20 witness («آنا، حالین
+        // نئجه‌دی، نه خبر؟»): these decide short takes, so they must count.
+        "ana", "halın", "halin", "necədir", "necəsən", "hardasan", "harda",
+        "xəbər", "danışıram", "danışırsan", "sənə", "mənə", "təzə",
         "çox", "az", "yaxşı", "pis", "evə", "evdə", "işə", "işdə", "sabah", "bu gün",
         "dünən", "axşam", "səhər", "uşaq", "adam", "qadın", "kişi", "pul", "maşın",
     )
     private val AZ_SUFFIXES = listOf(
         "lər", "lar", "dir", "dır", "dur", "dür", "miş", "mış", "muş", "müş",
         "əcək", "acaq", "irsən", "irəm", "irsiz", "irik", "dən", "dan", "nin", "nın",
+        "sən", "san", "ıram", "irəm",
+    )
+
+    // Azerbaijani words as written in Perso-Arabic script in Iran. In an fa
+    // attempt they mean the fa pack misheard Azerbaijani; in an az attempt
+    // they are genuine Azerbaijani signs. Shared words (خبر، سلام) excluded.
+    private val AZ_PERSO_WORDS = setOf(
+        "حالین", "نئجه", "نئجه‌سن", "نئجه‌دی", "هارداسان", "هاردا", "دانیشیرام",
+        "دانیشیرسان", "ایندی", "سنه", "منه", "یوخ", "چوخ", "یاخشی", "گئدیرم",
+        "گلیرم", "ائو", "ایسته‌ییرم",
     )
     private val FA_WORDS = setOf(
         "من", "تو", "او", "ما", "شما", "آنها", "این", "آن", "و", "که", "را", "به", "از",

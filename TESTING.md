@@ -1,3 +1,17 @@
+## TipVoice 0.1.20 — short Azerbaijani takes (device)
+
+1. Update to 0.1.20, automatic فارسی/ترکی, both packs. Dictate the short
+   Azerbaijani greeting three times («آنا، حالین نئجه‌دی، نه خبر؟»). It must
+   insert Azerbaijani in Perso-Arabic script, no «هالته تؤرجه» / «ایجادینا»
+   garble. Log must show `winner=az`, `faSource=`/`azSource=` as
+   whole-speculative or whole-retry — NEVER `priorSource=live-final`.
+2. Short Persian right after Azerbaijani («من الان به خانه می‌روم») must still
+   flip to Persian; short Azerbaijani after Persian must flip back.
+3. «آنا ایندی تزه کیبوردنان سنه دانیشیرام» — کیبوردنان must stay one word.
+4. Mixed fa+az take, thinking pause «و/که», long take manual stop + pending,
+   manual فارسی/ترکی unchanged. Send said-vs-inserted plus the log; real
+   accuracy only proven by this device test.
+
 ## TipVoice 0.1.19 — segment-level automatic fa/az (device)
 
 1. Update to 0.1.19, automatic فارسی/ترکی, both packs. Dictate ONE take with

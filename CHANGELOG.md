@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.1.20 (2026-12-19)
+
+Short Azerbaijani takes in automatic mode. Armin's 0.1.19 device witness
+(2026-12-19 20:47 Tehran): three short Azerbaijani takes (~2.1-2.2 s speech,
+prior=az) came out garbled («آنا، هالته تؤرجه خبر» / «آناهالین ایجادینا خبر»)
+and he typed by hand, while longer takes the same evening were clean. The
+first attempt's speculative az decode was empty (chars=0, tokens=0) and the
+old last-resort fallback scored and inserted the garbled live-final
+(priorSource=live-final, fa -0.886 vs az -1.105); attempts 2/3 picked az
+(0.115 vs -0.648, -0.221 vs -0.982) but the short-take text was still mangled.
+
+- The live-final NEVER enters automatic scoring or insertion now. A
+  speculative side counts only with real text; an empty/failed side
+  whole-decodes again on the trimmed audio (source=whole-retry), a blank
+  whole decode is a failed side (never a fake score), and an empty side in
+  any checkpoint segment falls through to the whole-take choice so that pack
+  retries whole. Both sources are logged (faSource/azSource/winnerSource).
+- Short-take calibration (<=3 s speech): stronger prior bonus and a wider
+  flip margin, Azerbaijani greeting vocabulary counts (halın/necədir/
+  hardasan/xəbər/danışıram), Azerbaijani words in Perso-Arabic script
+  (حالین/نئجه/هارداسان) count for az and against an fa attempt, nonsense
+  letters (تؤرجه class) and fragmented single-letter tokens are penalised.
+  Unit tests replay all three witness attempts (az wins each) and a clear
+  short Persian sentence after an Azerbaijani prior still flips to fa.
+- Azerbaijani spelling: halın -> حالین (not هالین), necədir -> نئجه‌دی,
+  the witnessed «کی، بوردان» split rejoins to «کیبوردنان» and joined
+  «آناهالین» splits to «آنا حالین» — Azerbaijani output only, never the
+  Persian script-purity pass.
+- Speed, pending insert, segment choice and the adaptive endpoint are
+  unchanged; no new permissions. Real accuracy is only proven by Armin's
+  device log.
+
 ## 0.1.19 (2026-12-19)
 
 Segment-level automatic fa/az choice. Armin's 0.1.18 device witness

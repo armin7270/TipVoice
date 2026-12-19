@@ -87,6 +87,13 @@ object AzerbaijaniText {
         // Latin mishearings convert word by word; restore the greeting commas.
         t = Regex("""نه وار\s+نه یوخ\s+نئجه‌سن""").replace(t, "نه وار، نه یوخ، نئجه‌سن")
         t = Regex("""نه وار\s+نه یوخ(?=\s*[،,؟?]|$)""").replace(t, "نه وار، نه یوخ")
+        // 0.1.20 witness: «کیبوردنان» (from the keyboard) split into
+        // «کی، بوردان» by the az pack. Only this exact split is rejoined,
+        // only on Azerbaijani output.
+        t = Regex("""کی\s*[،,]\s*بوردان""").replace(t, "کیبوردنان")
+        t = Regex("""کی\s+بوردان(?=\s|$)""").replace(t, "کیبوردنان")
+        // «آناهالین» joined greeting (0.1.20 witness) -> «آنا حالین».
+        t = Regex("""آناهالین(?=\s|$)""").replace(t, "آنا حالین")
         return t
     }
 
@@ -216,6 +223,10 @@ object AzerbaijaniText {
         "salam" to "سلام", "sağ" to "ساغ", "ol" to "اول", "olun" to "اولون",
         "xoş" to "خوش", "gəldin" to "گلدین", "gəldiniz" to "گلدینیز",
         "necəsən" to "نئجه‌سن", "necəsiniz" to "نئجه‌سینیز", "necə" to "نئجه",
+        // 0.1.20 short-greeting witness: حال is the Arabic loanword spelling
+        // (not هال), and necədir is written نئجه‌دی in Iranian Azerbaijani.
+        "halın" to "حالین", "halin" to "حالین", "halım" to "حالیم",
+        "necədir" to "نئجه‌دی", "xəbər" to "خبر",
         // Witnessed mishearings of the greeting (0.1.16 device log).
         "navar" to "نه وار", "nayox" to "نه یوخ", "nayx" to "نه یوخ",
         "nəcəsə" to "نئجه‌سن", "hardasan" to "هارداسان", "hardasınız" to "هارداسینیز",

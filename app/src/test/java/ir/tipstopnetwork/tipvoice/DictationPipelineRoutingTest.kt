@@ -228,13 +228,51 @@ class DictationPipelineRoutingTest {
         assertEquals("az", result.detectedLanguageCode)
     }
 
-    @Test fun autoModePriorWholeFailureFallsBackToLiveFinal() = runBlocking {
-        // Whole decode of the prior pack fails transiently: live-final rescues
-        // the dictation instead of losing it.
+    @Test fun autoModeEmptySpeculativeRetriesWholeNeverLiveFinal() = runBlocking {
+        // 0.1.19 witness 20:47: speculative az came back empty (chars=0) and
+        // the old fallback scored/inserted the garbled live-final
+        // (priorSource=live-final). 0.1.20: empty side whole-decodes again on
+        // the trimmed audio; live-final never enters auto mode.
+        val calls = mutableListOf<String>()
+        val engine = OnDeviceTranscriber { _, packId, _ ->
+            calls += packId
+            if (packId == "tr-az") SttResult.Success(
+                "ana halın necədir nə xəbər", 300, detectedLanguage = "az",
+                logpSum = -4.5, tokenCount = 14, wordCount = 5)
+            else SttResult.Error("fa side must come from speculative")
+        }
+        val pcm = ShortArray(16_000 * 3) { 8000 }
+        val liveFinal = ir.tipstopnetwork.tipvoice.engine.LiveFinalTranscript(
+            text = "آنا هالته تؤرجه خبر", packId = "tr-az", languages = setOf("az"),
+            audioMs = 3_000, finishMs = 284, liveCharsBeforeFinish = 30, committedWords = 2,
+            logpSum = -10.98, tokenCount = 17, wordCount = 5,
+        )
+        fun attempt(code: String, pack: String, text: String, lp: Double, tokens: Int, words: Int) =
+            ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt(
+                code = code, packId = pack,
+                result = SttResult.Success(text, 170, detectedLanguage = code,
+                    logpSum = lp, tokenCount = tokens, wordCount = words),
+                decodeMs = 170, startedAtSilenceMs = 460,
+            )
+        val result = DictationPipeline(onDevice = engine).processPcm(
+            pcmSamples = pcm, settings = autoSettings(prior = "az"),
+            secretsFor = { ProfileSecrets() }, liveFinal = liveFinal,
+            speculative = attempt("fa", "en-fa", "آنا هالته تؤرجه خبر", -5.54, 11, 5),
+            speculativePrior = attempt("az", "tr-az", "", 0.0, 0, 0),
+        ) as PipelineResult.Success
+        assertEquals(listOf("tr-az"), calls)
+        assertEquals("az", result.detectedLanguageCode)
+        assertTrue(result.finalText.contains("حالین"))
+        assertTrue(!result.finalText.contains("تؤرجه"))
+    }
+
+    @Test fun autoModeWholeFailureNeverFallsBackToLiveFinal() = runBlocking {
+        // Prior whole decode fails transiently: the other pack's whole decode
+        // wins alone; the live-final is not scored or inserted (0.1.20).
         val engine = OnDeviceTranscriber { _, packId, _ ->
             if (packId == "en-fa") SttResult.Error("native hiccup")
-            else SttResult.Success("mən evə", 400, detectedLanguage = "az",
-                logpSum = -9.0, tokenCount = 6, wordCount = 2)
+            else SttResult.Success("mən indi evə gedirəm", 400, detectedLanguage = "az",
+                logpSum = -3.0, tokenCount = 12, wordCount = 4)
         }
         val pcm = ShortArray(16_000 * 3) { 8000 }
         val liveFinal = ir.tipstopnetwork.tipvoice.engine.LiveFinalTranscript(
@@ -246,8 +284,8 @@ class DictationPipelineRoutingTest {
             pcmSamples = pcm, settings = autoSettings(),
             secretsFor = { ProfileSecrets() }, liveFinal = liveFinal, speculative = null,
         ) as PipelineResult.Success
-        assertEquals("fa", result.detectedLanguageCode)
-        assertTrue(result.finalText.contains("سلام"))
+        assertEquals("az", result.detectedLanguageCode)
+        assertTrue(!result.finalText.contains("سلام"))
     }
 
     @Test fun autoWinnerTextIsSingleScriptNoLatin() = runBlocking {

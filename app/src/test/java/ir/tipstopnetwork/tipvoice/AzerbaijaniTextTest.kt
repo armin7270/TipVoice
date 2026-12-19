@@ -11,6 +11,20 @@ import org.junit.Test
 
 class AzerbaijaniTextTest {
 
+    @Test fun keyboardLoanwordSplitRejoinedOnlyInAzerbaijani() {
+        // 0.1.19 witness: «کیبوردنان» split into «کی، بوردان» by the az pack;
+        // rejoined only on Azerbaijani output, never in the Persian pass.
+        assertEquals(
+            "آنا ایندی تزه کیبوردنان سنه دانیشیرام.",
+            AzerbaijaniText.convert("آنا ایندی تزه کی، بوردان سنه دانیشیرام."),
+        )
+        assertEquals(
+            "کی، بوردان",
+            AzerbaijaniText.convert("کی، بوردان", keepTechnical = false, greetingFixes = false),
+        )
+        assertEquals("آنا حالین نئجه‌دی", AzerbaijaniText.convert("آناهالین نئجه‌دی"))
+    }
+
     @Test fun greetingsInPersoArabicScript() {
         assertEquals("سلام، نئجه‌سن؟", AzerbaijaniText.convert("Salam, necəsən?"))
         assertEquals("یاخشی‌یام، چوخ ساغ اول.", AzerbaijaniText.convert("Yaxşıyam, çox sağ ol."))
