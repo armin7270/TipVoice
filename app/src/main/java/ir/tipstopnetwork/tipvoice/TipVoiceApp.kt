@@ -20,12 +20,13 @@ class TipVoiceApp : Application() {
     val onDeviceEngine: TinyAsrTranscriber by lazy { TinyAsrTranscriber(packStore) }
 
     /**
-     * Second engine instance for speculative non-prior decodes (0.1.17): its own
-     * thread, so periodic checkpoint decodes during a long take never queue
-     * behind — or block — the live session on [onDeviceEngine]. One pack only.
+     * Second engine instance for speculative decodes (0.1.17 non-prior, 0.1.18
+     * BOTH packs): its own thread, so checkpoint decodes during a take never
+     * queue behind — or block — the live session on [onDeviceEngine]. Both
+     * fa/az packs stay loaded so alternating decodes never pay a model reload.
      */
     val speculativeEngine: TinyAsrTranscriber by lazy {
-        TinyAsrTranscriber(packStore, maxLoaded = 1, threadCap = 2)
+        TinyAsrTranscriber(packStore, maxLoaded = 2, threadCap = 2)
     }
 
     /** File transcription jobs (Files tab), with their decoded audio, in app-private storage. */

@@ -8,8 +8,9 @@ import ir.tipstopnetwork.tipvoice.network.SttResult
  * after ~1.9 s of silence, then BOTH packs re-decoded sequentially (616+612 ms /
  * 400+411 ms), so speech-end to insert stayed ~3.2-3.5 s. Now, in automatic fa/az
  * mode, the non-prior pack starts decoding the buffered audio during the trailing
- * silence (the prior language is scored from the live-final, which already decoded
- * the take incrementally), so at the endpoint both attempts are ready.
+ * silence, so at the endpoint both attempts are ready. 0.1.18: BOTH packs
+ * whole-decode speculatively (other first, then prior) — scoring/inserting the
+ * prior from the incremental live-final was fast but misspelled on device.
  *
  * Safety: a generation gate. Speech resuming after the snapshot invalidates the
  * speculative result — it is discarded, recording continues, and a fresh checkpoint

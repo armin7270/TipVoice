@@ -123,6 +123,39 @@ class AutoLanguageChoiceTest {
         assertEquals("az", d.winner.attempt.code)
     }
 
+    @Test fun mixedScriptPersianAttemptLosesToCleanAzerbaijani() {
+        // 0.1.18 witness class: fa decode leaked Azerbaijani Latin letters.
+        val d = AutoLanguageChoice.choose(
+            fa("من evə gedirəm خیلی yaxşıdır", -0.35, 14, 6),
+            az("mən indi evə gedirəm və çox yaxşıdır", -0.40, 16, 7),
+            speechMs = 3000, prior = "fa",
+        )
+        assertEquals("az", d.winner.attempt.code)
+    }
+
+    @Test fun mixedScriptAzerbaijaniAttemptLosesToCleanPersian() {
+        // az decode leaked Persian-script words with پ چ گ ژ.
+        val d = AutoLanguageChoice.choose(
+            fa("من امروز به خانه می‌روم و خیلی خوب است", -0.40, 18, 8),
+            az("mən evə gedirəm چطور گفتی پنجره", -0.35, 14, 6),
+            speechMs = 3000, prior = "az",
+        )
+        assertEquals("fa", d.winner.attempt.code)
+    }
+
+    @Test fun lowMarginKeepsPriorAndLogsMargin() {
+        // Whole-vs-whole scores nearly equal: prior decides, margin is logged.
+        val d = AutoLanguageChoice.choose(
+            fa("سلام دنیا امروز", -0.40, 8, 3),
+            az("salam dünya bu gün", -0.38, 8, 4),
+            speechMs = 1800, prior = "az",
+        )
+        assertEquals("az", d.winner.attempt.code)
+        val line = AutoLanguageChoice.logLine(d, 1800, "az")
+        assertTrue(line.contains("margin="))
+        assertTrue(line.contains("usedPrior="))
+    }
+
     @Test fun logLineHasNumbersOnlyNoUserText() {
         val d = AutoLanguageChoice.choose(
             fa("متن محرمانه کاربر", -0.3, 9, 3),

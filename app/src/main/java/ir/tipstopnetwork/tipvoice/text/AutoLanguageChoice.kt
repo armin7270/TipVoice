@@ -144,19 +144,26 @@ object AutoLanguageChoice {
                 .coerceAtMost(0.6)
             // English-looking Latin (the tr-az pack also knows Turkish/English neighbours).
             s -= (tokens.count { it in EN_WORDS } * 0.35).coerceAtMost(1.4)
-            // Arabic-script output from the az pack is not Azerbaijani dictation.
-            val arabic = text.count { it.code in 0x0600..0x06FF }
-            if (arabic > 0) s -= 1.0
+            // Arabic-script output from the az pack is not Azerbaijani dictation
+            // (0.1.18: Armin — the letters keep getting mixed). Penalise per
+            // Arabic-script token, Persian-only letters پ چ گ ژ hardest.
+            val arabicTokens = tokens.count { t -> t.any { it.code in 0x0600..0x06FF } }
+            s -= (arabicTokens * 0.35).coerceAtMost(1.4)
+            val faLettersInAz = text.count { it in "پچگژ" }
+            s -= (faLettersInAz * 0.15).coerceAtMost(0.6)
         } else {
             s += (tokens.count { it in FA_WORDS } * 0.30).coerceAtMost(1.2)
             // Persian-only letters پ چ گ ژ and ZWNJ usage.
             val faLetters = text.count { it in "پچگژ" }
             s += (faLetters * 0.10).coerceAtMost(0.5)
             if (text.contains('‌')) s += 0.2
-            // Latin output from the fa pack usually means it heard something else.
-            val latin = text.count { it in 'a'..'z' }
-            val letters = text.count { it.isLetter() }.coerceAtLeast(1)
-            if (latin.toDouble() / letters > 0.3) s -= 1.0
+            // Latin output from the fa pack usually means it heard something else
+            // (0.1.18 script purity): every Latin token costs, Azerbaijani-only
+            // letters ə ğ ı ö ü ş cost extra — that is the other language leaking in.
+            val latinTokens = tokens.count { t -> t.any { it in 'a'..'z' || it in "əğışçöü" } }
+            s -= (latinTokens * 0.30).coerceAtMost(1.5)
+            val azLettersInFa = text.count { it in "əğışçöü" }
+            s -= (azLettersInFa * 0.15).coerceAtMost(0.6)
             // Arabic-specific letters that Persian dictation rarely produces.
             val arabicOnly = text.count { it in "ةؤإأٱ" }
             s -= (arabicOnly * 0.25).coerceAtMost(0.75)

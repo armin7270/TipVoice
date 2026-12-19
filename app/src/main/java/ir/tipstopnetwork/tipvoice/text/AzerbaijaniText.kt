@@ -26,7 +26,18 @@ object AzerbaijaniText {
     fun looksAzerbaijaniLatin(text: String): Boolean =
         text.any { it in "əƏğĞıİöÖüÜçÇşŞ" }
 
-    fun convert(text: String): String {
+    /**
+     * [keepTechnical] false (automatic fa/az winner, 0.1.18): even technical
+     * Latin tokens are transliterated, so the inserted text carries no Latin
+     * letters at all — Armin reported Persian/Turkish letters constantly
+     * mixed. [greetingFixes] false when this is only a script-purity pass over
+     * a Persian winner: Azerbaijani lexicon fixes must not touch Persian text.
+     */
+    fun convert(
+        text: String,
+        keepTechnical: Boolean = true,
+        greetingFixes: Boolean = true,
+    ): String {
         if (text.isEmpty()) return text
         val spoken = applySpokenPunctuation(text)
         val out = StringBuilder(spoken.length)
@@ -39,7 +50,7 @@ object AzerbaijaniText {
                     while (j < spoken.length && (spoken[j].isLetter() || spoken[j].isDigit() ||
                             ((spoken[j] == '-' || spoken[j] == '\'') && j + 1 < spoken.length && spoken[j + 1].isLetter()))
                     ) j++
-                    out.append(convertToken(spoken.substring(i, j)))
+                    out.append(convertToken(spoken.substring(i, j), keepTechnical))
                     i = j
                 }
                 ch == ',' -> {
@@ -54,7 +65,7 @@ object AzerbaijaniText {
                 else -> { out.append(ch); i++ }
             }
         }
-        return applyGreetingFixes(out.toString())
+        return if (greetingFixes) applyGreetingFixes(out.toString()) else out.toString()
     }
 
     /**
@@ -94,11 +105,12 @@ object AzerbaijaniText {
         return t
     }
 
-    private fun convertToken(token: String): String {
+    private fun convertToken(token: String, keepTechnical: Boolean = true): String {
         if (token.none { it.isLetter() }) return persianDigits(token)
-        if (isTechnical(token)) return token
+        if (keepTechnical && isTechnical(token)) return token
         // Hyphenated compounds: convert each side, join with ZWNJ.
-        if ('-' in token) return token.split('-').joinToString(ZWNJ.toString()) { convertToken(it) }
+        if ('-' in token) return token.split('-')
+            .joinToString(ZWNJ.toString()) { convertToken(it, keepTechnical) }
         val word = lowerAz(token.replace("'", ""))
         LEXICON[word]?.let { return it }
         // Future -əcəyəm/-acəyəm: gedəcəyəm -> گئده‌جیم, gələcəyəm -> گله‌جیم.

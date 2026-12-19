@@ -49,8 +49,10 @@ class DictationPipeline(
         appPackage: String? = null,
         secretsFor: (String) -> ProfileSecrets = { settings.activeSecrets },
         liveFinal: LiveFinalTranscript? = null,
-        /** Speculative non-prior decode finished during the trailing silence (0.1.16). */
-        speculative: ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt? = null
+        /** Speculative non-prior whole decode finished during the silence (0.1.16). */
+        speculative: ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt? = null,
+        /** Speculative prior whole decode finished during the silence (0.1.18). */
+        speculativePrior: ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt? = null
     ): PipelineResult {
         val vad = SilenceGuard.evaluate(pcmSamples, energyThreshold = settings.audio.energyThreshold)
         ir.tipstopnetwork.tipvoice.data.LiveLog.add(
@@ -101,6 +103,7 @@ class DictationPipeline(
             return routeFaAzAuto(
                 wavBytes, vad.speechDurationMs, settings, selectedTextForCommand,
                 appPackage, secretsFor, liveFinal, vad.originalMs.toLong(), speculative,
+                speculativePrior,
             )
         }
         return processTrimmedWav(
@@ -160,16 +163,22 @@ class DictationPipeline(
     }
 
     /**
-     * Automatic Persian/Azerbaijani (0.1.15, faster in 0.1.16): [AutoLanguageChoice]
-     * picks between the two packs, each restricted to its language. 0.1.15 decoded
-     * BOTH packs sequentially after the endpoint (device log: 616+612 ms on top of a
-     * 1.9 s silence). Now the prior language is scored from the live-final — the live
-     * session already decoded the take incrementally and its words carry native logp
-     * (host smoke compares live vs whole-decode scores) — and the non-prior pack is
-     * decoded speculatively during the trailing silence. Anything doubtful (live
-     * coverage/logp missing, speculative invalidated or absent) falls back to the
-     * 0.1.15 whole decode for that side. Never two live sessions. A missing pack is
-     * reported transparently instead of silently guessing.
+     * Automatic Persian/Azerbaijani (0.1.15, faster 0.1.16/17, whole-quality
+     * 0.1.18): [AutoLanguageChoice] picks between the two packs, each restricted
+     * to its language. 0.1.15 decoded BOTH packs sequentially after the endpoint
+     * (device log: 616+612 ms on top of a 1.9 s silence, ~3.5 s to insert).
+     * 0.1.16/17 scored/inserted the prior language from the incremental
+     * live-final (beam 4, greedy mid-sentence refreshes) — fast (finalPass
+     * 215/89 ms on device) but Armin reported the automatic text full of
+     * spelling errors. So 0.1.18 whole-decodes BOTH packs speculatively during
+     * the trailing silence / periodic checkpoints (beam 5, separate engine,
+     * other pack first, then prior; witness decodes 353-522 ms each fit inside
+     * the 1.5-1.9 s silence wait), scores whole-vs-whole logp, and inserts the
+     * winner's whole-decode text through the same [finish] corrections as the
+     * manual path. The live-final is only a last-resort fallback when a whole
+     * decode fails; a missing speculative attempt whole-decodes that side after
+     * the endpoint (0.1.15 behaviour for that side). Never two live sessions.
+     * A missing pack is reported transparently instead of silently guessing.
      */
     private suspend fun routeFaAzAuto(
         wavBytes: ByteArray,
@@ -181,6 +190,7 @@ class DictationPipeline(
         liveFinal: LiveFinalTranscript? = null,
         recordedMs: Long = 0L,
         speculative: ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt? = null,
+        speculativePrior: ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt? = null,
     ): PipelineResult {
         val faProfile = DictationLanguageSwitch.profileFor(settings.profiles, "fa")
         val azProfile = DictationLanguageSwitch.profileFor(settings.profiles, "az")
@@ -192,41 +202,63 @@ class DictationPipeline(
         }
         val engine = onDevice ?: return PipelineResult.Error("The on-device engine is not available.")
         val started = System.currentTimeMillis()
+        var postEndpointDecodeMs = 0L
         val prior = if (settings.autoLanguagePrior == "az") "az" else "fa"
+        val other = if (prior == "az") "fa" else "az"
         val priorProfile = if (prior == "az") azProfile else faProfile
-        // Prior attempt from the live-final when it provably covers the take and
-        // carries a native score; otherwise whole-decode it (0.1.15 behaviour).
+        val otherProfile = if (other == "az") azProfile else faProfile
+        // Live-final: last-resort fallback only (0.1.18) — never the scored or
+        // inserted text while a whole decode of the prior pack is available.
         val liveUsable = liveFinal != null && liveFinal.packId == priorProfile.packId &&
             liveFinal.text.isNotBlank() && liveFinal.logpSum != null && liveFinal.tokenCount > 0 &&
             (recordedMs <= 0 || liveFinal.audioMs >= recordedMs - FinalPassChoice.MAX_MISSING_AUDIO_MS)
-        val priorResult: SttResult = if (liveUsable) {
-            SttResult.Success(
-                text = liveFinal!!.text, latencyMs = liveFinal.finishMs,
-                detectedLanguage = prior, logpSum = liveFinal.logpSum,
-                tokenCount = liveFinal.tokenCount, wordCount = liveFinal.wordCount,
-                audioMs = liveFinal.audioMs,
-            )
-        } else {
-            engine.transcribe(wavBytes, priorProfile.packId, setOf(prior))
+        fun liveResult(): SttResult.Success = SttResult.Success(
+            text = liveFinal!!.text, latencyMs = liveFinal.finishMs,
+            detectedLanguage = prior, logpSum = liveFinal.logpSum,
+            tokenCount = liveFinal.tokenCount, wordCount = liveFinal.wordCount,
+            audioMs = liveFinal.audioMs,
+        )
+        suspend fun wholePost(packId: String, code: String): SttResult {
+            val t0 = System.currentTimeMillis()
+            val r = engine.transcribe(wavBytes, packId, setOf(code))
+            postEndpointDecodeMs += System.currentTimeMillis() - t0
+            return r
         }
-        val other = if (prior == "az") "fa" else "az"
-        val otherProfile = if (other == "az") azProfile else faProfile
-        val speculativeHit = speculative != null && speculative.code == other &&
-            speculative.packId == otherProfile.packId
-        val otherResult: SttResult = if (speculativeHit) {
+        val priorSpecHit = speculativePrior != null && speculativePrior.code == prior &&
+            speculativePrior.packId == priorProfile.packId &&
+            speculativePrior.result is SttResult.Success
+        var priorSource = if (priorSpecHit) "whole-speculative" else "whole-post"
+        var priorResult: SttResult = if (priorSpecHit) {
+            speculativePrior!!.result
+        } else {
+            wholePost(priorProfile.packId, prior)
+        }
+        if ((priorResult !is SttResult.Success || priorResult.text.isBlank()) && liveUsable &&
+            (priorResult as? SttResult.Error)?.message?.startsWith("Download the") != true
+        ) {
+            priorResult = liveResult()
+            priorSource = "live-final"
+        }
+        val otherSpecHit = speculative != null && speculative.code == other &&
+            speculative.packId == otherProfile.packId &&
+            speculative.result is SttResult.Success
+        val otherSource = if (otherSpecHit) "whole-speculative" else "whole-post"
+        val otherResult: SttResult = if (otherSpecHit) {
             speculative!!.result
         } else {
-            engine.transcribe(wavBytes, otherProfile.packId, setOf(other))
+            wholePost(otherProfile.packId, other)
         }
         val faResult = if (prior == "fa") priorResult else otherResult
         val azResult = if (prior == "az") priorResult else otherResult
+        val faSource = if (prior == "fa") priorSource else otherSource
+        val azSource = if (prior == "az") priorSource else otherSource
         ir.tipstopnetwork.tipvoice.data.LiveLog.add(
             "asr",
-            "speculative=${if (speculativeHit) "hit" else "miss"} " +
-                "speculativeDecodeMs=${speculative?.decodeMs ?: 0} " +
-                "priorSource=${if (liveUsable) "live-final" else "whole-decode"} " +
-                "otherSource=${if (speculativeHit) "speculative" else "whole-decode"} " +
-                "postEndpointDecodeMs=${System.currentTimeMillis() - started}"
+            "speculative=${if (priorSpecHit && otherSpecHit) "hit" else "miss"} " +
+                "priorSpeculativeDecodeMs=${speculativePrior?.decodeMs ?: 0} " +
+                "otherSpeculativeDecodeMs=${speculative?.decodeMs ?: 0} " +
+                "priorSource=$priorSource otherSource=$otherSource " +
+                "postEndpointDecodeMs=$postEndpointDecodeMs"
         )
         // Missing pack: say so, do not silently fall back to one language.
         listOf(faResult, azResult).filterIsInstance<SttResult.Error>()
@@ -244,10 +276,13 @@ class DictationPipeline(
             val only = faSuccess ?: azSuccess!!
             val profile = if (faSuccess != null) faProfile else azProfile
             ir.tipstopnetwork.tipvoice.data.LiveLog.add(
-                "asr", "auto-lang one-pack-failed winner=${profile.languageCodes.singleOrNull()}"
+                "asr", "auto-lang one-pack-failed winner=${profile.languageCodes.singleOrNull()} " +
+                    "winnerSource=${if (faSuccess != null) faSource else azSource} " +
+                    "postEndpointDecodeMs=$postEndpointDecodeMs"
             )
             return finish(only.text, profile, secretsFor(profile.id), settings,
-                selectedTextForCommand, appPackage, System.currentTimeMillis() - started)
+                selectedTextForCommand, appPackage, System.currentTimeMillis() - started,
+                scriptPure = true)
         }
         fun attempt(code: String, result: SttResult.Success): AutoLanguageChoice.Attempt {
             val guard = TranscriptGuard.inspect(result.text, setOf(code), settings.transcriptGuard)
@@ -262,6 +297,8 @@ class DictationPipeline(
         )
         ir.tipstopnetwork.tipvoice.data.LiveLog.add(
             "asr", AutoLanguageChoice.logLine(decision, speechDurationMs.toLong(), settings.autoLanguagePrior) +
+                " winnerSource=${if (decision.winner.attempt.code == "az") azSource else faSource}" +
+                " postEndpointDecodeMs=$postEndpointDecodeMs" +
                 " dualDecodeMs=${System.currentTimeMillis() - started}"
         )
         val winnerProfile = if (decision.winner.attempt.code == "az") azProfile else faProfile
@@ -270,6 +307,7 @@ class DictationPipeline(
             raw = winnerRaw, profile = winnerProfile, secrets = secretsFor(winnerProfile.id),
             settings = settings, selectedTextForCommand = selectedTextForCommand,
             appPackage = appPackage, latencyMs = System.currentTimeMillis() - started,
+            scriptPure = true,
         )
     }
 
@@ -447,7 +485,10 @@ class DictationPipeline(
         selectedTextForCommand: String?,
         appPackage: String?,
         latencyMs: Long,
-        inspected: GuardResult? = null
+        inspected: GuardResult? = null,
+        /** Automatic fa/az winner (0.1.18): inserted text must be single-script —
+         *  no Latin letters survive, whichever language won. */
+        scriptPure: Boolean = false
     ): PipelineResult {
         val langs = profile.languageCodes.ifEmpty { settings.effectiveLanguages }
         val guard = inspected ?: TranscriptGuard.inspect(raw, langs, settings.transcriptGuard)
@@ -486,12 +527,23 @@ class DictationPipeline(
         // Azerbaijani: Latin model output becomes Perso-Arabic script here, and the
         // Persian cleaner (می‌/نمی‌, ها/های, spoken Persian punctuation) never touches it.
         val normalized = if (language == "az" || languageOption == LanguageOption.AZERBAIJANI) {
-            AzerbaijaniText.convert(expanded)
+            // Azerbaijani winner: Perso-Arabic conversion only; Persian rules
+            // never run on it. Auto mode also transliterates technical Latin.
+            AzerbaijaniText.convert(expanded, keepTechnical = !scriptPure)
         } else {
-            PersianTextNormalizer.normalize(
+            val persian = PersianTextNormalizer.normalize(
                 text = expanded,
                 forcePersian = language == "fa" || languageOption == LanguageOption.PERSIAN
             )
+            // Persian winner in auto mode: any Latin token the en-fa pack leaked
+            // (misheard Azerbaijani/English) is transliterated to Perso-Arabic
+            // script without Azerbaijani lexicon/greeting fixes touching the
+            // Persian text around it.
+            if (scriptPure) {
+                AzerbaijaniText.convert(persian, keepTechnical = false, greetingFixes = false)
+            } else {
+                persian
+            }
         }
 
         return PipelineResult.Success(

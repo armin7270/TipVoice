@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.1.18 (2026-12-19)
+
+Automatic-mode text quality back to whole-decode level, without giving back
+the speed. Armin's 0.1.17 device log (2026-12-19 19:01 Tehran) was fast —
+speculative hit, postEndpointDecodeMs=0, finalPass 215/89 ms,
+speech-end-to-insert 2.34/2.02 s — but he immediately reported the automatic
+text full of spelling errors and Persian/Turkish letters constantly mixed.
+Root cause: 0.1.16/17 scored and inserted the prior language from the
+incremental live-final (beam 4, greedy mid-sentence refreshes), while the
+other side was a beam-5 whole decode — different quality, different score
+kind, and the winner text was the rough live text.
+
+- Both packs now whole-decode speculatively during the trailing silence /
+  periodic checkpoints (other pack first, then prior; separate engine, both
+  packs resident, never queued behind the live session). Witness decodes
+  were 353-522 ms each, so the pair fits inside the 1.5-1.9 s endpoint
+  silence wait starting at the 600 ms checkpoint. Scoring is whole-vs-whole
+  logp with the conservative margin (near-tie keeps the prior; margin logged
+  numerically). The live-final is only a last-resort fallback when a whole
+  decode fails; a missing speculative attempt whole-decodes that side after
+  the endpoint. Log: winnerSource (whole-speculative/whole-post/live-final),
+  prior/other speculative decode times, postEndpointDecodeMs,
+  speechEndToInsertEstMs — numbers only, never user text.
+- Script purity: the automatic winner is inserted single-script. Azerbaijani
+  winner goes through Perso-Arabic conversion only (Persian rules never run
+  on it) and even technical Latin tokens are transliterated; Persian winner
+  gets full Persian corrections and any leaked Latin token is transliterated
+  without Azerbaijani lexicon fixes touching the Persian text. The scorer
+  also penalises mixed script per token (Latin/Azerbaijani letters in the fa
+  attempt, Arabic-script/Persian-only letters in the az attempt), so a
+  letter-mixed decode loses to a clean one.
+- Endpoint: trailing silence still ran 1.88-1.98 s on device because the
+  stable-text branch required partialWords<=1 while the witness tail stayed
+  partialWords=3 (stable=3), so the stop waited for the native commit.
+  Stable text (unchanged 500 ms) with a settled head covering at least half
+  the words now takes the complete-sentence floor (1.5 s automatic);
+  thinking pauses ending in «و»/«که»/ki are still protected, and turning
+  adaptive pause off restores the fixed maximum exactly.
+- No new permissions; bubble/update, pack downloader, pending insert and
+  Play Protect fixes untouched. Real accuracy/latency only proven by
+  Armin's device log.
+
 ## 0.1.17 (2026-12-19)
 
 Pending insert that actually retries, and fast manual stop on long automatic

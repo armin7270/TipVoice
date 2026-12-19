@@ -57,7 +57,7 @@ object AdaptiveEndpoint {
     /** Below this much speech, never end early (greetings, one-word answers). */
     const val MIN_SPEECH_FOR_EARLY_MS = 900L
     /** Live text unchanged this long (with a settled head) counts as sentence-complete. */
-    const val STABLE_TEXT_MS = 700L
+    const val STABLE_TEXT_MS = 500L
 
     /**
      * Required trailing silence (ms) given the current hint. Never above [maxSilenceMs],
@@ -90,14 +90,19 @@ object AdaptiveEndpoint {
             // already means the engine closed the sentence, so it takes the complete
             // floor with or without punctuation.
             hint.commitAgeMs != null && hint.commitAgeMs <= COMMIT_FRESH_MS &&
-                hint.partialWords == 0 && hint.stableWords >= 3 ->
-                if (autoLanguageMode) COMPLETE_SILENCE_AUTO_MS else COMPLETE_SILENCE_MS
-            // Stable-text signal (0.1.16): the live text has not changed for a while,
-            // almost nothing is open and the ending is not a conjunction (checked
-            // above). This fires before the native commit (~1.6 s), so a complete
-            // sentence really ends at the 1.5 s auto floor instead of after it.
-            hint.textStableSinceMs > 0 && nowMs - hint.textStableSinceMs >= STABLE_TEXT_MS &&
                 hint.partialWords <= 1 && hint.stableWords >= 3 ->
+                if (autoLanguageMode) COMPLETE_SILENCE_AUTO_MS else COMPLETE_SILENCE_MS
+            // Stable-text signal (0.1.16, relaxed 0.1.18): the live text has not
+            // changed for a while, the settled head covers at least half the words
+            // and the ending is not a conjunction (checked above). 0.1.17 witness:
+            // trailing silence still ran 1.88-1.98 s because the tail stayed
+            // partialWords=3 (stable=3), so this branch never fired and the stop
+            // waited for the native commit at ~1.6 s of silence plus push latency.
+            // Text truly unchanged for STABLE_TEXT_MS during silence, with a
+            // settled majority head, is the complete-sentence signal; a thinking
+            // pause ending in و/که is still protected above.
+            hint.textStableSinceMs > 0 && nowMs - hint.textStableSinceMs >= STABLE_TEXT_MS &&
+                hint.stableWords >= 3 && hint.partialWords <= hint.stableWords ->
                 if (autoLanguageMode) COMPLETE_SILENCE_AUTO_MS else COMPLETE_SILENCE_MS
             else -> maxSilenceMs
         }

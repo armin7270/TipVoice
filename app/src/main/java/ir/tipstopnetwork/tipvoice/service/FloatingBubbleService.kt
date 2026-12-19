@@ -101,13 +101,14 @@ class FloatingBubbleService : Service() {
     @Volatile private var recordStartedAtMs: Long = 0L
     @Volatile private var firstPreviewAtMs: Long = 0L
 
-    // Speculative non-prior segment decodes (0.1.16 silence checkpoint, 0.1.17
-    // periodic checkpoints during long takes; auto fa/az only). Segments cover
-    // past audio, so speech resuming never invalidates them — at the stop only
-    // the tail since the last checkpoint is decoded and everything merges.
+    // Speculative segment decodes of BOTH packs (0.1.16 silence checkpoint,
+    // 0.1.17 periodic checkpoints, 0.1.18 prior pack too — the live-final text
+    // was fast but misspelled; auto fa/az only). Segments cover past audio, so
+    // speech resuming never invalidates them — at the stop only the tail since
+    // the last checkpoint is decoded (both packs) and everything merges.
     private val speculativeSegments =
         java.util.concurrent.CopyOnWriteArrayList<
-            kotlinx.coroutines.Deferred<ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt?>>()
+            kotlinx.coroutines.Deferred<List<ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt>>>()
     @Volatile private var speculativeInFlight = false
     @Volatile private var speculativeStartedAtMs = 0L
     /** Record-start snapshot for the checkpoint callback (recording thread). */
@@ -924,7 +925,7 @@ class FloatingBubbleService : Service() {
                     null
                 },
                 onSilenceCheckpoint = { segment, from, to, silenceMs, speechMs ->
-                    // Auto fa/az only: decode the non-prior pack's next segment now,
+                    // Auto fa/az only: whole-decode both packs' next segment now,
                     // inside the silence wait, instead of after the endpoint.
                     launchSpeculativeSegment(segment, from, to, silenceMs, speechMs, kind = "silence")
                 },
@@ -954,11 +955,15 @@ class FloatingBubbleService : Service() {
     }
 
     /**
-     * Starts one speculative segment decode of the non-prior pack on the separate
-     * speculative engine (never queues behind the live session). Returns false
-     * when not applicable or a segment is already in flight — the recorder then
-     * retries the periodic checkpoint shortly, and the tail at the stop covers
-     * any gap by falling back to the whole decode if coverage is broken.
+     * Starts one speculative segment decode of BOTH packs (other first, then
+     * prior — 0.1.18 whole-quality) on the separate speculative engine (never
+     * queues behind the live session). Sequential on one engine thread with
+     * both packs resident: witness decodes were 353-522 ms each, so the pair
+     * fits inside the 1.5-1.9 s endpoint silence wait that starts at the
+     * 600 ms checkpoint. Returns false when not applicable or a segment is
+     * already in flight — the recorder then retries the periodic checkpoint
+     * shortly, and the tail at the stop covers any gap by falling back to the
+     * whole decode if coverage is broken.
      */
     private fun launchSpeculativeSegment(
         segment: ShortArray,
@@ -970,15 +975,24 @@ class FloatingBubbleService : Service() {
     ): Boolean {
         if (!recordingAutoFaAz || speechMs < 900 || speculativeInFlight) return false
         if (toSample <= fromSample) return false
-        val other = if (recordingPrior == "az") "fa" else "az"
-        val packId = ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.packFor(other)
+        val prior = recordingPrior
+        val other = if (prior == "az") "fa" else "az"
         speculativeInFlight = true
         if (speculativeStartedAtMs == 0L) {
             speculativeStartedAtMs = android.os.SystemClock.elapsedRealtime()
         }
         val deferred = serviceScope.async(Dispatchers.Default) {
             try {
-                decodeSpeculativeSegment(segment, fromSample, toSample, silenceMs, other, packId)
+                listOf(
+                    decodeSpeculativeSegment(
+                        segment, fromSample, toSample, silenceMs, other,
+                        ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.packFor(other),
+                    ),
+                    decodeSpeculativeSegment(
+                        segment, fromSample, toSample, silenceMs, prior,
+                        ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.packFor(prior),
+                    ),
+                )
             } finally {
                 speculativeInFlight = false
             }
@@ -986,7 +1000,7 @@ class FloatingBubbleService : Service() {
         speculativeSegments.add(deferred)
         LiveLog.add(
             "asr",
-            "speculative start kind=$kind code=$other silenceMs=$silenceMs speechMs=$speechMs " +
+            "speculative start kind=$kind codes=$other+$prior silenceMs=$silenceMs speechMs=$speechMs " +
                 "segmentMs=${(toSample - fromSample) * 1000 / 16_000} segments=${speculativeSegments.size}"
         )
         return true
@@ -1092,46 +1106,58 @@ class FloatingBubbleService : Service() {
             // it provably covers the take, otherwise it decodes the whole recording.
             val liveFinal = finishingEngine?.finishLiveTranscript()
             if (liveFinal != null && liveFinal.text.isNotBlank()) lastLiveText = liveFinal.text
-            // Speculative segments (0.1.17): await checkpoint decodes, decode only
-            // the tail since the last checkpoint (with a small overlap so a
-            // boundary word survives), merge. Manual tap and silence endpoint
-            // take the same path. Any gap/failure -> null -> pipeline whole-decodes.
+            // Speculative segments (0.1.17, both packs since 0.1.18): await
+            // checkpoint decodes, decode only the tail since the last
+            // checkpoint (both packs, small overlap so a boundary word
+            // survives), merge per language. Manual tap and silence endpoint
+            // take the same path. Any gap/failure -> null -> pipeline
+            // whole-decodes that side after the endpoint.
             var speculative: ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt? = null
+            var speculativePrior: ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt? = null
             var tailDecodeMs = 0L
             if (recordingAutoFaAz && speculativeSegments.isNotEmpty()) {
-                val segments = speculativeSegments.mapNotNull { it.await() }
+                val segments = speculativeSegments.flatMap { it.await() }
                 speculativeSegments.clear()
-                val lastTo = segments.lastOrNull()?.coveredToSample ?: 0
+                val prior = recordingPrior
+                val other = if (prior == "az") "fa" else "az"
+                val lastTo = segments.maxOfOrNull { it.coveredToSample } ?: 0
                 val overlapSamples = (ir.tipstopnetwork.tipvoice.engine
                     .SpeculativeCheckpointPolicy.TAIL_OVERLAP_MS * 16).toInt()
                 val tailFrom = (lastTo - overlapSamples).coerceAtLeast(0)
                 val all = if (segments.isNotEmpty() && pcmSamples.size > lastTo) {
-                    val other = if (recordingPrior == "az") "fa" else "az"
-                    val packId = ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.packFor(other)
-                    val tail = decodeSpeculativeSegment(
-                        pcmSamples.copyOfRange(tailFrom, pcmSamples.size),
-                        tailFrom, pcmSamples.size, 0L, other, packId,
-                    )
-                    tailDecodeMs = tail.decodeMs
-                    segments + tail
+                    val tailSegment = pcmSamples.copyOfRange(tailFrom, pcmSamples.size)
+                    val tails = listOf(other, prior).map { code ->
+                        decodeSpeculativeSegment(
+                            tailSegment, tailFrom, pcmSamples.size, 0L, code,
+                            ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.packFor(code),
+                        )
+                    }
+                    tailDecodeMs = tails.sumOf { it.decodeMs }
+                    segments + tails
                 } else {
                     segments
                 }
-                speculative = ir.tipstopnetwork.tipvoice.engine.SpeculativeSegments.merge(all)
-                if (speculative == null) {
-                    LiveLog.add("asr", "speculative merge failed segments=${all.size} fallback=whole-decode")
+                speculative = ir.tipstopnetwork.tipvoice.engine.SpeculativeSegments
+                    .merge(all.filter { it.code == other })
+                speculativePrior = ir.tipstopnetwork.tipvoice.engine.SpeculativeSegments
+                    .merge(all.filter { it.code == prior })
+                if (speculative == null || speculativePrior == null) {
+                    LiveLog.add(
+                        "asr",
+                        "speculative merge failed segments=${all.size} " +
+                            "otherHit=${speculative != null} priorHit=${speculativePrior != null} " +
+                            "fallback=whole-decode"
+                    )
                 }
             }
-            val speculativeSavedMs = if (speculative != null) {
-                (speculative.decodeMs - tailDecodeMs).coerceAtLeast(0)
-            } else {
-                0L
-            }
+            val speculativeSavedMs = listOfNotNull(speculative, speculativePrior)
+                .sumOf { it.decodeMs }.let { (it - tailDecodeMs).coerceAtLeast(0) }
             if (recordingAutoFaAz) {
                 LiveLog.add(
                     "asr",
-                    "speculative=${if (speculative != null) "hit" else "miss"} " +
+                    "speculative=${if (speculative != null && speculativePrior != null) "hit" else "miss"} " +
                         "stopReason=$reason segments=${speculative?.segmentCount ?: 0} " +
+                        "priorSegments=${speculativePrior?.segmentCount ?: 0} " +
                         "tailDecodeMs=$tailDecodeMs savedMs=$speculativeSavedMs finalPassSoFarMs=" +
                         "${android.os.SystemClock.elapsedRealtime() - finalStartedAt}"
                 )
@@ -1144,7 +1170,8 @@ class FloatingBubbleService : Service() {
                 appPackage = packageSnapshot,
                 secretsFor = { repo.loadSecrets(it) },
                 liveFinal = liveFinal,
-                speculative = speculative
+                speculative = speculative,
+                speculativePrior = speculativePrior
             )
 
             val finalMs = android.os.SystemClock.elapsedRealtime() - finalStartedAt
@@ -1249,8 +1276,15 @@ class FloatingBubbleService : Service() {
                 ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.AZERBAIJANI_PACK_ID
             }
             engine.warmPackOnly(otherPack)
-            // Speculative segment decodes run on their own engine (0.1.17).
+            // Speculative whole decodes of BOTH packs run on their own engine
+            // (0.1.17 other, 0.1.18 prior too); keep both handles resident.
+            val priorPack = if (settings.autoLanguagePrior == "az") {
+                ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.AZERBAIJANI_PACK_ID
+            } else {
+                ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.PERSIAN_PACK_ID
+            }
             (application as TipVoiceApp).speculativeEngine.warmPackOnly(otherPack)
+            (application as TipVoiceApp).speculativeEngine.warmPackOnly(priorPack)
         }
     }
 

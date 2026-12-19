@@ -1,3 +1,23 @@
+## TipVoice 0.1.18 — whole-decode quality in automatic mode (device)
+
+1. Update to 0.1.18 (in-app update or the release APK), automatic فارسی/ترکی,
+   both packs. Dictate alternating full Persian and pure Azerbaijani
+   («نه وار، نه یوخ، نئجه‌سن، هارداسان؟») sentences. Spelling must be at
+   whole-decode quality and letters must NOT mix: no Latin letters in either
+   output, Azerbaijani in Perso-Arabic script, Persian with می‌/ها corrections.
+   Log must show `priorSource=whole-speculative otherSource=whole-speculative`,
+   `winnerSource=whole-speculative`, small `postEndpointDecodeMs`, and
+   `margin=`/`usedPrior=` in the auto-lang line.
+2. Short automatic sentences (2-3 words, both languages) and one mixed
+   sentence; send what you said vs what was inserted plus the log.
+3. Complete sentence should now stop after ~1.5 s of silence (log
+   `trailingActualMs` near 1500, `speechEndToInsertEstMs` near 1700-1900);
+   thinking pause ending on «و»/«که» for ~2 s must still not cut off.
+4. Long automatic take (~15 s) with manual tap, and leaving to the home
+   screen mid-processing (pending insert) — no regression from 0.1.17.
+5. Manual فارسی/ترکی unchanged. Real accuracy/latency only proven by this
+   device test and log.
+
 ## TipVoice 0.1.17 — pending retry + periodic checkpoints (device)
 
 1. Update to 0.1.17 (in-app update or the release APK), automatic فارسی/ترکی,
