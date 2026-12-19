@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.1.22 (2026-12-20)
+
+From Armin's 0.1.21 device log 2026-12-20 01:00 Tehran: the Persian take
+inserted cleanly but az stayed empty through every 0.1.21 retry
+(pad/gain-pad/greedy-pad all chars=0), one-pack-failed winner=fa, and the
+retries cost finalPass 2306 ms / speechEndToInsert 4115 ms. The Azerbaijani
+take won (az 0.792 vs fa -0.606, speculative hit, ~2.3 s) but inserted
+«یاغچی، کیبوردون تزه. نوسخسیندن تئز‌تئز ائلییرم» for «یاخچی، کیبوردون
+تازه نسخه‌سیندن تست ائلییرم».
+
+- Empty-decode root cause, host-verified with the real packs: the RNN-T
+  decoder emits blank on every frame when the forced language mismatches
+  the speech (en-fa restricted to fa on English JFK: words=0; az on Persian
+  speech: chars=0). Not the Silero VAD gate (the piece decodes, segmentMs
+  300-500, still blank), not trim/gain/beam (all retry variants empty on
+  host and device). The ineffective retries are removed; an empty
+  restricted decode is the mismatch signal auto scoring needs, logged
+  numerically (`empty-decode pack=... codes=... peak=...
+  reason=blank-on-speech|silence`). Auto mode keeps its one meaningful
+  second chance: an empty speculative side whole-decodes once on the
+  trimmed audio after the endpoint. Persian finalPass should drop back.
+- Witnessed Azerbaijani spelling (Tabriz/Urmia, Perso-Arabic script only,
+  Persian untouched): یاغچی->یاخچی, تزه نوسخسیندن->تازه نسخه‌سیندن
+  (تزه alone stays), تئز‌تئز ائلییرم->تست ائلییرم. No Istanbul forms.
+- Short takes, fa/az switching, segments and pending unchanged; no new
+  sensitive permission. Real accuracy/speed only proven by device test.
+
 ## 0.1.21 (2026-12-19)
 
 Regional Tabriz/Urmia Azerbaijani focus (Armin's mother will use it; his

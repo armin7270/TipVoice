@@ -1,3 +1,16 @@
+## TipVoice 0.1.22 — empty-decode root fix (device)
+
+1. Update to 0.1.22, automatic فارسی/آذربایجانی, both packs. Dictate a
+   Persian sentence: it must insert fast (finalPass well under the 0.1.21
+   2306 ms) and the log must show `empty-decode pack=tr-az codes=az ...
+   reason=blank-on-speech` with NO `empty-retry` lines.
+2. Dictate «یاخچی، کیبوردون تازه نسخه‌سیندن تست ائلییرم» — must insert
+   یاخچی/تازه نسخه‌سیندن/تست (not یاغچی/تزه نوسخسیندن/تئز‌تئز), Azerbaijani
+   in Perso-Arabic script, no Istanbul forms, no Latin letters.
+3. Short greeting three times, short Persian right after Azerbaijani and
+   back, one mixed fa+az take. Send said-vs-inserted plus the log; real
+   accuracy/speed only proven by this device test.
+
 ## TipVoice 0.1.21 — Tabriz/Urmia Azerbaijani (device)
 
 1. Update to 0.1.21, automatic فارسی/آذربایجانی, both packs. Dictate

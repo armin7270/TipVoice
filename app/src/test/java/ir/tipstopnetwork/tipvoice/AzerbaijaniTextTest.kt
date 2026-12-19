@@ -47,6 +47,22 @@ class AzerbaijaniTextTest {
         assertEquals("زحمت اولماسا بویورون.", AzerbaijaniText.convert("Zəhmət olmasa buyurun."))
     }
 
+    @Test fun witness0121KeyboardVersionSpellings() {
+        // 0.1.21 witness 2026-12-20 01:01: «یاخچی، کیبوردون تازه
+        // نسخه‌سیندن تست ائلییرم» inserted as the garble below.
+        assertEquals(
+            "یاخچی، کیبوردون تازه نسخه‌سیندن تست ائلییرم",
+            AzerbaijaniText.convert("یاغچی، کیبوردون تزه. نوسخسیندن تئز‌تئز ائلییرم"),
+        )
+        // تزه alone is the Azerbaijani word for fresh and stays.
+        assertEquals("تزه چؤرک", AzerbaijaniText.convert("تزه چؤرک"))
+        // Persian pass untouched.
+        assertEquals(
+            "یاغچی تزه نوسخسیندن",
+            AzerbaijaniText.convert("یاغچی تزه نوسخسیندن", keepTechnical = false, greetingFixes = false),
+        )
+    }
+
     @Test fun greetingsInPersoArabicScript() {
         assertEquals("سلام، نئجه‌سن؟", AzerbaijaniText.convert("Salam, necəsən?"))
         assertEquals("یاخشی‌یام، چوخ ساغ اول.", AzerbaijaniText.convert("Yaxşıyam, çox sağ ol."))

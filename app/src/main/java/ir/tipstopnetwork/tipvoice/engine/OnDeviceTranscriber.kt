@@ -246,39 +246,32 @@ class TinyAsrTranscriber(
                     )
                     return AsrText.Parsed(lang, parts.joinToString(" "), logpSum, tokenCount, wordCount)
                 }
-                var parsed = decodeWhole(pcm, FINAL_BEAM)
-                // Empty whole decode (0.1.20 witness: az chars=0 on real speech,
-                // one-pack-failed, fa won by default). Host experiment with the
-                // real packs: a language-restricted decode of mismatched speech
-                // returns empty (en-fa/fa on English JFK: chars=0 at every gain/
-                // padding), and the native file pass also returns nothing when
-                // its Silero VAD marks no speech frame. So an empty side is not
-                // proof of silence: retry the SAME restricted language with
-                // silence padding (VAD onset/offset room the tight trim removed)
-                // and with peak-normalised gain (quiet takes under the pack's
-                // VAD thresholds), then greedy. Never widen the language set —
-                // Azerbaijani stays az-only, never Istanbul tr (Armin, 0.1.21).
-                if (parsed.text.isBlank() && pcm.size >= 4_800) {
+                val parsed = decodeWhole(pcm, FINAL_BEAM)
+                // Empty whole decode — root cause (host-verified 0.1.22 with the
+                // real packs, and Armin's 0.1.21 device log 2026-12-20 01:00):
+                // the RNN-T decoder emits blank on every frame when the forced
+                // language does not match the speech (en-fa restricted to fa on
+                // English JFK: words=0; tr-az restricted to az on Persian speech:
+                // chars=0). It is NOT the Silero VAD gate — the piece is decoded
+                // (segmentMs 300-500) and still blank — and NOT trim/gain/beam:
+                // 0.1.21's pad/gain-pad/greedy-pad retries all returned chars=0
+                // on device and host, while costing ~1.9 s of finalPass on a
+                // Persian take (2306 ms, speechEndToInsert 4115 ms). So the
+                // retries are gone: an empty restricted decode is itself the
+                // mismatch signal auto fa/az scoring needs, logged numerically
+                // with the audio peak so silence (peak~0) stays distinguishable
+                // from blank-on-speech. The one meaningful second chance stays
+                // in auto mode: an empty speculative side whole-decodes once
+                // more on the trimmed audio after the endpoint. Never widen the
+                // language set — Azerbaijani stays az-only, never Istanbul tr.
+                if (parsed.text.isBlank()) {
                     val peak = pcm.maxOfOrNull { kotlin.math.abs(it) } ?: 0f
-                    if (peak > 0.01f) {
-                        val pad = FloatArray(12_800) // 800 ms
-                        val padded = pad + pcm + pad
-                        val gain = (0.7f / peak).coerceIn(0.5f, 4.0f)
-                        val variants = listOf(
-                            "pad" to (padded to FINAL_BEAM),
-                            "gain-pad" to (FloatArray(padded.size) { padded[it] * gain } to FINAL_BEAM),
-                            "greedy-pad" to (padded to 1),
-                        )
-                        for ((name, variant) in variants) {
-                            val retry = decodeWhole(variant.first, variant.second)
-                            LiveLog.add(
-                                "asr",
-                                "empty-retry pack=$packId variant=$name chars=${retry.text.length} " +
-                                    "tokens=${retry.tokenCount} words=${retry.wordCount}"
-                            )
-                            if (retry.text.isNotBlank()) { parsed = retry; break }
-                        }
-                    }
+                    LiveLog.add(
+                        "asr",
+                        "empty-decode pack=$packId codes=${modelCodes ?: "all"} " +
+                            "audioMs=${pcm.size * 1000 / 16_000} peak=${"%.3f".format(peak)} " +
+                            "reason=${if (peak > 0.01f) "blank-on-speech" else "silence"}"
+                    )
                 }
                 val lang = parsed.lang
                 val logpSum = parsed.logpSum

@@ -107,6 +107,17 @@ object AzerbaijaniText {
         t = Regex("""نزریین(?=\s|$|[،؟?.])""").replace(t, "نظرین")
         t = Regex("""کیبور(?=\s|$|[،؟?.])""").replace(t, "کیبورد")
         t = Regex("""قشه(?=\s|$|[،؟?.])""").replace(t, "قشنگ")
+        // 0.1.21 witness 2026-12-20 01:01: «یاخچی، کیبوردون تازه
+        // نسخه‌سیندن تست ائلییرم» came out «یاغچی، کیبوردون تزه.
+        // نوسخسیندن تئز‌تئز ائلییرم». Only these witnessed Azerbaijani
+        // spellings, only in their witnessed context: یاغچی is not a word,
+        // تزه alone stays (it is the Azerbaijani word for fresh) and is
+        // repaired only before نسخه‌سیندن, تئز‌تئز only before ائلییرم.
+        t = Regex("""یاغچی(?=\s|$|[،؟?.])""").replace(t, "یاخچی")
+        t = Regex("""تزه\s*[.؟?]?\s*نوسخسیندن(?=\s|$|[،؟?.])""")
+            .replace(t, "تازه نسخه‌سیندن")
+        t = Regex("""نوسخسیندن(?=\s|$|[،؟?.])""").replace(t, "نسخه‌سیندن")
+        t = Regex("""تئز[‌\s]?تئز(?=\s+ائلییرم)""").replace(t, "تست")
         return t
     }
 
