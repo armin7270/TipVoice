@@ -64,37 +64,32 @@ class OnDeviceRoutingTest {
         assertEquals(listOf("en-es-it-pt" to setOf("en", "es")), engine.calls)
     }
 
-    @Test fun twoProfilesOnOnePackShareOnePassAndRouteByDetectedLanguage() {
-        val engine = FakeEngine { _, _ -> SttResult.Success("hola amigos", 5, detectedLanguage = "es") }
+    @Test fun twoEnabledProfilesRunOnlyTheManualActiveOne() {
+        val engine = FakeEngine { _, _ -> SttResult.Success("hello", 5, detectedLanguage = "en") }
         val en = device("en", "en-es-it-pt", listOf("en")).copy(cleanupEnabled = false)
         val es = device("es", "en-es-it-pt", listOf("es"))
         val result = run(engine, noServer, en, es)
         assertTrue(result is PipelineResult.Success)
-        assertEquals(listOf("en-es-it-pt" to setOf("en", "es")), engine.calls)
+        assertEquals(listOf("en-es-it-pt" to setOf("en")), engine.calls)
     }
 
-    @Test fun differentPacksAreEachTriedAndTheCleanestWins() {
-        val engine = FakeEngine { pack, _ ->
-            if (pack == "en-ru-uk") SttResult.Success("привет как дела", 5, detectedLanguage = "ru")
-            else SttResult.Success("Bonjour à tous", 5, detectedLanguage = "fr")
-        }
+    @Test fun differentPacksRunOnlyTheManualActivePack() {
+        val engine = FakeEngine { _, _ -> SttResult.Success("привет как дела", 5, detectedLanguage = "ru") }
         val ru = device("ru", "en-ru-uk", listOf("ru"))
         val fr = device("fr", "fr-de", listOf("fr"))
-        // The ru pack heard Cyrillic; the French profile would drop it, so ru's own text is the clean one.
         val result = run(engine, noServer, ru, fr) as PipelineResult.Success
-        assertEquals(setOf("en-ru-uk", "fr-de"), engine.calls.map { it.first }.toSet())
+        assertEquals(listOf("en-ru-uk"), engine.calls.map { it.first })
         assertTrue(result.rawText.isNotBlank())
-        assertTrue(ProfileRouting.mixedEngines(listOf(ru, fr)))
     }
 
-    @Test fun mixedDeviceAndServerTriesBoth() {
+    @Test fun mixedDeviceAndServerRunsOnlyManualActive() {
         var serverCalls = 0
         val stt = SttTranscriber { serverCalls++; SttResult.Success("سلام خوبی", 5) }
         val engine = FakeEngine { _, _ -> SttResult.Success("hello", 5, detectedLanguage = "en") }
         val result = run(engine, stt, device("en", "en-ru-uk", listOf("en")), server("fa", listOf("fa")))
         assertTrue(result is PipelineResult.Success)
         assertEquals(1, engine.calls.size)
-        assertEquals(1, serverCalls)
+        assertEquals(0, serverCalls)
     }
 
     @Test fun missingEngineIsAnError() {

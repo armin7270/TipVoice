@@ -60,7 +60,6 @@ class DictationTileService : TileService() {
         val badge = ProfileRouting.badge(settings)
         val name = settings.activeProfile?.name.orEmpty()
         return when {
-            badge.equals("Auto", ignoreCase = true) -> listOf(name, "Auto").filter { it.isNotEmpty() }.joinToString(" · ")
             badge.isNotEmpty() && name.isNotEmpty() -> "$name · $badge"
             name.isNotEmpty() -> name
             badge.isNotEmpty() -> badge

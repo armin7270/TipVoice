@@ -56,11 +56,9 @@ import ir.tipstopnetwork.tipvoice.data.LastDictationDebugStore
 import ir.tipstopnetwork.tipvoice.data.LiveLog
 import android.content.Intent
 import ir.tipstopnetwork.tipvoice.data.AuthType
-import ir.tipstopnetwork.tipvoice.data.DictationLanguageMode
 import ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch
 import ir.tipstopnetwork.tipvoice.data.LanguageOption
 import ir.tipstopnetwork.tipvoice.data.Languages
-import ir.tipstopnetwork.tipvoice.data.ProfileRouting
 import ir.tipstopnetwork.tipvoice.data.ProfilePreset
 import ir.tipstopnetwork.tipvoice.data.ProfileSecrets
 import ir.tipstopnetwork.tipvoice.data.ServerProfile
@@ -318,10 +316,6 @@ fun SettingsScreen(
                 val currentLang = DictationLanguageSwitch.currentCode(settings.profiles, settings.activeProfileId)
                 val azPack = ir.tipstopnetwork.tipvoice.engine.ModelPacks.find(DictationLanguageSwitch.AZERBAIJANI_PACK_ID)
                 val azStatus = packStatus[DictationLanguageSwitch.AZERBAIJANI_PACK_ID]
-                val faStatus = packStatus[DictationLanguageSwitch.PERSIAN_PACK_ID]
-                val autoMode = settings.dictationLanguageMode == DictationLanguageMode.AUTO_FA_AZ
-                val bothPacksReady = faStatus is ir.tipstopnetwork.tipvoice.engine.PackStatus.Installed &&
-                    azStatus is ir.tipstopnetwork.tipvoice.engine.PackStatus.Installed
                 val packStore = (context.applicationContext as? ir.tipstopnetwork.tipvoice.TipVoiceApp)?.packStore
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -335,49 +329,14 @@ fun SettingsScreen(
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(
-                                selected = !autoMode && currentLang == "fa",
+                                selected = currentLang == "fa",
                                 onClick = { scope.launch { repository.setDictationLanguage("fa") } },
                                 label = { Text(t("فارسی", "Persian")) }
                             )
                             FilterChip(
-                                selected = !autoMode && currentLang == "az",
+                                selected = currentLang == "az",
                                 onClick = { scope.launch { repository.setDictationLanguage("az") } },
                                 label = { Text(t("ترکی آذربایجانی (خط فارسی)", "Azerbaijani (Perso-Arabic)")) }
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(
-                                selected = autoMode,
-                                onClick = {
-                                    if (bothPacksReady) {
-                                        scope.launch {
-                                            repository.setDictationLanguageMode(DictationLanguageMode.AUTO_FA_AZ)
-                                        }
-                                    }
-                                },
-                                label = { Text(t("خودکار فارسی/آذربایجانی", "Automatic Persian/Azerbaijani")) }
-                            )
-                        }
-                        Text(
-                            t(
-                                "حالت خودکار خودش بین فارسی و ترکی آذربایجانی انتخاب می‌کند و به هر دو پک نیاز دارد. متن زنده موقت است و با زبان قبلی نشان داده می‌شود؛ متن نهایی بعد از تمام‌شدن صحبت انتخاب و درج می‌شود. جمله‌های خیلی کوتاه یا مخلوط ممکن است اشتباه تشخیص داده شوند؛ سوییچ دستی همیشه هست.",
-                                "Automatic mode chooses between Persian and Azerbaijani by itself and needs both packs. Live text is provisional, shown in the previous language; the final text is chosen and inserted after you finish. Very short or mixed sentences may be misjudged; the manual switch always remains."
-                            ),
-                            style = MaterialTheme.typography.bodySmall, color = Hd.colors.textSecondary
-                        )
-                        if (!bothPacksReady) {
-                            Text(
-                                t(
-                                    "برای حالت خودکار هر دو پک باید نصب باشند" +
-                                        (if (faStatus !is ir.tipstopnetwork.tipvoice.engine.PackStatus.Installed) "؛ پک فارسی (en-fa) هنوز نصب نیست" else "") +
-                                        (if (azStatus !is ir.tipstopnetwork.tipvoice.engine.PackStatus.Installed) "؛ پک آذربایجانی (tr-az) هنوز نصب نیست" else "") +
-                                        ".",
-                                    "Automatic mode needs both packs installed" +
-                                        (if (faStatus !is ir.tipstopnetwork.tipvoice.engine.PackStatus.Installed) "; the Persian pack (en-fa) is not installed yet" else "") +
-                                        (if (azStatus !is ir.tipstopnetwork.tipvoice.engine.PackStatus.Installed) "; the Azerbaijani pack (tr-az) is not installed yet" else "") +
-                                        "."
-                                ),
-                                style = MaterialTheme.typography.bodySmall, color = Hd.colors.danger
                             )
                         }
                         when (azStatus) {
@@ -566,7 +525,6 @@ fun SettingsScreen(
                     profiles = settings.profiles,
                     activeId = settings.activeProfile?.id,
                     expandedId = editingProfileId,
-                    autoSummary = ProfileRouting.autoSummary(settings),
                     onToggleExpanded = { id ->
                         if (editingProfileId == id) {
                             editingProfileId = null
@@ -604,7 +562,7 @@ fun SettingsScreen(
                     Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                         Text(t("زبان‌ها", "Languages"), style = MaterialTheme.typography.titleMedium)
                         Text(
-                            t("برای دقت بیشتر این پروفایل را روی یک زبان قفل کن، یا روی تشخیص خودکار بگذار.", "Lock this profile to one language for the most accurate results, or leave on auto-detect."),
+                            t("برای دقت بیشتر این پروفایل را روی یک زبان قفل کن.", "Lock this profile to one language for the most accurate results."),
                             style = MaterialTheme.typography.bodySmall,
                             color = Hd.colors.textSecondary
                         )

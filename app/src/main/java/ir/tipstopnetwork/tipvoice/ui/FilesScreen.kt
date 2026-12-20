@@ -182,6 +182,12 @@ fun statusLabel(job: FileJob): String = when (job.status) {
     JobStatus.INTERRUPTED -> t("متوقف‌شده", "Interrupted")
 }
 
+/** Manual default for a file job: Persian when offered, else the first choice. Never auto. */
+fun defaultJobLanguage(profile: ServerProfile?): String? {
+    val choices = jobLanguageChoices(profile)
+    return if ("fa" in choices) "fa" else choices.firstOrNull()
+}
+
 /** Languages a profile can be locked to for one job. */
 fun jobLanguageChoices(profile: ServerProfile?): List<String> = when {
     profile == null -> emptyList()
@@ -212,7 +218,7 @@ fun NewJobDialog(
         Text(t("پروفایل", "Profile"), style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             profiles.forEach { p ->
-                FilterChip(selected = p.id == draft.profileId, onClick = { onChange(draft.copy(profileId = p.id, language = null)) }, label = {
+                FilterChip(selected = p.id == draft.profileId, onClick = { onChange(draft.copy(profileId = p.id, language = defaultJobLanguage(p))) }, label = {
                     Text(p.name + if (p.isOnDevice) t(" · روی این گوشی", " · on this phone") else t(" · سرور", " · server"))
                 })
             }
@@ -221,7 +227,6 @@ fun NewJobDialog(
         if (langs.isNotEmpty()) {
             Text(t("زبان", "Language"), style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (langs.size > 1) FilterChip(selected = draft.language == null, onClick = { onChange(draft.copy(language = null)) }, label = { Text(t("خودکار", "Auto")) })
                 langs.forEach { code ->
                     FilterChip(selected = draft.language == code, onClick = { onChange(draft.copy(language = code)) }, label = { Text(Languages.chipLabel(code)) })
                 }

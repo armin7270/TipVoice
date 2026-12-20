@@ -55,30 +55,41 @@ class SettingsPersistenceTest {
     }
 
     @Test
-    fun dictationModePriorAndAdaptivePersist() = runBlocking {
+    fun dictationModeManualFaAzAndAdaptivePersist() = runBlocking {
         val r = repo
-        // Defaults: locked Persian (migration), prior fa, adaptive on.
+        // Default is manual Persian; Azerbaijani only by explicit switch.
         assertEquals(DictationLanguageMode.PERSIAN, r.getSettings().dictationLanguageMode)
         assertEquals(true, r.getSettings().adaptiveEndpointEnabled)
         r.setDictationLanguage("az")
-        assertEquals(DictationLanguageMode.AZERBAIJANI, r.getSettings().dictationLanguageMode)
-        assertEquals("az", r.getSettings().autoLanguagePrior)
-        r.setDictationLanguageMode(DictationLanguageMode.AUTO_FA_AZ)
         var s = r.getSettings()
-        assertEquals(DictationLanguageMode.AUTO_FA_AZ, s.dictationLanguageMode)
-        assertEquals("az", s.autoLanguagePrior)
-        assertEquals(2, s.enabledProfiles.count { it.isOnDevice })
-        r.setAutoLanguagePrior("fa")
-        s = r.getSettings()
-        assertEquals("fa", s.autoLanguagePrior)
-        assertEquals(DictationLanguageMode.AUTO_FA_AZ, s.dictationLanguageMode)
+        assertEquals(DictationLanguageMode.AZERBAIJANI, s.dictationLanguageMode)
+        assertEquals(1, s.enabledProfiles.count { it.isOnDevice })
+        assertEquals(setOf("az"), s.effectiveLanguages)
         r.setAdaptiveEndpointEnabled(false)
         assertEquals(false, r.getSettings().adaptiveEndpointEnabled)
-        // Manual switch leaves automatic mode and becomes the prior.
-        r.setDictationLanguage("fa")
+        r.setDictationLanguageMode(DictationLanguageMode.PERSIAN)
         s = r.getSettings()
         assertEquals(DictationLanguageMode.PERSIAN, s.dictationLanguageMode)
-        assertEquals("fa", s.autoLanguagePrior)
+        assertEquals(1, s.enabledProfiles.count { it.isOnDevice })
+        assertEquals(setOf("fa"), s.effectiveLanguages)
+    }
+
+    @Test
+    fun removedAutoModeMigratesToManualPersian() {
+        assertEquals(DictationLanguageMode.PERSIAN, DictationLanguageMode.fromStored("auto"))
+        val both = ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch
+            .switch(emptyList(), "az").profiles
+        val migrated = ir.tipstopnetwork.tipvoice.data.migrateAutoToPersian(both)
+        assertEquals("fa", migrated.code)
+        assertEquals(
+            ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.PERSIAN_PROFILE_ID,
+            migrated.activeProfileId,
+        )
+        assertEquals(1, migrated.profiles.count { it.enabled })
+        assertEquals(
+            setOf("fa"),
+            migrated.profiles.single { it.enabled }.languageCodes,
+        )
     }
 
     @Test

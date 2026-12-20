@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.25 (2026-12-20)
+
+Armin's decision after the 0.1.24 device log: automatic Persian/Azerbaijani
+is removed completely. Only two manual modes remain — Persian (default) and
+Azerbaijani Turkish (Azerbaijan/Tabriz/Urmia, Perso-Arabic script, no
+Istanbul route) — switched by hand in Settings or by long-pressing the
+bubble. A stored "auto" setting migrates to manual Persian with the
+Azerbaijani profile disabled. The dual-pack speculative decodes, segment /
+whole-take language scoring, prior tracking and multi-profile auto-routing
+are deleted from the dictation path, and file transcription has no Auto
+choice (Persian is its default), so mixing by language guess is impossible
+and Persian no longer pays the dual-decode cost. Unit tests cover the
+auto-to-Persian migration, manual fa-only / az-only single-pack decodes,
+exactly-one-enabled switching, manual active-profile routing and the file
+default. No new sensitive permission. Real speed/accuracy only proven by
+Armin's device test.
+
 ## 0.1.24 (2026-12-20)
 
 From Armin's 0.1.23 device log 2026-12-20 20:24 Tehran, AUTO mode,

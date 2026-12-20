@@ -25,9 +25,9 @@ class CleanupRulesTest {
     }
 
     @Test fun detectsPersianScriptInAutoMode() {
-        assertEquals("fa", CleanupRules.detectLanguage("سلام، حالت چطور است؟", LanguageOption.AUTO))
-        assertEquals("en", CleanupRules.detectLanguage("hello there", LanguageOption.AUTO))
-        assertEquals("en", CleanupRules.detectLanguage("12345 !!", LanguageOption.AUTO))
+        assertEquals("fa", CleanupRules.detectLanguage("سلام، حالت چطور است؟", LanguageOption.UNSPECIFIED))
+        assertEquals("en", CleanupRules.detectLanguage("hello there", LanguageOption.UNSPECIFIED))
+        assertEquals("en", CleanupRules.detectLanguage("12345 !!", LanguageOption.UNSPECIFIED))
     }
 
     @Test fun explicitLanguageWinsOverDetection() {
@@ -37,9 +37,9 @@ class CleanupRulesTest {
 
     @Test fun persianTextIsNotCleanedUnlessEnabled() {
         val text = "سلام دنیا"
-        assertFalse(CleanupRules.shouldClean(CleanupOptions(), text, LanguageOption.AUTO))
-        assertTrue(CleanupRules.shouldClean(CleanupOptions().withLanguage("fa", true), text, LanguageOption.AUTO))
-        assertTrue(CleanupRules.shouldClean(CleanupOptions(), "hello", LanguageOption.AUTO))
+        assertFalse(CleanupRules.shouldClean(CleanupOptions(), text, LanguageOption.UNSPECIFIED))
+        assertTrue(CleanupRules.shouldClean(CleanupOptions().withLanguage("fa", true), text, LanguageOption.UNSPECIFIED))
+        assertTrue(CleanupRules.shouldClean(CleanupOptions(), "hello", LanguageOption.UNSPECIFIED))
     }
 
     @Test fun englishAddendumContainsEnabledRulesOnly() {

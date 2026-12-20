@@ -1,3 +1,18 @@
+## TipVoice 0.1.25 — manual Persian/Azerbaijani only (device)
+
+1. Update to 0.1.25. If the previous version was on automatic
+   فارسی/آذربایجانی, the app must open on manual Persian.
+2. Settings → زبان دیکته shows exactly two choices: فارسی and
+   ترکی آذربایجانی (خط فارسی). No automatic choice anywhere.
+3. Long-press the bubble: the card shows the same two rows only.
+4. Persian: dictate «کی میای تقریباً» — Persian text, log profile
+   فارسی آفلاین / pack=en-fa, no auto-lang/auto-seg/speculative lines.
+5. Switch manually to Azerbaijani, dictate «آنا حالین نئجه‌دی، نه خبر؟» —
+   Azerbaijani in Perso-Arabic script, log pack=tr-az only.
+6. Switch back to Persian and dictate again; file transcription dialog
+   defaults to Persian and offers no Auto chip.
+Send said-vs-inserted plus the log; real speed/accuracy only proven here.
+
 ## TipVoice 0.1.24 — short auto-mode language decision (device)
 
 1. Update to 0.1.24, automatic فارسی/آذربایجانی, both packs.

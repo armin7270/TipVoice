@@ -62,9 +62,8 @@ fun SettingsGallery() {
         }
         SectionTitle("Language")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = true, onClick = {}, label = { Text(t("خودکار", "Auto")) })
-            FilterChip(selected = false, onClick = {}, label = { Text("English") })
-            FilterChip(selected = false, onClick = {}, label = { Text(t("فارسی", "Persian")) })
+            FilterChip(selected = true, onClick = {}, label = { Text(t("فارسی", "Persian")) })
+            FilterChip(selected = false, onClick = {}, label = { Text(t("ترکی آذربایجانی (خط فارسی)", "Azerbaijani (Perso-Arabic)")) })
         }
         SectionTitle("Custom Dictionary")
         Card(Modifier.fillMaxWidth()) {

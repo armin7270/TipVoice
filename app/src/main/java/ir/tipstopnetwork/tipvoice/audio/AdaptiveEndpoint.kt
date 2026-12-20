@@ -49,10 +49,7 @@ object AdaptiveEndpoint {
     const val COMMIT_FRESH_MS = 3_000L
     /** Complete sentence, high EOU, stable text. */
     const val COMPLETE_SILENCE_MS = 1_200
-    /** Same in automatic fa/az mode: EOU comes from the prior-language session. */
-    const val COMPLETE_SILENCE_AUTO_MS = 1_500
     const val MEDIUM_SILENCE_MS = 1_800
-    const val MEDIUM_SILENCE_AUTO_MS = 2_100
     const val WEAK_SILENCE_MS = 2_400
     /** Below this much speech, never end early (greetings, one-word answers). */
     const val MIN_SPEECH_FOR_EARLY_MS = 900L
@@ -68,7 +65,6 @@ object AdaptiveEndpoint {
         hint: Hint?,
         speechMs: Long,
         softTailActive: Boolean,
-        autoLanguageMode: Boolean,
         nowMs: Long,
     ): Int {
         if (hint == null || softTailActive) return maxSilenceMs
@@ -79,9 +75,9 @@ object AdaptiveEndpoint {
         val eou = hint.eouP
         val required = when {
             eou != null && eou >= 0.85f && stable ->
-                if (autoLanguageMode) COMPLETE_SILENCE_AUTO_MS else COMPLETE_SILENCE_MS
+                COMPLETE_SILENCE_MS
             eou != null && eou >= 0.65f && hint.stableWords >= 2 ->
-                if (autoLanguageMode) MEDIUM_SILENCE_AUTO_MS else MEDIUM_SILENCE_MS
+                MEDIUM_SILENCE_MS
             eou != null && eou >= 0.5f -> WEAK_SILENCE_MS
             // No EOU head in the fa/az packs: a fresh native commit with nothing open
             // and stable text is the complete-sentence signal. 0.1.15 device log: the
@@ -91,7 +87,7 @@ object AdaptiveEndpoint {
             // floor with or without punctuation.
             hint.commitAgeMs != null && hint.commitAgeMs <= COMMIT_FRESH_MS &&
                 hint.partialWords <= 1 && hint.stableWords >= 3 ->
-                if (autoLanguageMode) COMPLETE_SILENCE_AUTO_MS else COMPLETE_SILENCE_MS
+                COMPLETE_SILENCE_MS
             // Stable-text signal (0.1.16, relaxed 0.1.18): the live text has not
             // changed for a while, the settled head covers at least half the words
             // and the ending is not a conjunction (checked above). 0.1.17 witness:
@@ -103,7 +99,7 @@ object AdaptiveEndpoint {
             // pause ending in و/که is still protected above.
             hint.textStableSinceMs > 0 && nowMs - hint.textStableSinceMs >= STABLE_TEXT_MS &&
                 hint.stableWords >= 3 && hint.partialWords <= hint.stableWords ->
-                if (autoLanguageMode) COMPLETE_SILENCE_AUTO_MS else COMPLETE_SILENCE_MS
+                COMPLETE_SILENCE_MS
             else -> maxSilenceMs
         }
         return minOf(required, maxSilenceMs)

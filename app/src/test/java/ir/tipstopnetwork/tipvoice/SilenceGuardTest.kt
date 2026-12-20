@@ -37,14 +37,15 @@ class SilenceGuardTest {
             id = "p1",
             name = "Local",
             baseUrl = server.url("/").toString(),
-            authType = AuthType.NONE
+            authType = AuthType.NONE,
+            languages = listOf("en")
         )
         return AppSettings(
             profiles = listOf(profile),
             activeProfileId = profile.id,
             activeSecrets = ProfileSecrets(),
-            language = ir.tipstopnetwork.tipvoice.data.LanguageOption.AUTO,
-            languages = emptySet()
+            language = ir.tipstopnetwork.tipvoice.data.LanguageOption.ENGLISH,
+            languages = setOf("en")
         )
     }
 

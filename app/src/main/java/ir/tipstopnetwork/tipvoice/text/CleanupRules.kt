@@ -11,7 +11,7 @@ object CleanupRules {
         LanguageOption.PERSIAN -> "fa"
         LanguageOption.AZERBAIJANI -> "az"
         LanguageOption.ENGLISH -> "en"
-        LanguageOption.AUTO -> {
+        LanguageOption.UNSPECIFIED -> {
             val letters = text.filter { it.isLetter() }
             val arabicScript = letters.count { it.code in 0x0600..0x06FF || it.code in 0xFB50..0xFEFF }
             if (letters.isNotEmpty() && arabicScript * 2 > letters.length) "fa" else "en"

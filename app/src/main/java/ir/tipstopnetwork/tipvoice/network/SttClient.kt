@@ -151,7 +151,7 @@ class SttClient(
     suspend fun testConnection(
         profile: ServerProfile,
         secrets: ProfileSecrets,
-        language: LanguageOption = LanguageOption.AUTO
+        language: LanguageOption = LanguageOption.UNSPECIFIED
     ): ConnectionTestResult {
         val authHeader = try {
             AuthHeaderProvider.buildAuthHeader(profile, secrets)

@@ -84,24 +84,6 @@ object DictationLanguageSwitch {
         return Result(updated, targetId, code)
     }
 
-    /**
-     * Automatic fa/az (0.1.15): both dedicated profiles exist and stay enabled; the active one is
-     * the [prior] language, whose pack drives the provisional live preview. The final decode runs
-     * both packs sequentially (see DictationPipeline), never two live sessions at once.
-     */
-    fun switchAuto(profiles: List<ServerProfile>, prior: String): Result {
-        val safePrior = if (isSupported(prior)) prior else "fa"
-        val priorResult = switch(profiles, safePrior)
-        val other = if (safePrior == "fa") "az" else "fa"
-        // Ensure the other dedicated profile exists too, then re-enable both.
-        val otherResult = switch(priorResult.profiles, other)
-        val dedicatedIds = setOf(priorResult.activeProfileId, otherResult.activeProfileId)
-        val both = otherResult.profiles.map { profile ->
-            if (profile.id in dedicatedIds) profile.copy(enabled = true) else profile
-        }
-        return Result(both, priorResult.activeProfileId, "auto")
-    }
-
     fun idFor(code: String): String = if (code == "az") AZERBAIJANI_PROFILE_ID else PERSIAN_PROFILE_ID
     fun packFor(code: String): String = if (code == "az") AZERBAIJANI_PACK_ID else PERSIAN_PACK_ID
     fun nameFor(code: String): String =

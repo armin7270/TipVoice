@@ -91,8 +91,7 @@ fun FilesTabRoute(
         if (list.isEmpty()) return
         uris = list
         val active = settings.activeProfile?.takeIf { it.enabled && it.isOnDevice } ?: profiles.firstOrNull()
-        val choices = active?.let { jobLanguageChoices(it) }.orEmpty()
-        val language = choices.singleOrNull() ?: if ("fa" in choices) "fa" else null
+        val language = defaultJobLanguage(active)
         draft = NewJobDraft(fileNames = list.map { displayName(context, it) }, profileId = active?.id, language = language, cleanup = false)
     }
 

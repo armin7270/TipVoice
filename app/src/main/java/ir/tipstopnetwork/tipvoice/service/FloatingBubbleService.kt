@@ -35,7 +35,6 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import ir.tipstopnetwork.tipvoice.TipVoiceApp
 import ir.tipstopnetwork.tipvoice.data.BubbleAppearance
-import ir.tipstopnetwork.tipvoice.data.DictationLanguageMode
 import ir.tipstopnetwork.tipvoice.data.DictationStart
 import ir.tipstopnetwork.tipvoice.data.HoldGesture
 import ir.tipstopnetwork.tipvoice.MainActivity
@@ -61,7 +60,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -101,20 +99,6 @@ class FloatingBubbleService : Service() {
     @Volatile private var recordStartedAtMs: Long = 0L
     @Volatile private var firstPreviewAtMs: Long = 0L
 
-    // Speculative segment decodes of BOTH packs (0.1.16 silence checkpoint,
-    // 0.1.17 periodic checkpoints, 0.1.18 prior pack too — the live-final text
-    // was fast but misspelled; auto fa/az only). Segments cover past audio, so
-    // speech resuming never invalidates them — at the stop only the tail since
-    // the last checkpoint is decoded (both packs) and everything merges.
-    private val speculativeSegments =
-        java.util.concurrent.CopyOnWriteArrayList<
-            kotlinx.coroutines.Deferred<List<ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt>>>()
-    @Volatile private var speculativeInFlight = false
-    @Volatile private var speculativeStartedAtMs = 0L
-    /** Record-start snapshot for the checkpoint callback (recording thread). */
-    @Volatile private var recordingAutoFaAz = false
-    @Volatile private var recordingPrior = "fa"
-    @Volatile private var recordingEnergyThreshold = 0.0
     /** Package the current dictation started in (pending-insert target). */
     @Volatile private var recordingTargetPackage: String? = null
 
@@ -520,13 +504,8 @@ class FloatingBubbleService : Service() {
             listOf(
                 "fa" to "فارسی",
                 "az" to "ترکی آذربایجانی (خط فارسی)",
-                "auto" to "خودکار فارسی/آذربایجانی",
             ).forEach { (code, label) ->
-                val selected = if (code == "auto") {
-                    settings.dictationLanguageMode == DictationLanguageMode.AUTO_FA_AZ
-                } else {
-                    settings.dictationLanguageMode != DictationLanguageMode.AUTO_FA_AZ && code == currentLang
-                }
+                val selected = code == currentLang
                 val row = TextView(this@FloatingBubbleService).apply {
                     text = if (selected) "✓ $label" else "   $label"
                     setTextColor(if (selected) hd.textPrimary.toArgb() else hd.textSecondary.toArgb())
@@ -543,19 +522,6 @@ class FloatingBubbleService : Service() {
                             val store = (application as TipVoiceApp).packStore
                             fun installed(packId: String) = store.statusOf(packId) is
                                 ir.tipstopnetwork.tipvoice.engine.PackStatus.Installed
-                            if (code == "auto") {
-                                // Automatic needs both packs; say so instead of silently guessing.
-                                val faOk = installed(ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.PERSIAN_PACK_ID)
-                                val azOk = installed(ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.AZERBAIJANI_PACK_ID)
-                                if (!faOk || !azOk) {
-                                    showToast("حالت خودکار هر دو پک فارسی و آذربایجانی را می‌خواهد؛ اول پکِ نیست را دانلود کن.")
-                                    openLanguagePacks()
-                                } else {
-                                    repo.setDictationLanguageMode(DictationLanguageMode.AUTO_FA_AZ)
-                                    showToast("زبان دیکته: $label")
-                                }
-                                return@launch
-                            }
                             val profile = repo.setDictationLanguage(code)
                             val packId = ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.packFor(code)
                             if (profile != null && !installed(packId)) {
@@ -848,25 +814,8 @@ class FloatingBubbleService : Service() {
 
             // Live preview only when the active profile transcribes on-device. Started before the recorder so
             // its queued session setup precedes the first audio chunk; failure just means no preview card.
-            if (settings.dictationLanguageMode == DictationLanguageMode.AUTO_FA_AZ) {
-                val store = (application as TipVoiceApp).packStore
-                val faOk = store.statusOf(ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.PERSIAN_PACK_ID) is
-                    ir.tipstopnetwork.tipvoice.engine.PackStatus.Installed
-                val azOk = store.statusOf(ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.AZERBAIJANI_PACK_ID) is
-                    ir.tipstopnetwork.tipvoice.engine.PackStatus.Installed
-                if (!faOk || !azOk) {
-                    showToast("حالت خودکار هر دو پک فارسی و آذربایجانی را می‌خواهد؛ اول پکِ نیست را دانلود کن.")
-                    openLanguagePacks()
-                    return@launch
-                }
-            }
             val activeProfile = settings.activeProfile
-            // Automatic mode: live preview is provisional, in the prior language.
-            recordingAzerbaijani = if (settings.dictationLanguageMode == DictationLanguageMode.AUTO_FA_AZ) {
-                settings.autoLanguagePrior == "az"
-            } else {
-                activeProfile?.languageCodes == setOf("az")
-            }
+            recordingAzerbaijani = activeProfile?.languageCodes == setOf("az")
             val engine = if (activeProfile != null && activeProfile.isOnDevice && activeProfile.packId.isNotEmpty() &&
                 !audioRecorder.isRecording
             ) {
@@ -891,18 +840,11 @@ class FloatingBubbleService : Service() {
                 )
             }
 
-            recordingAutoFaAz = settings.dictationLanguageMode == DictationLanguageMode.AUTO_FA_AZ
-            recordingPrior = if (settings.autoLanguagePrior == "az") "az" else "fa"
-            recordingEnergyThreshold = settings.audio.energyThreshold
-            speculativeSegments.clear()
-            speculativeInFlight = false
-            speculativeStartedAtMs = 0L
             val started = audioRecorder.start(
                 scope = serviceScope,
                 vadAutoStop = settings.vadAutoStopEnabled,
                 trailingSilenceMs = settings.trailingSilenceMs,
                 adaptiveEndpointEnabled = settings.adaptiveEndpointEnabled,
-                autoLanguageMode = settings.dictationLanguageMode == DictationLanguageMode.AUTO_FA_AZ,
                 tuning = settings.audio,
                 onAutoStop = {
                     mainHandler.post {
@@ -923,23 +865,6 @@ class FloatingBubbleService : Service() {
                     { pcm -> if (livePreviewActive) engine.pushLive(pcm) }
                 } else {
                     null
-                },
-                onSilenceCheckpoint = { segment, from, to, silenceMs, speechMs ->
-                    // Auto fa/az only: whole-decode both packs' next segment now,
-                    // inside the silence wait, instead of after the endpoint.
-                    launchSpeculativeSegment(segment, from, to, silenceMs, speechMs, kind = "silence")
-                },
-                onPeriodicCheckpoint = { segment, from, to, speechMs ->
-                    // Long take (0.1.17): checkpoint segment at a stable pause or
-                    // forced by speech length, so manual-tap is fast too.
-                    launchSpeculativeSegment(segment, from, to, 0L, speechMs, kind = "periodic")
-                },
-                onSpeechResumed = {
-                    // The silence segment covers past audio and stays valid; only
-                    // the "this was the end" assumption is invalidated.
-                    if (speculativeSegments.isNotEmpty()) {
-                        LiveLog.add("asr", "speculative invalidated reason=speech-resumed segmentKept=true")
-                    }
                 }
             )
             if (started) {
@@ -952,93 +877,6 @@ class FloatingBubbleService : Service() {
                 stopLivePreview()
             }
         }
-    }
-
-    /**
-     * Starts one speculative segment decode of BOTH packs (other first, then
-     * prior — 0.1.18 whole-quality) on the separate speculative engine (never
-     * queues behind the live session). Sequential on one engine thread with
-     * both packs resident: witness decodes were 353-522 ms each, so the pair
-     * fits inside the 1.5-1.9 s endpoint silence wait that starts at the
-     * 600 ms checkpoint. Returns false when not applicable or a segment is
-     * already in flight — the recorder then retries the periodic checkpoint
-     * shortly, and the tail at the stop covers any gap by falling back to the
-     * whole decode if coverage is broken.
-     */
-    private fun launchSpeculativeSegment(
-        segment: ShortArray,
-        fromSample: Int,
-        toSample: Int,
-        silenceMs: Long,
-        speechMs: Long,
-        kind: String,
-    ): Boolean {
-        if (!recordingAutoFaAz || speechMs < 900 || speculativeInFlight) return false
-        if (toSample <= fromSample) return false
-        val prior = recordingPrior
-        val other = if (prior == "az") "fa" else "az"
-        speculativeInFlight = true
-        if (speculativeStartedAtMs == 0L) {
-            speculativeStartedAtMs = android.os.SystemClock.elapsedRealtime()
-        }
-        val deferred = serviceScope.async(Dispatchers.Default) {
-            try {
-                listOf(
-                    decodeSpeculativeSegment(
-                        segment, fromSample, toSample, silenceMs, other,
-                        ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.packFor(other),
-                    ),
-                    decodeSpeculativeSegment(
-                        segment, fromSample, toSample, silenceMs, prior,
-                        ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.packFor(prior),
-                    ),
-                )
-            } finally {
-                speculativeInFlight = false
-            }
-        }
-        speculativeSegments.add(deferred)
-        LiveLog.add(
-            "asr",
-            "speculative start kind=$kind codes=$other+$prior silenceMs=$silenceMs speechMs=$speechMs " +
-                "segmentMs=${(toSample - fromSample) * 1000 / 16_000} segments=${speculativeSegments.size}"
-        )
-        return true
-    }
-
-    /** Decodes one checkpoint segment; a speechless segment is an empty success
-     *  so merged coverage stays contiguous instead of forcing a whole decode. */
-    private suspend fun decodeSpeculativeSegment(
-        segment: ShortArray,
-        fromSample: Int,
-        toSample: Int,
-        silenceMs: Long,
-        code: String,
-        packId: String,
-    ): ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt {
-        val vad = ir.tipstopnetwork.tipvoice.audio.SilenceGuard.evaluate(
-            segment, energyThreshold = recordingEnergyThreshold,
-        )
-        val decodeStarted = System.currentTimeMillis()
-        val result = if (!vad.hasSpeech) {
-            ir.tipstopnetwork.tipvoice.network.SttResult.Success(
-                text = "", latencyMs = 0, detectedLanguage = code,
-                logpSum = 0.0, tokenCount = 0, wordCount = 0,
-                audioMs = (toSample - fromSample) * 1000L / 16_000,
-            )
-        } else {
-            (application as TipVoiceApp).speculativeEngine.transcribe(
-                ir.tipstopnetwork.tipvoice.audio.WavEncoder.encodePcm16ToWav(vad.trimmedSamples),
-                packId, setOf(code),
-            )
-        }
-        return ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt(
-            code = code, packId = packId, result = result,
-            decodeMs = System.currentTimeMillis() - decodeStarted,
-            startedAtSilenceMs = silenceMs,
-            coveredFromSample = fromSample,
-            coveredToSample = toSample,
-        )
     }
 
     private var sessionTicker: Runnable? = null
@@ -1106,65 +944,6 @@ class FloatingBubbleService : Service() {
             // it provably covers the take, otherwise it decodes the whole recording.
             val liveFinal = finishingEngine?.finishLiveTranscript()
             if (liveFinal != null && liveFinal.text.isNotBlank()) lastLiveText = liveFinal.text
-            // Speculative segments (0.1.17, both packs since 0.1.18): await
-            // checkpoint decodes, decode only the tail since the last
-            // checkpoint (both packs, small overlap so a boundary word
-            // survives), merge per language. Manual tap and silence endpoint
-            // take the same path. Any gap/failure -> null -> pipeline
-            // whole-decodes that side after the endpoint.
-            var speculative: ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt? = null
-            var speculativePrior: ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt? = null
-            var segmentAttempts: List<ir.tipstopnetwork.tipvoice.engine.SpeculativeAttempt> =
-                emptyList()
-            var tailDecodeMs = 0L
-            if (recordingAutoFaAz && speculativeSegments.isNotEmpty()) {
-                val segments = speculativeSegments.flatMap { it.await() }
-                speculativeSegments.clear()
-                val prior = recordingPrior
-                val other = if (prior == "az") "fa" else "az"
-                val lastTo = segments.maxOfOrNull { it.coveredToSample } ?: 0
-                val overlapSamples = (ir.tipstopnetwork.tipvoice.engine
-                    .SpeculativeCheckpointPolicy.TAIL_OVERLAP_MS * 16).toInt()
-                val tailFrom = (lastTo - overlapSamples).coerceAtLeast(0)
-                val all = if (segments.isNotEmpty() && pcmSamples.size > lastTo) {
-                    val tailSegment = pcmSamples.copyOfRange(tailFrom, pcmSamples.size)
-                    val tails = listOf(other, prior).map { code ->
-                        decodeSpeculativeSegment(
-                            tailSegment, tailFrom, pcmSamples.size, 0L, code,
-                            ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.packFor(code),
-                        )
-                    }
-                    tailDecodeMs = tails.sumOf { it.decodeMs }
-                    segments + tails
-                } else {
-                    segments
-                }
-                segmentAttempts = all
-                speculative = ir.tipstopnetwork.tipvoice.engine.SpeculativeSegments
-                    .merge(all.filter { it.code == other })
-                speculativePrior = ir.tipstopnetwork.tipvoice.engine.SpeculativeSegments
-                    .merge(all.filter { it.code == prior })
-                if (speculative == null || speculativePrior == null) {
-                    LiveLog.add(
-                        "asr",
-                        "speculative merge failed segments=${all.size} " +
-                            "otherHit=${speculative != null} priorHit=${speculativePrior != null} " +
-                            "fallback=whole-decode"
-                    )
-                }
-            }
-            val speculativeSavedMs = listOfNotNull(speculative, speculativePrior)
-                .sumOf { it.decodeMs }.let { (it - tailDecodeMs).coerceAtLeast(0) }
-            if (recordingAutoFaAz) {
-                LiveLog.add(
-                    "asr",
-                    "speculative=${if (speculative != null && speculativePrior != null) "hit" else "miss"} " +
-                        "stopReason=$reason segments=${speculative?.segmentCount ?: 0} " +
-                        "priorSegments=${speculativePrior?.segmentCount ?: 0} " +
-                        "tailDecodeMs=$tailDecodeMs savedMs=$speculativeSavedMs finalPassSoFarMs=" +
-                        "${android.os.SystemClock.elapsedRealtime() - finalStartedAt}"
-                )
-            }
             val pipelineStartedAt = android.os.SystemClock.elapsedRealtime()
             var result = pipeline.processPcm(
                 pcmSamples = pcmSamples,
@@ -1172,10 +951,7 @@ class FloatingBubbleService : Service() {
                 selectedTextForCommand = selectionSnapshot,
                 appPackage = packageSnapshot,
                 secretsFor = { repo.loadSecrets(it) },
-                liveFinal = liveFinal,
-                speculative = speculative,
-                speculativePrior = speculativePrior,
-                speculativeSegments = segmentAttempts
+                liveFinal = liveFinal
             )
 
             val finalMs = android.os.SystemClock.elapsedRealtime() - finalStartedAt
@@ -1189,16 +965,9 @@ class FloatingBubbleService : Service() {
                 ir.tipstopnetwork.tipvoice.text.PersianTextCleaner.clean(liveGuarded)
             }
             val finalChars = (result as? PipelineResult.Success)?.finalText?.length ?: 0
-            // Automatic fa/az: the live text is provisional prior-language text and must
-            // never override the dual-decode winner. It only rescues a failed pipeline.
-            val autoMode = settings.dictationLanguageMode == DictationLanguageMode.AUTO_FA_AZ
-            val chosen = if (autoMode && result is PipelineResult.Success) {
-                result.finalText
-            } else {
-                ir.tipstopnetwork.tipvoice.text.FinalTextChoice.choose(
-                    (result as? PipelineResult.Success)?.finalText.orEmpty(), liveCleaned
-                )
-            }
+            val chosen = ir.tipstopnetwork.tipvoice.text.FinalTextChoice.choose(
+                (result as? PipelineResult.Success)?.finalText.orEmpty(), liveCleaned
+            )
             if (chosen != (result as? PipelineResult.Success)?.finalText && chosen.isNotBlank()) {
                 LiveLog.add("dictation", "final fallback to live text finalChars=$finalChars liveChars=${liveCleaned.length}")
                 result = PipelineResult.Success(chosen, lastLiveText, chosen, finalMs, cleanupUsedFallback = true)
@@ -1218,10 +987,6 @@ class FloatingBubbleService : Service() {
                 }
 
                 is PipelineResult.Success -> {
-                    // Next dictation's live preview starts in the detected language.
-                    if (autoMode) {
-                        result.detectedLanguageCode?.let { repo.setAutoLanguagePrior(it) }
-                    }
                     val insertStartedAt = android.os.SystemClock.elapsedRealtime()
                     val outcome = TipVoiceAccessibilityService.insertText(result.finalText)
                     val insertMs = android.os.SystemClock.elapsedRealtime() - insertStartedAt
@@ -1264,31 +1029,11 @@ class FloatingBubbleService : Service() {
         }
     }
 
-    /**
-     * Warms the active on-device profile; in automatic fa/az mode also loads the other
-     * pack's handle (no second live session) so the final dual decode is not cold.
-     */
+    /** Warms only the manually active on-device profile. */
     private fun warmEngineFor(settings: ir.tipstopnetwork.tipvoice.data.AppSettings) {
         val engine = (application as TipVoiceApp).onDeviceEngine
         settings.activeProfile?.takeIf { it.isOnDevice && it.packId.isNotEmpty() }?.let {
             engine.warmUp(it.packId, it.languageCodes)
-        }
-        if (settings.dictationLanguageMode == DictationLanguageMode.AUTO_FA_AZ) {
-            val otherPack = if (settings.autoLanguagePrior == "az") {
-                ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.PERSIAN_PACK_ID
-            } else {
-                ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.AZERBAIJANI_PACK_ID
-            }
-            engine.warmPackOnly(otherPack)
-            // Speculative whole decodes of BOTH packs run on their own engine
-            // (0.1.17 other, 0.1.18 prior too); keep both handles resident.
-            val priorPack = if (settings.autoLanguagePrior == "az") {
-                ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.AZERBAIJANI_PACK_ID
-            } else {
-                ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.PERSIAN_PACK_ID
-            }
-            (application as TipVoiceApp).speculativeEngine.warmPackOnly(otherPack)
-            (application as TipVoiceApp).speculativeEngine.warmPackOnly(priorPack)
         }
     }
 

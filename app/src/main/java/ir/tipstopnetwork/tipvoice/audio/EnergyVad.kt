@@ -187,7 +187,6 @@ object EnergyVad {
         /** Adaptive endpoint (0.1.15): [trailingSilenceMs] is the maximum wait. */
         private val adaptiveEnabled: Boolean = false,
         /** Automatic fa/az mode uses a more conservative adaptive floor. */
-        private val autoLanguageMode: Boolean = false
     ) {
         @Volatile private var endpointHint: AdaptiveEndpoint.Hint? = null
         private var lastRequiredSilenceMs: Int = trailingSilenceMs
@@ -404,7 +403,6 @@ object EnergyVad {
                     hint = endpointHint,
                     speechMs = speechMs,
                     softTailActive = pendingSoftSamples > 0,
-                    autoLanguageMode = autoLanguageMode,
                     nowMs = System.currentTimeMillis(),
                 )
             } else {

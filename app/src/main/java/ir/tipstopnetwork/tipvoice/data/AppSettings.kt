@@ -5,7 +5,7 @@ import ir.tipstopnetwork.tipvoice.audio.SessionLimit
 import kotlinx.serialization.Serializable
 
 enum class LanguageOption(val code: String, val label: String) {
-    AUTO("", "Auto-detect"),
+    UNSPECIFIED("", "Unspecified"),
     ENGLISH("en", "English"),
     PERSIAN("fa", "Persian (فارسی)"),
     /** Azerbaijani Turkish, always written in Perso-Arabic script for the user. */
@@ -13,15 +13,21 @@ enum class LanguageOption(val code: String, val label: String) {
 
     companion object {
         fun fromCode(code: String?): LanguageOption =
-            entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: AUTO
+            entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: PERSIAN
     }
 }
 
-/** Dictation language choice (0.1.15): locked Persian, locked Azerbaijani, or automatic fa/az. */
+/**
+ * Manual dictation language only (0.1.25): Persian (default) or Azerbaijani.
+ * The removed automatic fa/az mode migrates to Persian, never to a guess.
+ */
 enum class DictationLanguageMode(val stored: String) {
-    PERSIAN("fa"), AZERBAIJANI("az"), AUTO_FA_AZ("auto");
+    PERSIAN("fa"), AZERBAIJANI("az");
     companion object {
-        fun fromStored(value: String?): DictationLanguageMode? = entries.firstOrNull { it.stored == value }
+        fun fromStored(value: String?): DictationLanguageMode? = when (value) {
+            "auto" -> PERSIAN // 0.1.25 migration: automatic mode removed
+            else -> entries.firstOrNull { it.stored == value }
+        }
     }
 }
 
@@ -44,10 +50,8 @@ data class AppSettings(
     /** UI language code: fa (default) or en. */
     val uiLanguage: String = "fa",
     val vadAutoStopEnabled: Boolean = true,
-    /** Locked fa / locked az / automatic fa-az (both on-device packs). */
+    /** Manual language lock: Persian by default, Azerbaijani only when chosen. */
     val dictationLanguageMode: DictationLanguageMode = DictationLanguageMode.PERSIAN,
-    /** In automatic mode: last manual/detected language ("fa" or "az"); live preview starts in it. */
-    val autoLanguagePrior: String = "fa",
     /** Adaptive endpoint: tinyasr EOU may end a complete sentence before the maximum silence wait. */
     val adaptiveEndpointEnabled: Boolean = true,
     /** Trailing silence (ms) before auto-stop/insert; see EnergyVad.DEFAULT_TRAILING_SILENCE_MS. */
@@ -68,7 +72,7 @@ data class AppSettings(
     val styles: StyleSettings = StyleSettings(),
     val historyEnabled: Boolean = false,
     val audio: AudioTuning = AudioTuning(),
-    /** Selected dictation languages (ISO codes). Empty means auto-detect. */
+    /** Selected dictation languages (ISO codes); Persian by default. */
     val languages: Set<String> = setOf("fa"),
     val bubbleControls: Boolean = false,
     /** Collapse runaway repeats and drop words in scripts outside the selected languages. */
@@ -76,26 +80,15 @@ data class AppSettings(
 ) {
     val enabledProfiles: List<ServerProfile> get() = profiles.filter { it.enabled }
 
-    /** True when two or more enabled profiles share the auto-detect routing. */
-    val isLanguageAuto: Boolean get() = enabledProfiles.size >= 2
+    /** Language hint of the manually active profile; never auto-detected. */
+    val sttLanguageCode: String? get() =
+        activeProfile?.languageHint ?: legacyLanguageHint()
 
-    /** Language hint sent to the speech server, or null to auto-detect. */
-    val sttLanguageCode: String? get() {
-        if (dictationLanguageMode == DictationLanguageMode.AUTO_FA_AZ) return autoLanguagePrior
-        val enabled = enabledProfiles
-        return when {
-            enabled.size == 1 -> enabled[0].languageHint ?: legacyLanguageHint()
-            enabled.size >= 2 -> null
-            else -> legacyLanguageHint()
-        }
-    }
-
-    /** Languages the user dictates in; empty means any. Union of enabled profiles when those exist. */
+    /** The manually active profile's languages; Persian is the fallback default. */
     val effectiveLanguages: Set<String> get() {
-        if (dictationLanguageMode == DictationLanguageMode.AUTO_FA_AZ) return setOf("fa", "az")
-        val fromProfiles = enabledProfiles.flatMap { it.languageCodes }.toSet()
-        if (fromProfiles.isNotEmpty()) return fromProfiles
-        return languages.ifEmpty { setOfNotNull(language.code.ifEmpty { null }) }
+        val fromActive = activeProfile?.languageCodes.orEmpty()
+        if (fromActive.isNotEmpty()) return fromActive
+        return languages.ifEmpty { setOf("fa") }
     }
 
     private fun legacyLanguageHint(): String? =

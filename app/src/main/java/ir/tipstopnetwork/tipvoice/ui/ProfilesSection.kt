@@ -21,7 +21,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
 import ir.tipstopnetwork.tipvoice.data.Languages
-import ir.tipstopnetwork.tipvoice.data.ProfileRouting
 import ir.tipstopnetwork.tipvoice.data.ServerProfile
 import ir.tipstopnetwork.tipvoice.ui.components.Card
 import ir.tipstopnetwork.tipvoice.ui.components.Switch
@@ -33,31 +32,19 @@ fun ProfilesSection(
     profiles: List<ServerProfile>,
     activeId: String?,
     expandedId: String?,
-    autoSummary: String?,
     onToggleExpanded: (String) -> Unit,
     onEnabledChange: (String, Boolean) -> Unit,
     expandedContent: @Composable ColumnScope.(ServerProfile) -> Unit,
 ) {
     val enabledCount = profiles.count { it.enabled }
-    if (autoSummary != null) {
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(autoSummary, style = MaterialTheme.typography.titleMedium, color = Hd.colors.accent)
-                Text(
-                    t("TipVoice زبان را خودش تشخیص می‌دهد و از پاک‌سازیِ همان پروفایل استفاده می‌کند. برای قفل شدن روی یکی، پروفایل دیگر را خاموش کن.", "TipVoice detects the language and uses that profile's cleanup. Turn a profile off to lock to the other."),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Hd.colors.textSecondary
-                )
-            }
-        }
-    } else if (enabledCount == 1) {
+    if (enabledCount == 1) {
         val only = profiles.first { it.enabled }
         val label = Languages.summary(only.languageCodes)
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(t("قفل‌شده روی $label", "Locked to $label"), style = MaterialTheme.typography.titleMedium, color = Hd.colors.accent)
                 Text(
-                    t("برای تشخیص خودکار بین پروفایل‌ها، یک پروفایل دیگر را هم روشن کن.", "Turn on another profile to auto-detect between them."),
+                    t("زبان دستی انتخاب می‌شود؛ فارسی پیش‌فرض است و آذربایجانی با سوییچ دستی فعال می‌شود.", "Language is chosen manually; Persian is the default and Azerbaijani is a manual switch."),
                     style = MaterialTheme.typography.bodySmall,
                     color = Hd.colors.textSecondary
                 )
@@ -146,7 +133,7 @@ fun ProfileCard(
 fun LanguageChips(codes: Set<String>) {
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         if (codes.isEmpty()) {
-            StatusPill(t("تشخیص خودکار", "Auto-detect"), accent = false)
+            StatusPill(t("بدون زبان", "No language"), accent = false)
         } else {
             codes.forEach { StatusPill(Languages.chipLabel(it), accent = true) }
         }
@@ -182,7 +169,6 @@ fun SettingsProfilesPreview(expandedFirst: Boolean = false) {
         enabled = true
     )
     val profiles = listOf(english, persian)
-    val settingsLike = ir.tipstopnetwork.tipvoice.data.AppSettings(profiles = profiles, activeProfileId = "en")
     ir.tipstopnetwork.tipvoice.ui.components.GlassScreen(
         title = "TipVoice",
         actions = { ir.tipstopnetwork.tipvoice.ui.components.TextButton(onClick = {}) { Text(t("مجوزها", "Permissions")) } }
@@ -195,7 +181,6 @@ fun SettingsProfilesPreview(expandedFirst: Boolean = false) {
             profiles = profiles,
             activeId = "en",
             expandedId = if (expandedFirst) "en" else null,
-            autoSummary = ProfileRouting.autoSummary(settingsLike),
             onToggleExpanded = {},
             onEnabledChange = { _, _ -> },
         ) { profile ->

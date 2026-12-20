@@ -43,7 +43,7 @@ object Languages {
 
     fun decode(raw: String?): Set<String> = sanitize(raw.orEmpty().split(','))
 
-    /** The server language hint: one language is passed through, none or several mean auto-detect. */
+    /** The server language hint: only a single manually chosen language is passed. */
     fun sttCode(selected: Set<String>): String? = selected.singleOrNull()
 
     /** The coarse option used by text normalisation and cleanup: English, Persian and Azerbaijani have special handling. */
@@ -51,11 +51,11 @@ object Languages {
         "en" -> LanguageOption.ENGLISH
         "fa" -> LanguageOption.PERSIAN
         "az" -> LanguageOption.AZERBAIJANI
-        else -> LanguageOption.AUTO
+        else -> LanguageOption.UNSPECIFIED
     }
 
     fun summary(selected: Set<String>): String = when {
-        selected.isEmpty() -> "Auto-detect"
+        selected.isEmpty() -> "—"
         selected.size <= 2 -> all.filter { it.code in selected }.joinToString(", ") { it.name }
         else -> "${selected.size} languages"
     }
@@ -77,7 +77,7 @@ object Languages {
     fun shortCode(code: String): String = code.uppercase()
 
     fun shortCodes(selected: Set<String>): String = when {
-        selected.isEmpty() -> "Auto"
+        selected.isEmpty() -> ""
         else -> selected.map { shortCode(it) }.sorted().joinToString(" · ")
     }
 

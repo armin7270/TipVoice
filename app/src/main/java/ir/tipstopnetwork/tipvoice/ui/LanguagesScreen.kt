@@ -27,7 +27,6 @@ import ir.tipstopnetwork.tipvoice.data.Languages
 import ir.tipstopnetwork.tipvoice.ui.components.Button
 import ir.tipstopnetwork.tipvoice.ui.components.Card
 import ir.tipstopnetwork.tipvoice.ui.components.GlassScreen
-import ir.tipstopnetwork.tipvoice.ui.components.OutlinedButton
 import ir.tipstopnetwork.tipvoice.ui.components.SearchField
 import ir.tipstopnetwork.tipvoice.ui.theme.Hd
 
@@ -50,13 +49,10 @@ fun LanguagesScreen(
 
     GlassScreen(title = t("زبان‌ها", "Languages"), onBack = onBack) {
         Text(
-            if (onDevice) {
-                if (chosen.isEmpty()) t("تشخیص خودکار: پک برای هر دیکته، بین همهٔ زبان‌هایش خودش انتخاب می‌کند.", "Auto-detect: the pack decides between all of its languages for each dictation.")
-                else if (chosen.size == 1) t("پک فقط به همین زبان گوش می‌دهد؛ این دقیق‌ترین حالت است.", "The pack listens for this language only, which is the most accurate.")
-                else t("پک برای هر دیکته، بین این زبان‌ها خودش انتخاب می‌کند.", "The pack decides between these languages for each dictation.")
-            } else if (chosen.isEmpty()) t("تشخیص خودکار: سرور خودت برای هر دیکته زبان را خودش تشخیص می‌دهد.", "Auto-detect: the server decides the language for each dictation.")
-            else if (chosen.size == 1) t("TipVoice این زبان را به سرور خودت اعلام می‌کند؛ این دقیق‌ترین حالت است.", "TipVoice tells the server this language, which is the most accurate.")
-            else t("با چند زبان، سرور خودت برای هر دیکته بین آن‌ها تشخیص خودکار انجام می‌دهد.", "With several languages the server auto-detects between them for each dictation."),
+            t(
+                "یک زبان را دستی انتخاب کن؛ فارسی پیش‌فرض است. تشخیص خودکار وجود ندارد.",
+                "Choose a language manually; Persian is the default. There is no auto-detection."
+            ),
             style = MaterialTheme.typography.bodyMedium,
             color = Hd.colors.textSecondary,
         )
@@ -90,8 +86,7 @@ fun LanguagesScreen(
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { draft = "" }, enabled = chosen.isNotEmpty(), modifier = Modifier.weight(1f)) { Text(t("تشخیص خودکار", "Auto-detect")) }
-            Button(onClick = { onSave(chosen) }, enabled = changed, modifier = Modifier.weight(1f)) { Text(t("ذخیره", "Save")) }
+            Button(onClick = { onSave(chosen) }, enabled = changed && chosen.isNotEmpty(), modifier = Modifier.weight(1f)) { Text(t("ذخیره", "Save")) }
         }
     }
 }

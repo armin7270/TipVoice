@@ -43,7 +43,8 @@ class OnDeviceProfilesRepoTest {
         assertEquals(2, s.enabledProfiles.size)
         assertTrue(s.profiles.all { it.isOnDevice })
         assertEquals(setOf("en-ru-uk", "en-fa"), s.profiles.map { it.packId }.toSet())
-        assertTrue(s.isLanguageAuto)
+        // Manual routing: only the active profile ever runs, never both.
+        assertEquals(s.activeProfile?.id, ir.tipstopnetwork.tipvoice.data.ProfileRouting.plan(s).let { (it as ir.tipstopnetwork.tipvoice.data.RoutingPlan.Locked).profile.id })
     }
 
     @Test fun choosingAPackKeepsOnlyItsLanguages() = runBlocking {

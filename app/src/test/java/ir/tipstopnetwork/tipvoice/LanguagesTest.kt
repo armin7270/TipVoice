@@ -31,8 +31,8 @@ class LanguagesTest {
     @Test fun onlyEnglishAndPersianHaveSpecialHandling() {
         assertEquals(LanguageOption.PERSIAN, Languages.optionFor(setOf("fa")))
         assertEquals(LanguageOption.ENGLISH, Languages.optionFor(setOf("en")))
-        assertEquals(LanguageOption.AUTO, Languages.optionFor(setOf("en", "fa")))
-        assertEquals(LanguageOption.AUTO, Languages.optionFor(setOf("de")))
+        assertEquals(LanguageOption.UNSPECIFIED, Languages.optionFor(setOf("en", "fa")))
+        assertEquals(LanguageOption.UNSPECIFIED, Languages.optionFor(setOf("de")))
     }
 
     @Test fun encodeDecodeAndSanitize() {
@@ -42,7 +42,7 @@ class LanguagesTest {
     }
 
     @Test fun summaries() {
-        assertEquals("Auto-detect", Languages.summary(emptySet()))
+        assertEquals("—", Languages.summary(emptySet()))
         assertEquals("English, Persian", Languages.summary(setOf("en", "fa")))
         assertEquals("3 languages", Languages.summary(setOf("en", "fa", "de")))
     }
@@ -83,6 +83,6 @@ class LanguagesTest {
         assertEquals(LanguageOption.PERSIAN, r.getSettings().language)
         r.setLanguages(setOf("en", "fa", "zz"))
         assertEquals(setOf("en", "fa"), r.getSettings().languages)
-        assertEquals(LanguageOption.AUTO, r.getSettings().language)
+        assertEquals(LanguageOption.UNSPECIFIED, r.getSettings().language)
     }
 }
