@@ -99,8 +99,8 @@ object AutoLanguageChoice {
      * Witness check: dictation 2 az then wins clearly; a clear Persian
      * take (fa meanLp -0.30 vs az -0.62, signs fa) still wins fa.
      */
-    const val AZ_MEANLP_OFFSET = 0.25
-    private const val LP_PER_SEC_WEIGHT = 0.08
+    const val AZ_MEANLP_OFFSET = 0.10
+    private const val LP_PER_SEC_WEIGHT = 0.16
 
     fun score(attempt: Attempt, speechMs: Long, prior: String): Scored {
         val speechSec = max(0.4, speechMs / 1000.0)
