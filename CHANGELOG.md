@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.1.24 (2026-12-20)
+
+From Armin's 0.1.23 device log 2026-12-20 20:24 Tehran, AUTO mode,
+prior=az: Persian «کی میای تقریباً» inserted «کئینییک تخریبن.» twice
+(fa 15 chars/9 tokens/3 words, scores -1.631 and -0.773; az 18/12/2,
+scores 0.195 and 0.599). Root: linguistic signs only REWARDED known
+words — a nonsense decode paid nothing for unknown words, so biased raw
+cross-pack logp + short-take prior + margin rescue buried a clean
+three-word Persian decode. Fix is architectural, not a calibration
+nudge: every decode now gets a lexical-plausibility term (known-word /
+own-language morphology ratio rewarded, unknown-token ratio penalised,
+full weight on short takes, reduced on long takes where names and
+loanwords are legitimate; Azerbaijani words inside an fa decode count
+unknown for fa and vice versa), and the prior margin rescue no longer
+applies when the winner is decisively more plausible than the prior
+side. Everyday short Persian vocabulary (میای/تقریباً/…) added; log line
+gains numeric `lex=` per side, still no user text. All prior witnesses
+stay unit tests: pure short Azerbaijani, «آنا حالین نئجه‌دی نه خبر»,
+the 17 s Azerbaijani take, clear Persian, mixed take, plus both 20:24
+takes and their mirror. No Istanbul route, Azerbaijani stays
+Azerbaijan/Tabriz/Urmia in Perso-Arabic script, no new sensitive
+permission. Honest limit unchanged: no pure-az tinyasr pack, and
+short/mixed/loanword takes stay inherently ambiguous for the model;
+real accuracy only proven by Armin's device test.
+
 ## 0.1.23 (2026-12-20)
 
 From Armin's 0.1.22 device log 2026-12-20 19:59 Tehran: «بدجور قاطی کرد»

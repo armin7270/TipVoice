@@ -251,6 +251,34 @@ class AutoLanguageChoiceTest {
         assertEquals("az", d.winner.attempt.code)
     }
 
+    @Test fun shortPersianWitness2024BeatsNonsenseAzerbaijani() {
+        // 2026-12-20 20:24 device witness, AUTO mode, prior=az: Armin said
+        // Persian «کی میای تقریباً», inserted «کئینییک تخریبن.» twice.
+        // fa chars15 tokens9 words3 signs0.30; az chars18 tokens12 words2.
+        // Take 1: fa score -1.631 meanLp -0.629, az 0.195 / -0.276.
+        val t1 = AutoLanguageChoice.choose(
+            AutoLanguageChoice.Attempt("fa", "کی میای تقریباً", -0.629 * 9, 9, 3, 0),
+            AutoLanguageChoice.Attempt("az", "keyiniyik təxribin", -0.276 * 12, 12, 2, 0),
+            speechMs = 1_100, prior = "az",
+        )
+        assertEquals("fa", t1.winner.attempt.code)
+        assertTrue(!t1.usedPrior)
+        // Take 2: fa -0.773 / -0.366, az 0.599 / -0.119, speech 1220 ms.
+        val t2 = AutoLanguageChoice.choose(
+            AutoLanguageChoice.Attempt("fa", "کی میای تقریباً", -0.366 * 9, 9, 3, 0),
+            AutoLanguageChoice.Attempt("az", "keyiniyik təxribin", -0.119 * 12, 12, 2, 0),
+            speechMs = 1_220, prior = "az",
+        )
+        assertEquals("fa", t2.winner.attempt.code)
+        // Mirror: short Azerbaijani after fa prior, fa side nonsense.
+        val mirror = AutoLanguageChoice.choose(
+            AutoLanguageChoice.Attempt("fa", "کئینییک تخریبن", -0.119 * 12, 12, 2, 0),
+            AutoLanguageChoice.Attempt("az", "ana halın necədir", -0.366 * 9, 9, 3, 0),
+            speechMs = 1_220, prior = "fa",
+        )
+        assertEquals("az", mirror.winner.attempt.code)
+    }
+
     @Test fun logLineHasNumbersOnlyNoUserText() {
         val d = AutoLanguageChoice.choose(
             fa("متن محرمانه کاربر", -0.3, 9, 3),
