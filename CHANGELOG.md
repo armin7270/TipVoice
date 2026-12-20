@@ -21,8 +21,8 @@ Architecture redesign of the language decision:
 - Merging never poisons logp: a blank segment contributes zero; only a
   segment with tokens but no score voids the merged score. A side without
   native score gets neutral equal logp terms, never crushing defaults.
-- Cross-pack calibration: az meanLp offset +0.10 before comparison,
-  logp-per-second down-weighted (0.22 -> 0.16; it double-counted meanLp
+- Cross-pack calibration: az meanLp offset +0.05 before comparison,
+  logp-per-second down-weighted (0.22 -> 0.18; it double-counted meanLp
   and punished the az pack's higher token rate).
 - A narrow whole-take win inserts its text but does not flip the prior
   (margin < 0.6 keeps the prior), ending the cascade.
