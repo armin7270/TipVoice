@@ -59,13 +59,24 @@ import androidx.compose.ui.draw.clip
 
 data class PermissionStatus(
     val overlayGranted: Boolean,
-    val accessibilityGranted: Boolean,
+    /** Enabled in system accessibility settings (setting only, insertion may still be dead). */
+    val accessibilityEnabled: Boolean,
+    /** Service actually bound in this process: insertion can really run. */
+    val accessibilityConnected: Boolean,
     val microphoneGranted: Boolean,
     val batteryOptimizedExempt: Boolean
-)
+) {
+    val accessibilityState: ir.tipstopnetwork.tipvoice.service.AccessibilityConnectionState
+        get() = ir.tipstopnetwork.tipvoice.service.AccessibilityConnectionPolicy.state(
+            enabledInSettings = accessibilityEnabled,
+            serviceConnected = accessibilityConnected,
+        )
+}
 
 fun checkPermissionStatus(context: Context, a11yConnected: Boolean = false): PermissionStatus {
-    // System-level enabled list wins; the in-process connected flag is only a live hint.
+    // Enabled-in-settings and actually-connected are different truths
+    // (0.1.25 witness: enabled=true while the service was never re-bound
+    // after the update and every insert failed). Never OR them together.
     val overlay = Settings.canDrawOverlays(context)
     val mic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
         PackageManager.PERMISSION_GRANTED
@@ -73,7 +84,8 @@ fun checkPermissionStatus(context: Context, a11yConnected: Boolean = false): Per
     val batteryExempt = pm?.isIgnoringBatteryOptimizations(context.packageName) ?: false
     return PermissionStatus(
         overlayGranted = overlay,
-        accessibilityGranted = a11yConnected || ir.tipstopnetwork.tipvoice.service.AccessibilityStatus.isEnabled(context),
+        accessibilityEnabled = ir.tipstopnetwork.tipvoice.service.AccessibilityStatus.isEnabled(context),
+        accessibilityConnected = a11yConnected,
         microphoneGranted = mic,
         batteryOptimizedExempt = batteryExempt
     )
@@ -96,7 +108,7 @@ fun OnboardingScreen(
     var status by remember(a11yConnected) {
         mutableStateOf(
             if (checkPermissions) checkPermissionStatus(context, a11yConnected)
-            else PermissionStatus(false, false, false, false)
+            else PermissionStatus(false, false, false, false, false)
         )
     }
     var showRestrictedHelpDialog by remember { mutableStateOf(false) }
@@ -194,12 +206,30 @@ fun OnboardingScreen(
                 }
             )
 
+            val a11yNotConnected = status.accessibilityState ==
+                ir.tipstopnetwork.tipvoice.service.AccessibilityConnectionState.ENABLED_NOT_CONNECTED
             PermissionStepCard(
                 stepNumber = 2,
                 title = t("درج متن با دسترسی‌پذیری", "Accessibility Text Insertion"),
-                description = t("متن دیکته‌شده را در کادر متنیِ فعال درج می‌کند و برای فرمان‌های صوتی، متن انتخاب‌شده را می‌خواند. هیچ محتوای دیگری از صفحه را نمی‌خواند، ذخیره نمی‌کند و نمی‌فرستد.", "Inserts dictated text into the focused text box and reads selected text for voice commands. Never reads, stores, or sends other screen content."),
-                granted = status.accessibilityGranted,
-                buttonLabel = t("باز کردن دسترسی‌پذیری", "Open Accessibility"),
+                description = if (a11yNotConnected) {
+                    t("در تنظیمات فعال است ولی اندروید هنوز سرویس درج را وصل نکرده؛ درج کار نمی‌کند. «درج متن TipVoice» را یک بار خاموش و دوباره روشن کن تا وصل شود.", "Enabled in settings but Android has not bound the insertion service yet, so insertion cannot work. Toggle TipVoice Text Insertion off and on once to reconnect it.")
+                } else {
+                    t("متن دیکته‌شده را در کادر متنیِ فعال درج می‌کند و برای فرمان‌های صوتی، متن انتخاب‌شده را می‌خواند. هیچ محتوای دیگری از صفحه را نمی‌خواند، ذخیره نمی‌کند و نمی‌فرستد.", "Inserts dictated text into the focused text box and reads selected text for voice commands. Never reads, stores, or sends other screen content.")
+                },
+                granted = status.accessibilityConnected,
+                statusLabel = when (status.accessibilityState) {
+                    ir.tipstopnetwork.tipvoice.service.AccessibilityConnectionState.CONNECTED ->
+                        t("وصل است", "Connected")
+                    ir.tipstopnetwork.tipvoice.service.AccessibilityConnectionState.ENABLED_NOT_CONNECTED ->
+                        t("فعال ولی وصل نیست", "Enabled, not connected")
+                    ir.tipstopnetwork.tipvoice.service.AccessibilityConnectionState.DISABLED ->
+                        t("لازم است", "Needed")
+                },
+                buttonLabel = if (a11yNotConnected) {
+                    t("خاموش/روشن‌کردن درج متن", "Toggle Text Insertion off/on")
+                } else {
+                    t("باز کردن دسترسی‌پذیری", "Open Accessibility")
+                },
                 secondaryLabel = t("در Android 13+ مسدود شده؟", "Android 13+ blocked?"),
                 onSecondaryAction = { showRestrictedHelpDialog = true },
                 onAction = {
@@ -242,7 +272,7 @@ fun OnboardingScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            val coreReady = status.overlayGranted && status.accessibilityGranted && status.microphoneGranted
+            val coreReady = status.overlayGranted && status.accessibilityConnected && status.microphoneGranted
             Button(
                 onClick = onFinished,
                 modifier = Modifier.fillMaxWidth()
@@ -258,6 +288,7 @@ internal fun PermissionStepCard(
     title: String,
     description: String,
     granted: Boolean,
+    statusLabel: String? = null,
     buttonLabel: String,
     secondaryLabel: String? = null,
     onSecondaryAction: (() -> Unit)? = null,
@@ -300,7 +331,7 @@ internal fun PermissionStepCard(
                         )
                     }
                     Text(
-                        text = if (granted) t("فعال شده", "Granted") else t("لازم است", "Needed"),
+                        text = statusLabel ?: if (granted) t("فعال شده", "Granted") else t("لازم است", "Needed"),
                         style = MaterialTheme.typography.labelMedium,
                         color = accentColor
                     )

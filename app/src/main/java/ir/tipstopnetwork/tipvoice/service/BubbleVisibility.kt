@@ -74,6 +74,10 @@ object BubbleVisibility {
     ): Boolean {
         if (sessionHidden && isIdle) return false
         if (protectSensitive && sensitiveFocused && isIdle) return false
+        // Disconnected accessibility: keep the bubble visible as the recovery
+        // affordance (keyboard state is unknowable without the service), but
+        // tapping it must show the reconnect card, never start recording —
+        // that gate lives in FloatingBubbleService.startRecording (0.1.26).
         if (!autoHide || !accessibilityConnected) return true
         if (!isIdle) return true
         // Armin's rule: the bubble appears wherever a real keyboard is open AND an editable,

@@ -1,3 +1,31 @@
+## TipVoice 0.1.26 — accessibility enabled-but-not-connected (device)
+
+Immediate workaround on 0.1.25: Settings → Accessibility → TipVoice
+Text Insertion («درج متن TipVoice») toggle OFF then ON once, return to
+the text field, dictate again.
+
+1. Update to 0.1.26. Open TipVoice Settings: the bubble card must say
+   the insertion service is connected (or honestly say enabled-but-not-
+   connected with a «رفع اتصال درج» button). Copy the live log: header
+   shows accessibilityEnabled / accessibilityConnected /
+   accessibilityState separately.
+2. Dictate Persian «کی میای تقریباً» in Messages/Telegram: text inserts,
+   log `inserted=true`.
+3. Break it on purpose: force-stop TipVoice (or toggle accessibility
+   off/on quickly) so the setting stays enabled but the service is not
+   bound; tap the bubble. Recording must NOT start; a Persian recovery
+   card with «باز کردن تنظیمات دسترسی‌پذیری» appears and the log says
+   `start blocked: accessibility not connected`.
+4. Tap that button, toggle «درج متن TipVoice» off/on, return to the
+   same text field, tap the bubble and dictate: inserts normally.
+5. Pending: if a pending card exists while disconnected, it shows
+   «رفع اتصال درج», no repeated blocked_package log lines; after the
+   toggle and returning focus to the same app's field, the text
+   auto-inserts without tapping «درج دوباره».
+6. Manual Azerbaijani still works («آنا حالین نئجه‌دی، نه خبر؟»,
+   Perso-Arabic script); no automatic mode anywhere.
+Send said-vs-inserted plus the log; device proof only happens here.
+
 ## TipVoice 0.1.25 — manual Persian/Azerbaijani only (device)
 
 1. Update to 0.1.25. If the previous version was on automatic

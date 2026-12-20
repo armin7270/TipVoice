@@ -7,11 +7,48 @@ import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 
 /**
- * Whether TipVoice's accessibility service is turned on, according to the system.
- * This is the source of truth for Settings and onboarding: an in-process "connected"
- * flag can lag behind after a process start or a missed bind event.
+ * The three real states of TipVoice text insertion. "Enabled" (the system
+ * setting lists TipVoice) is NOT "connected" (Android has actually bound the
+ * service in this process and insertion can run). Device witness 0.1.25,
+ * 2026-12-20 23:29 Tehran: after the update the setting stayed enabled while
+ * the service was never re-bound (`AccessibilityService instance is null`),
+ * yet the header said accessibility=true and dictation ran, then failed to
+ * insert. Every status surface and the record-start gate must use this
+ * distinction; only [CONNECTED] may start dictation.
  */
+enum class AccessibilityConnectionState {
+    /** Not enabled in system settings at all. */
+    DISABLED,
+    /** Enabled in settings but Android has not bound the service: insertion is dead until toggled off/on. */
+    ENABLED_NOT_CONNECTED,
+    /** Service bound in this process: insertion can actually run. */
+    CONNECTED,
+}
+
+object AccessibilityConnectionPolicy {
+    fun state(enabledInSettings: Boolean, serviceConnected: Boolean): AccessibilityConnectionState = when {
+        serviceConnected -> AccessibilityConnectionState.CONNECTED
+        enabledInSettings -> AccessibilityConnectionState.ENABLED_NOT_CONNECTED
+        else -> AccessibilityConnectionState.DISABLED
+    }
+
+    /** Dictation may start only when insertion is really connected. */
+    fun canStartDictation(state: AccessibilityConnectionState): Boolean =
+        state == AccessibilityConnectionState.CONNECTED
+
+    /** True when the user must (re)enable / toggle TipVoice in accessibility settings. */
+    fun needsRecovery(state: AccessibilityConnectionState): Boolean =
+        state != AccessibilityConnectionState.CONNECTED
+}
+
 object AccessibilityStatus {
+
+    /** Full truth: system setting + live bind state of this process. */
+    fun state(context: Context): AccessibilityConnectionState =
+        AccessibilityConnectionPolicy.state(
+            enabledInSettings = isEnabled(context),
+            serviceConnected = TipVoiceAccessibilityService.isServiceConnected(),
+        )
 
     fun isEnabled(context: Context): Boolean {
         val want = ComponentName(context, TipVoiceAccessibilityService::class.java)

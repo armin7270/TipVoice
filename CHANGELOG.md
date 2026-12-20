@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.1.26 (2026-12-20)
+
+From Armin's 0.1.25 device log 2026-12-20 23:29 Tehran: ASR succeeded
+(85 and 89 chars) but nothing inserted — `AccessibilityService instance
+is null`, target capture skipped, pending auto-retry looping on
+`blocked_package` with targetPackage=null, while the log header claimed
+`accessibility=true`. Root: after the update Android kept TipVoice
+enabled in accessibility settings but never re-bound the service, and
+the app OR-ed "enabled in settings" with "actually connected"
+everywhere, so it claimed ready, showed the bubble, recorded, and only
+failed at insert time. Fix: a three-state truth (DISABLED /
+ENABLED_NOT_CONNECTED / CONNECTED) drives onboarding, Settings, the log
+header and the bubble; dictation starts only when the service is really
+bound, otherwise a Persian recovery card with a direct accessibility-
+settings button explains the off/on toggle instead of recording a take
+that cannot insert. Pending text waiting on a disconnected service
+keeps its card with a recovery button, consumes no attempts, does not
+expire while the user toggles, logs each skip reason once (no
+blocked_package spam), and auto-inserts on reconnect into the same
+target field (launcher/system UI/sensitive/unknown-target rules
+unchanged). Manual Persian default + Azerbaijani manual only, auto
+mode stays removed, no Istanbul path, no new sensitive permission.
+Device proof remains Armin's test.
+
 ## 0.1.25 (2026-12-20)
 
 Armin's decision after the 0.1.24 device log: automatic Persian/Azerbaijani

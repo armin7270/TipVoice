@@ -100,18 +100,24 @@ fun SettingsScreen(
     val bubbleRunning by FloatingBubbleService.isRunning.collectAsStateWithLifecycle()
     val a11yLive by TipVoiceAccessibilityService.isConnected.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
-    var a11yEnabled by remember { mutableStateOf(AccessibilityStatus.isEnabled(context) || a11yLive) }
+    // Enabled-in-settings is NOT connected (0.1.25 witness): keep both truths
+    // separate; only the live bind state may claim insertion works.
+    var a11yEnabled by remember { mutableStateOf(AccessibilityStatus.isEnabled(context)) }
     DisposableEffect(lifecycleOwner, a11yLive) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                a11yEnabled = AccessibilityStatus.isEnabled(context) || TipVoiceAccessibilityService.isConnected.value
+                a11yEnabled = AccessibilityStatus.isEnabled(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        a11yEnabled = AccessibilityStatus.isEnabled(context) || a11yLive
+        a11yEnabled = AccessibilityStatus.isEnabled(context)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    val a11yConnected = a11yEnabled
+    val a11yConnected = a11yLive
+    val a11yState = ir.tipstopnetwork.tipvoice.service.AccessibilityConnectionPolicy.state(
+        enabledInSettings = a11yEnabled,
+        serviceConnected = a11yConnected,
+    )
     val lastDebug by LastDictationDebugStore.lastDebug.collectAsStateWithLifecycle()
 
     var showPresetDialog by remember { mutableStateOf(false) }
@@ -878,10 +884,13 @@ fun SettingsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(t("حباب شناور دیکته", "Floating Dictation Bubble") + if (bubbleRunning) t(" · در حال اجرا", " · running") else t(" · متوقف", " · stopped"), style = MaterialTheme.typography.titleMedium)
                             Text(
-                                text = if (a11yConnected) {
-                                    t("برای دیکته روی حباب بزن؛ نگه‌داشتن حباب پروفایل را عوض می‌کند.", "Tap bubble to dictate; long-press bubble to switch profile.")
-                                } else {
-                                    t("دسترسی‌پذیری فعال نیست؛ از «مجوزها» فعالش کن.", "Accessibility not enabled — tap Permissions to set up.")
+                                text = when (a11yState) {
+                                    ir.tipstopnetwork.tipvoice.service.AccessibilityConnectionState.CONNECTED ->
+                                        t("سرویس درج وصل است؛ برای دیکته روی حباب بزن، نگه‌داشتن حباب زبان دستی را عوض می‌کند.", "Insertion service connected; tap bubble to dictate, long-press to switch manual language.")
+                                    ir.tipstopnetwork.tipvoice.service.AccessibilityConnectionState.ENABLED_NOT_CONNECTED ->
+                                        t("در تنظیمات فعال است ولی سرویس درج وصل نیست و درج کار نمی‌کند. «درج متن TipVoice» را یک بار خاموش و دوباره روشن کن.", "Enabled in settings but the insertion service is not connected, so insertion cannot work. Toggle TipVoice Text Insertion off and on once.")
+                                    ir.tipstopnetwork.tipvoice.service.AccessibilityConnectionState.DISABLED ->
+                                        t("دسترسی‌پذیری فعال نیست؛ از «مجوزها» فعالش کن.", "Accessibility not enabled — tap Permissions to set up.")
                                 },
                                 style = MaterialTheme.typography.bodySmall
                             )
@@ -894,6 +903,24 @@ fun SettingsScreen(
                                 else FloatingBubbleService.stop(context)
                             }
                         )
+                    }
+
+                    if (!a11yConnected) {
+                        Button(onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                                )
+                            }
+                        }) {
+                            Text(
+                                if (a11yEnabled) {
+                                    t("رفع اتصال درج: خاموش/روشن‌کردن TipVoice", "Fix insertion: toggle TipVoice off/on")
+                                } else {
+                                    t("فعال‌کردن درج متن TipVoice", "Enable TipVoice Text Insertion")
+                                }
+                            )
+                        }
                     }
 
                     Row(
@@ -1143,7 +1170,7 @@ fun SettingsScreen(
                 fun header() = buildString {
                     appendLine("TipVoice ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
                     appendLine("uiLanguage=${settings.uiLanguage} bubbleEnabled=${settings.bubbleEnabled} bubbleRunning=$bubbleRunning")
-                    appendLine("overlay=${perm.overlayGranted} accessibility=${perm.accessibilityGranted} mic=${perm.microphoneGranted} batteryExempt=${perm.batteryOptimizedExempt}")
+                    appendLine("overlay=${perm.overlayGranted} accessibilityEnabled=${perm.accessibilityEnabled} accessibilityConnected=${perm.accessibilityConnected} accessibilityState=${perm.accessibilityState} mic=${perm.microphoneGranted} batteryExempt=${perm.batteryOptimizedExempt}")
                     appendLine("profile=${active?.name.orEmpty()} engine=${active?.engine} pack=${active?.packId.orEmpty()} packStatus=${packState?.javaClass?.simpleName ?: "none"}")
                     appendLine("keyboardVisible=${TipVoiceAccessibilityService.isKeyboardVisible.value} sensitive=${TipVoiceAccessibilityService.isSensitiveFocused.value}")
                     lastDebug?.let { appendLine(it.formatForClipboard()) }

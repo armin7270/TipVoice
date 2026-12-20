@@ -28,6 +28,15 @@ data class PendingInsertState(
     val autoAttempts: Int = 0,
     val lastAutoAttemptAtMs: Long = 0L,
     val status: Status = Status.ACTIVE,
+    /**
+     * True when this text is waiting for the accessibility service to be
+     * re-bound (enabled in settings but not connected, 0.1.25 witness).
+     * While disconnected no attempt is consumed and the auto window does
+     * not expire the text: toggling the service off/on can take longer
+     * than [PendingInsertPolicy.AUTO_WINDOW_MS], and the text must still
+     * auto-insert on reconnect into its target field.
+     */
+    val awaitingAccessibilityReconnect: Boolean = false,
 ) {
     enum class Status { ACTIVE, DONE, DISMISSED }
 }
@@ -59,6 +68,8 @@ object PendingInsertPolicy {
         EXPIRED,
         /** Attempt cap reached; card remains for manual retry. */
         EXHAUSTED,
+        /** Accessibility service not bound: keep text, consume no attempt, wait for reconnect. */
+        WAIT_ACCESSIBILITY,
         /** Already inserted or dismissed by the user. */
         CLOSED,
     }
@@ -84,12 +95,20 @@ object PendingInsertPolicy {
         sensitiveFocused: Boolean,
         ownPackage: String,
         nowMs: Long,
+        accessibilityConnected: Boolean = true,
     ): Decision {
         if (state.status != PendingInsertState.Status.ACTIVE || state.text.isBlank()) {
             return Decision.CLOSED
         }
-        if (nowMs - state.createdAtMs > AUTO_WINDOW_MS) return Decision.EXPIRED
-        if (state.autoAttempts >= MAX_AUTO_ATTEMPTS) return Decision.EXHAUSTED
+        // Disconnected service (0.1.25): focusedPackage is null because the
+        // focus flows are dead, not because the user is on a launcher.
+        // Never report blocked_package, never consume an attempt, never
+        // expire while the user toggles the service off/on.
+        if (!accessibilityConnected) return Decision.WAIT_ACCESSIBILITY
+        if (!state.awaitingAccessibilityReconnect) {
+            if (nowMs - state.createdAtMs > AUTO_WINDOW_MS) return Decision.EXPIRED
+            if (state.autoAttempts >= MAX_AUTO_ATTEMPTS) return Decision.EXHAUSTED
+        }
         if (sensitiveFocused) return Decision.BLOCKED_SENSITIVE
         if (isBlockedPackage(focusedPackage, ownPackage)) return Decision.BLOCKED_PACKAGE
         // Same-package rule: auto-insert only where the dictation started.
@@ -120,4 +139,25 @@ object PendingInsertPolicy {
 
     fun onDismiss(state: PendingInsertState): PendingInsertState =
         state.copy(status = PendingInsertState.Status.DISMISSED)
+}
+
+/**
+ * Dedupes consecutive identical pending-skip log lines. The 0.1.25 log
+ * repeated `pending auto-retry skipped ... blocked_package` every round
+ * while the service was disconnected; one line per distinct state is
+ * enough diagnostics. A real attempt or a changed decision logs again.
+ */
+class PendingSkipLogGate {
+    private var lastKey: String? = null
+
+    /** True exactly when this skip reason should be logged now. */
+    fun shouldLog(key: String): Boolean {
+        if (key == lastKey) return false
+        lastKey = key
+        return true
+    }
+
+    fun reset() {
+        lastKey = null
+    }
 }

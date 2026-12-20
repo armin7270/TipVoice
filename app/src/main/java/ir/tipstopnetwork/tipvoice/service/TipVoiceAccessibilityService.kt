@@ -158,13 +158,16 @@ class TipVoiceAccessibilityService : AccessibilityService() {
         focusGrace.reset()
         cachedNode = null
         pinnedNode = null
-        if (instance === this) instance = null
-        _isConnected.value = false
-        _isKeyboardVisible.value = false
-        _isSensitiveFocused.value = false
-        _isEditableFocused.value = false
-        _focusedPackage.value = null
-        LiveLog.add("a11y", "accessibility disconnected")
+        val owned = instance === this
+        if (owned) instance = null
+        if (owned || instance == null) {
+            _isConnected.value = false
+            _isKeyboardVisible.value = false
+            _isSensitiveFocused.value = false
+            _isEditableFocused.value = false
+            _focusedPackage.value = null
+        }
+        LiveLog.add("a11y", "accessibility disconnected owned=$owned")
         return super.onUnbind(intent)
     }
 
@@ -175,12 +178,16 @@ class TipVoiceAccessibilityService : AccessibilityService() {
         focusRecheck = null
         focusGrace.reset()
         cachedNode = null
-        if (instance === this) instance = null
-        _isConnected.value = false
-        _isKeyboardVisible.value = false
-        _isSensitiveFocused.value = false
-        _isEditableFocused.value = false
-        _focusedPackage.value = null
+        pinnedNode = null
+        val owned = instance === this
+        if (owned) instance = null
+        if (owned || instance == null) {
+            _isConnected.value = false
+            _isKeyboardVisible.value = false
+            _isSensitiveFocused.value = false
+            _isEditableFocused.value = false
+            _focusedPackage.value = null
+        }
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -944,11 +951,19 @@ class TipVoiceAccessibilityService : AccessibilityService() {
         @Volatile
         var protectSensitive: Boolean = true
 
+        /**
+         * Live insertion truth: a bound instance exists in THIS process.
+         * The system setting being enabled is not enough (0.1.25 witness:
+         * enabled=true, instance=null, every insert failed). Gates and
+         * status surfaces must use this, never the setting alone.
+         */
+        fun isServiceConnected(): Boolean = instance != null && _isConnected.value
+
         suspend fun insertText(text: String): InsertionOutcome {
             val service = instance ?: return InsertionOutcome(
                 inserted = false,
                 copiedToClipboard = false,
-                failureReason = "Accessibility service not connected; enable TipVoice Text Insertion.",
+                failureReason = "Accessibility service enabled but not connected; toggle TipVoice off/on in accessibility settings.",
                 nodeInfo = FocusedNodeDebugInfo(
                     insertionPath = PATH_FAILED,
                     failureReason = "AccessibilityService instance is null"

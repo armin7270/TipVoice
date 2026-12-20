@@ -2,6 +2,7 @@
 package ir.tipstopnetwork.tipvoice
 
 import ir.tipstopnetwork.tipvoice.text.PendingInsertPolicy
+import ir.tipstopnetwork.tipvoice.text.PendingSkipLogGate
 import ir.tipstopnetwork.tipvoice.text.PendingInsertState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -25,7 +26,8 @@ class PendingInsertTest {
         editable: Boolean = true,
         sensitive: Boolean = false,
         now: Long = 60_000L,
-    ) = PendingInsertPolicy.decide(s, focused, editable, sensitive, own, now)
+        connected: Boolean = true,
+    ) = PendingInsertPolicy.decide(s, focused, editable, sensitive, own, now, connected)
 
     @Test fun focusReturnToTargetPackageRetries() {
         // The 0.1.15 witness: user came back to Messages, nothing retried.
@@ -85,6 +87,58 @@ class PendingInsertTest {
             PendingInsertPolicy.Decision.EXPIRED,
             decide(state(), now = 1_000L + PendingInsertPolicy.AUTO_WINDOW_MS + 1),
         )
+    }
+
+    @Test fun disconnectedServiceWaitsWithoutBlockedPackageOrAttempt() {
+        // 0.1.25 witness: focusedPackage=null because the service was dead,
+        // and every round logged blocked_package. Now it waits explicitly.
+        val s = state().copy(awaitingAccessibilityReconnect = true)
+        assertEquals(
+            PendingInsertPolicy.Decision.WAIT_ACCESSIBILITY,
+            decide(s, focused = null, editable = false, connected = false),
+        )
+        // Even past the auto window, disconnected waiting never expires.
+        assertEquals(
+            PendingInsertPolicy.Decision.WAIT_ACCESSIBILITY,
+            decide(
+                s, focused = null, editable = false, connected = false,
+                now = 1_000L + PendingInsertPolicy.AUTO_WINDOW_MS + 60_000L,
+            ),
+        )
+        assertEquals(0, s.autoAttempts)
+        assertEquals(PendingInsertState.Status.ACTIVE, s.status)
+    }
+
+    @Test fun reconnectRetriesIntoSameTargetEvenAfterLongToggle() {
+        val s = state().copy(awaitingAccessibilityReconnect = true)
+        assertEquals(
+            PendingInsertPolicy.Decision.RETRY,
+            decide(s, now = 1_000L + PendingInsertPolicy.AUTO_WINDOW_MS + 60_000L),
+        )
+        // Safety blocks still win after reconnect.
+        assertEquals(
+            PendingInsertPolicy.Decision.BLOCKED_PACKAGE,
+            decide(s, focused = "com.miui.home"),
+        )
+        assertEquals(
+            PendingInsertPolicy.Decision.BLOCKED_SENSITIVE,
+            decide(s, sensitive = true),
+        )
+        // Unknown target still waits for the manual card tap after reconnect.
+        assertEquals(
+            PendingInsertPolicy.Decision.WAIT_TARGET_PACKAGE,
+            decide(state(target = null).copy(awaitingAccessibilityReconnect = true)),
+        )
+    }
+
+    @Test fun skipLogGateDedupesConsecutiveSpam() {
+        val gate = PendingSkipLogGate()
+        assertTrue(gate.shouldLog("immediate:WAIT_ACCESSIBILITY:1:0"))
+        assertFalse(gate.shouldLog("immediate:WAIT_ACCESSIBILITY:1:0"))
+        assertFalse(gate.shouldLog("immediate:WAIT_ACCESSIBILITY:1:0"))
+        assertTrue(gate.shouldLog("a11y-reconnected:WAIT_EDITABLE:1:0"))
+        gate.reset()
+        assertTrue(gate.shouldLog("a11y-reconnected:WAIT_EDITABLE:1:0"))
     }
 
     @Test fun stateTransitions() {

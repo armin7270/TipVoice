@@ -109,6 +109,9 @@ class FloatingBubbleService : Service() {
     @Volatile private var pendingState: ir.tipstopnetwork.tipvoice.text.PendingInsertState? = null
     @Volatile private var pendingRetryInFlight = false
     private var pendingRetryJob: kotlinx.coroutines.Job? = null
+    private val pendingSkipLogGate = ir.tipstopnetwork.tipvoice.text.PendingSkipLogGate()
+    private var recoveryCardView: View? = null
+    private var prevA11yConnected: Boolean? = null
 
     // Temporary hide for this keyboard session only (drag onto the ✕); never the permanent setting.
     private val sessionHide = BubbleSessionHide()
@@ -187,6 +190,7 @@ class FloatingBubbleService : Service() {
             audioRecorder.stopAndGetPcm()
         }
         dismissProfilePicker()
+        dismissRecoveryCard()
         dismissPendingCard()
         removeBubbleOverlay()
         serviceScope.cancel()
@@ -687,6 +691,26 @@ class FloatingBubbleService : Service() {
                             "autoHide=${settings.autoHideBubble} sessionHidden=${sessionHide.hidden}"
                     )
                 }
+                // Accessibility reconnect (0.1.26): refresh truth surfaces and
+                // retry pending text that was waiting for the re-bind. The
+                // focus flows update right after, and maybeRetryPendingOnFocus
+                // below runs on those emissions too.
+                val wasA11yConnected = prevA11yConnected
+                prevA11yConnected = snap.a11yConnected
+                if (wasA11yConnected == false && snap.a11yConnected) {
+                    LiveLog.add(
+                        "a11y",
+                        "accessibility reconnected pendingChars=${pendingText.length}"
+                    )
+                    dismissRecoveryCard()
+                    pendingSkipLogGate.reset()
+                    if (pendingState != null && snap.bubbleState == BubbleState.IDLE) {
+                        // Rebuild the card without the recovery action, then try.
+                        val state = pendingState
+                        if (state != null) showPendingCard(state.text, state.targetPackage)
+                        serviceScope.launch { attemptPendingAutoInsert(reason = "a11y-reconnected") }
+                    }
+                }
                 // Pending insert (0.1.17): focus/keyboard returning to the package
                 // the dictation started in retries automatically — the 0.1.15
                 // witness sat on the card after the user came back to Messages.
@@ -784,6 +808,20 @@ class FloatingBubbleService : Service() {
     }
 
     private fun startRecording() {
+        // Record-start gate (0.1.26, 0.1.25 witness): enabled-in-settings is
+        // not connected. Never silently record a take that cannot insert;
+        // show the recovery card with a direct settings button instead.
+        if (!TipVoiceAccessibilityService.isServiceConnected()) {
+            val state = AccessibilityStatus.state(this)
+            LiveLog.add(
+                "dictation",
+                "start blocked: accessibility not connected state=$state " +
+                    "pendingChars=${pendingText.length}"
+            )
+            bubbleView?.flash(BubbleView.Visual.ERROR)
+            showAccessibilityRecoveryCard()
+            return
+        }
         autoGate.noteManualStart()
         serviceScope.launch {
             val settings = (application as TipVoiceApp).settingsRepository.getSettings()
@@ -1131,6 +1169,106 @@ class FloatingBubbleService : Service() {
         controlsView = null
     }
 
+    /** Opens system accessibility settings where TipVoice is toggled off/on. */
+    private fun openAccessibilitySettings() {
+        LiveLog.add("a11y", "open accessibility settings for reconnect")
+        runCatching {
+            startActivity(
+                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }.onFailure {
+            showToast("تنظیمات دسترسی‌پذیری باز نشد؛ دستی از تنظیمات گوشی بازش کن.")
+        }
+    }
+
+    /**
+     * Recovery card for enabled-but-not-connected insertion (0.1.25 witness):
+     * plain Persian explanation plus a direct button to accessibility
+     * settings. Shown instead of recording a take that cannot insert.
+     */
+    private fun showAccessibilityRecoveryCard() {
+        if (recoveryCardView != null) return
+        val wm = windowManager ?: run {
+            showToast("سرویس درج وصل نیست؛ «درج متن TipVoice» را در دسترسی‌پذیری خاموش و روشن کن.")
+            return
+        }
+        val density = resources.displayMetrics.density
+        val night = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val hd = if (night) HdColors.Dark else HdColors.Light
+        val pad = (14 * density).toInt()
+        val enabled = AccessibilityStatus.isEnabled(this)
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 20 * density
+                setColor(hd.chrome.toArgb())
+                setStroke((1 * density).toInt(), hd.glassBorderTop.toArgb())
+            }
+            elevation = 12 * density
+            setPadding(pad, pad, pad, pad)
+        }
+        card.addView(TextView(this).apply {
+            text = if (enabled) {
+                "سرویس درج وصل نیست؛ ضبط شروع نشد تا متن گم نشود. «درج متن TipVoice» در تنظیمات فعال است ولی اندروید وصلش نکرده؛ یک بار خاموش و دوباره روشنش کن، بعد برگرد همین‌جا و روی فیلد متن بزن."
+            } else {
+                "سرویس درج فعال نیست؛ ضبط شروع نشد تا متن گم نشود. «درج متن TipVoice» را در دسترسی‌پذیری فعال کن، بعد برگرد همین‌جا و روی فیلد متن بزن."
+            }
+            setTextColor(hd.textPrimary.toArgb())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setPadding(0, 0, 0, (10 * density).toInt())
+        })
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun actionButton(label: String, primary: Boolean, onClick: () -> Unit) = TextView(this).apply {
+            this.text = label
+            gravity = Gravity.CENTER
+            setTextColor(if (primary) hd.onAccent.toArgb() else hd.textPrimary.toArgb())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 14 * density
+                setColor(if (primary) hd.accent.toArgb() else hd.surfaceHigh.toArgb())
+            }
+            setPadding((16 * density).toInt(), (10 * density).toInt(), (16 * density).toInt(), (10 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = (8 * density).toInt() }
+            setOnClickListener { onClick() }
+        }
+        row.addView(actionButton("باز کردن تنظیمات دسترسی‌پذیری", primary = true) {
+            openAccessibilitySettings()
+        })
+        row.addView(actionButton("بستن", primary = false) { dismissRecoveryCard() })
+        card.addView(row)
+        val cardWidth = minOf(
+            (340 * density).toInt(),
+            resources.displayMetrics.widthPixels - (32 * density).toInt()
+        ).coerceAtLeast((220 * density).toInt())
+        val params = WindowManager.LayoutParams(
+            cardWidth,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = (120 * density).toInt()
+        }
+        recoveryCardView = card
+        runCatching { wm.addView(card, params) }.onFailure { recoveryCardView = null }
+        LiveLog.add("a11y", "recovery card shown enabled=$enabled connected=false")
+    }
+
+    private fun dismissRecoveryCard() {
+        val view = recoveryCardView ?: return
+        runCatching { windowManager?.removeView(view) }
+        recoveryCardView = null
+    }
+
     /**
      * Card holding dictated text whose automatic insert failed, with «درج دوباره» and «کپی متن».
      * The text itself is shown only here (the user's own dictation); it never goes to the log.
@@ -1145,12 +1283,21 @@ class FloatingBubbleService : Service() {
         } else {
             newText
         }
+        val a11yConnected = TipVoiceAccessibilityService.isServiceConnected()
+        val sameText = previous != null && text == previous.text
         dismissPendingCard()
         pendingText = text
         pendingState = ir.tipstopnetwork.tipvoice.text.PendingInsertState(
             text = text,
             targetPackage = targetPackage ?: previous?.targetPackage,
-            createdAtMs = android.os.SystemClock.elapsedRealtime(),
+            // Rebuilding the same card (e.g. after reconnect) must not reset
+            // the attempt budget or lose the waiting-for-reconnect mark.
+            createdAtMs = if (sameText) previous!!.createdAtMs
+                else android.os.SystemClock.elapsedRealtime(),
+            autoAttempts = if (sameText) previous!!.autoAttempts else 0,
+            lastAutoAttemptAtMs = if (sameText) previous!!.lastAutoAttemptAtMs else 0L,
+            awaitingAccessibilityReconnect = !a11yConnected ||
+                (previous?.awaitingAccessibilityReconnect == true),
         )
         val wm = windowManager ?: return
         val density = resources.displayMetrics.density
@@ -1172,7 +1319,11 @@ class FloatingBubbleService : Service() {
             setPadding(pad, pad, pad, pad)
         }
         card.addView(TextView(this).apply {
-            this.text = "درج نشد؛ متن گم نشده است:"
+            this.text = if (a11yConnected) {
+                "درج نشد؛ متن گم نشده است:"
+            } else {
+                "سرویس درج وصل نیست؛ متن گم نشده و همین‌جا می‌ماند. «درج متن TipVoice» را در دسترسی‌پذیری یک بار خاموش و روشن کن، بعد برگرد روی فیلد متن؛ متن خودش درج می‌شود:"
+            }
             setTextColor(hd.textSecondary.toArgb())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
         })
@@ -1202,7 +1353,17 @@ class FloatingBubbleService : Service() {
             ).apply { marginEnd = (8 * density).toInt() }
             setOnClickListener { onClick() }
         }
-        row.addView(actionButton("درج دوباره", primary = true) { retryPendingInsert() })
+        if (!a11yConnected) {
+            val recoveryRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, 0, 0, (8 * density).toInt())
+            }
+            recoveryRow.addView(actionButton("رفع اتصال درج: خاموش/روشن‌کردن TipVoice", primary = true) {
+                openAccessibilitySettings()
+            })
+            card.addView(recoveryRow)
+        }
+        row.addView(actionButton("درج دوباره", primary = a11yConnected) { retryPendingInsert() })
         row.addView(actionButton("کپی متن", primary = false) {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             clipboard?.setPrimaryClip(ClipData.newPlainText("TipVoice dictation", pendingText))
@@ -1228,8 +1389,14 @@ class FloatingBubbleService : Service() {
         }
         pendingCardView = card
         runCatching { wm.addView(card, params) }.onFailure { pendingCardView = null }
-        LiveLog.add("insert", "pending card shown chars=${text.length} targetPackage=${pendingState?.targetPackage}")
-        schedulePendingAutoRetry(text)
+        LiveLog.add(
+            "insert",
+            "pending card shown chars=${text.length} targetPackage=${pendingState?.targetPackage} " +
+                "a11yConnected=$a11yConnected awaitingReconnect=${pendingState?.awaitingAccessibilityReconnect}"
+        )
+        // While disconnected, immediate rounds can only fail and spam the
+        // log (0.1.25 witness); reconnect/focus-return drives the retry.
+        if (a11yConnected) schedulePendingAutoRetry(text)
     }
 
     /**
@@ -1261,6 +1428,7 @@ class FloatingBubbleService : Service() {
             sensitiveFocused = sensitiveFocused,
             ownPackage = packageName,
             nowMs = android.os.SystemClock.elapsedRealtime(),
+            accessibilityConnected = TipVoiceAccessibilityService.isServiceConnected(),
         )
         if (decision != ir.tipstopnetwork.tipvoice.text.PendingInsertPolicy.Decision.RETRY) return
         serviceScope.launch { attemptPendingAutoInsert(reason = "focus-return") }
@@ -1277,15 +1445,21 @@ class FloatingBubbleService : Service() {
             sensitiveFocused = TipVoiceAccessibilityService.isSensitiveFocused.value,
             ownPackage = packageName,
             nowMs = android.os.SystemClock.elapsedRealtime(),
+            accessibilityConnected = TipVoiceAccessibilityService.isServiceConnected(),
         )
         if (decision != ir.tipstopnetwork.tipvoice.text.PendingInsertPolicy.Decision.RETRY) {
-            LiveLog.add(
-                "insert",
-                "pending auto-retry skipped reason=$reason decision=${decision.name.lowercase()} " +
-                    "attempts=${state.autoAttempts} chars=${state.text.length}"
-            )
+            val key = "$reason:${decision.name}:${state.createdAtMs}:${state.autoAttempts}"
+            if (pendingSkipLogGate.shouldLog(key)) {
+                LiveLog.add(
+                    "insert",
+                    "pending auto-retry skipped reason=$reason decision=${decision.name.lowercase()} " +
+                        "attempts=${state.autoAttempts} chars=${state.text.length} " +
+                        "a11yConnected=${TipVoiceAccessibilityService.isServiceConnected()}"
+                )
+            }
             return false
         }
+        pendingSkipLogGate.reset()
         pendingRetryInFlight = true
         try {
             TipVoiceAccessibilityService.captureTarget("pending-auto-retry")
@@ -1324,6 +1498,17 @@ class FloatingBubbleService : Service() {
     private fun retryPendingInsert() {
         val text = pendingText
         if (text.isBlank() || pendingRetryInFlight) return
+        if (!TipVoiceAccessibilityService.isServiceConnected()) {
+            // Manual tap while disconnected must not burn attempts or spam:
+            // keep the text and send the user to the toggle that fixes it.
+            LiveLog.add(
+                "insert",
+                "pending manual retry blocked reason=wait_accessibility chars=${text.length}"
+            )
+            showToast("سرویس درج وصل نیست؛ «درج متن TipVoice» را خاموش و روشن کن، متن همین‌جا می‌ماند.")
+            openAccessibilitySettings()
+            return
+        }
         // Manual tap = the user's confirmation, also for a different app than
         // the original target. Launcher/system UI still never receives it.
         val focusedPackage = TipVoiceAccessibilityService.focusedPackage.value
@@ -1563,7 +1748,10 @@ class FloatingBubbleService : Service() {
                 return false
             }
             if (_isRunning.value) return true
-            LiveLog.add("bubble", "auto-start ($reason)")
+            LiveLog.add(
+                "bubble",
+                "auto-start ($reason) accessibilityState=${AccessibilityStatus.state(context)}"
+            )
             return runCatching { start(context); true }
                 .onFailure { LiveLog.add("bubble", "auto-start failed ($reason): ${it.javaClass.simpleName}") }
                 .getOrDefault(false)
