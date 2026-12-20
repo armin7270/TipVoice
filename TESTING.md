@@ -1,3 +1,14 @@
+## TipVoice 0.1.24 — short auto-mode language decision (device)
+
+1. Update to 0.1.24, automatic فارسی/آذربایجانی, both packs.
+2. After an Azerbaijani take, dictate short Persian «کی میای تقریباً» —
+   must insert Persian, log `auto-lang ... winner=fa` with fa `lex=`
+   clearly above az `lex=`.
+3. Mirror: after Persian, short Azerbaijani «آنا حالین نئجه‌دی، نه خبر؟»
+   three times — must stay Azerbaijani.
+4. Long Azerbaijani take (~15 s) and one mixed Persian+Azerbaijani take.
+   Send said-vs-inserted plus the log; real accuracy only proven here.
+
 ## TipVoice 0.1.23 — language-decision architecture fix (device)
 
 1. Update to 0.1.23, automatic فارسی/آذربایجانی, both packs. Dictate a long

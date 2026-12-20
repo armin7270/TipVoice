@@ -46,6 +46,8 @@ object AutoLanguageChoice {
         val signs: Double,
         /** Relative-coverage adjustment vs the other decode (0.1.17); 0 when comparable. */
         val relativeCoverage: Double = 0.0,
+        /** Lexical plausibility of this decode in its own language (0.1.24). */
+        val plausibility: Double = 0.0,
     )
 
     data class Decision(val winner: Scored, val loser: Scored, val margin: Double, val usedPrior: Boolean)
@@ -80,7 +82,15 @@ object AutoLanguageChoice {
         // Conservative margin: a near-tie keeps the prior language; wider on
         // short takes, where the scores are noisiest (0.1.20 witness).
         val margin = if (isShort(speechMs, fa, az)) SHORT_MARGIN else MARGIN
-        if (gap < margin && loser.attempt.code == prior && winner.attempt.code != prior) {
+        // 0.1.24: the prior never rescues a lexically implausible decode.
+        // Armin's 2026-12-20 20:24 auto-mode witness: Persian «کی میای
+        // تقریباً» with prior=az inserted «کئینییک تخریبن.» twice — the fa
+        // decode was three real Persian words, the az decode nonsense, yet
+        // raw az logp + short prior + margin rescue buried it. When the
+        // winner is decisively more plausible in its own language than the
+        // prior side, the margin rule does not apply.
+        val lexGap = winner.plausibility - loser.plausibility
+        if (gap < margin && lexGap < 1.0 && loser.attempt.code == prior && winner.attempt.code != prior) {
             return Decision(loser, winner, gap, usedPrior = true)
         }
         return Decision(winner, loser, gap, usedPrior = false)
@@ -133,14 +143,15 @@ object AutoLanguageChoice {
             }
         }
         val signs = linguisticSigns(attempt)
+        val plausibility = lexicalPlausibility(attempt, speechMs)
         val damagePenalty = (attempt.damage / 250.0).coerceAtMost(3.0)
         val total = 1.6 * calibratedMeanLp +
             LP_PER_SEC_WEIGHT * logpPerSecond.coerceIn(-30.0, 0.0) +
-            coverage + signs - damagePenalty +
+            coverage + signs + plausibility - damagePenalty +
             if (attempt.code == prior) {
                 if (speechMs in 1..SHORT_SPEECH_MS) SHORT_PRIOR_BONUS else PRIOR_BONUS
             } else 0.0
-        return Scored(attempt, total, meanLogp, logpPerSecond, coverage, signs)
+        return Scored(attempt, total, meanLogp, logpPerSecond, coverage, signs, plausibility = plausibility)
     }
 
     /**
@@ -168,6 +179,54 @@ object AutoLanguageChoice {
     private fun wordCountOf(attempt: Attempt): Int =
         if (attempt.wordCount > 0) attempt.wordCount
         else attempt.text.split(Regex("\\s+")).count { it.isNotBlank() }
+
+    /**
+     * Lexical plausibility (0.1.24): how much of this decode is real words /
+     * real morphology of ITS OWN language. Signs above only rewarded known
+     * words; a nonsense decode paid nothing for unknown words, so on short
+     * takes raw cross-pack logp (biased, see calibration) plus the short
+     * prior beat a clean decode in the other language (20:24 witness in
+     * [choose]). Unknown-token ratio is therefore penalised and known-token
+     * ratio rewarded, full weight on short takes where logp is noisiest and
+     * reduced weight on long takes where names/loanwords are legitimate.
+     * Azerbaijani words inside an fa decode count as unknown for fa (the fa
+     * pack spelling Azerbaijani Persian-style), and vice versa.
+     */
+    fun lexicalPlausibility(attempt: Attempt, speechMs: Long): Double {
+        // Remove ZWNJ BEFORE splitting, else می‌روم fragments into می+روم
+        // and every Persian verb looks half-unknown.
+        val tokens = attempt.text.lowercase().replace("‌", "")
+            .split(Regex("[^\\p{L}]+")).filter { it.isNotBlank() }
+        if (tokens.isEmpty()) return -1.5
+        val known = tokens.count { isKnownWord(attempt.code, it) }
+        val ratio = known.toDouble() / tokens.size
+        // Only extreme ratios are decisive evidence: a fully-known decode
+        // vs a fully-unknown (nonsense) one. Mid ratios are normal
+        // dictionary coverage of a small wordlist (names, loanwords,
+        // everyday words not listed) and must stay weak, or long genuine
+        // takes flip on vocabulary gaps — CI witnesses proved that.
+        val raw = when {
+            ratio >= 0.99 -> 0.9
+            ratio <= 0.01 -> -1.5
+            else -> (ratio - 0.5) * 0.6
+        }
+        val weight = if (speechMs in 1..SHORT_SPEECH_MS) 1.0 else 0.45
+        return raw * weight
+    }
+
+    private fun isKnownWord(code: String, token: String): Boolean {
+        if (token.any { it.isDigit() }) return true
+        return if (code == "az") {
+            token in AZ_WORDS || token in AZ_PERSO_WORDS ||
+                AZ_SUFFIXES.any { token.length >= it.length + 3 && token.endsWith(it) }
+        } else {
+            token in FA_WORDS_NORMALIZED ||
+                token.startsWith("می") || token.startsWith("نمی") ||
+                FA_SUFFIXES.any { token.length >= it.length + 3 && token.endsWith(it) }
+        }
+    }
+
+    private val FA_SUFFIXES = listOf("ها", "های", "است", "بود", "شد", "ام", "ای", "اند")
 
     /**
      * Script/lexicon signs, bounded so they can tip a close call but never override a
@@ -241,13 +300,13 @@ object AutoLanguageChoice {
         "xəbər", "danışıram", "danışırsan", "sənə", "mənə", "təzə",
         // Regional Tabriz/Urmia Azerbaijani (0.1.21), not Istanbul, not Baku-only.
         "nəzərin", "qəşəng", "işləyir", "klaviatura", "nənə", "anam", "evdə",
-        "çox", "az", "yaxşı", "pis", "evə", "evdə", "işə", "işdə", "sabah", "bu gün",
+        "çox", "az", "yaxşı", "pis", "evə", "evdə", "işə", "işdə", "sabah", "bu gün", "gün", "kitab",
         "dünən", "axşam", "səhər", "uşaq", "adam", "qadın", "kişi", "pul", "maşın",
     )
     private val AZ_SUFFIXES = listOf(
         "lər", "lar", "dir", "dır", "dur", "dür", "miş", "mış", "muş", "müş",
         "əcək", "acaq", "irsən", "irəm", "irsiz", "irik", "dən", "dan", "nin", "nın",
-        "sən", "san", "ıram", "irəm",
+        "sən", "san", "ıram", "irəm", "uram", "yuram", "əcəyəm",
     )
 
     // Azerbaijani words as written in Perso-Arabic script in Iran. In an fa
@@ -262,10 +321,15 @@ object AutoLanguageChoice {
     private val FA_WORDS = setOf(
         "من", "تو", "او", "ما", "شما", "آنها", "این", "آن", "و", "که", "را", "به", "از",
         "در", "با", "برای", "می‌کنم", "می‌کنی", "می‌کند", "می‌روم", "می‌رود", "می‌آیم",
-        "می‌آید", "می‌خواهم", "نیست", "هست", "چطور", "چه", "کجا", "کی", "الان", "بعد",
+        "می‌آید", "می‌خواهم", "نیست", "هست", "است", "بود", "شد", "چطور", "چه", "کجا", "کی", "الان", "بعد",
         "خیلی", "کم", "خوب", "بد", "خانه", "کار", "فردا", "امروز", "دیروز", "شب", "صبح",
         "بچه", "مرد", "زن", "پول", "ماشین", "لطفاً", "ممنون", "بله", "نه",
+        // Everyday short-sentence Persian (0.1.24 witness «کی میای تقریباً»).
+        "میای", "می‌آیی", "تقریباً", "تقریبا", "میشه", "نمیشه", "کجایی", "چطوری",
+        "کتاب", "می‌خوانم", "می‌خونم", "می‌خورم", "می‌گم", "می‌گویم", "دارم", "داری",
+        "خب", "صحبت", "جدید", "نسخه", "باهات", "خبر",
     )
+    private val FA_WORDS_NORMALIZED = FA_WORDS.map { it.replace("‌", "") }.toSet()
     private val EN_WORDS = setOf(
         "the", "and", "you", "that", "with", "for", "this", "have", "are", "not",
         "what", "when", "where", "how", "please", "thank", "thanks", "hello", "yes",
@@ -276,7 +340,7 @@ object AutoLanguageChoice {
         fun fmt(s: Scored) = "${s.attempt.code} score=${"%.3f".format(s.score)} " +
             "meanLp=${"%.3f".format(s.meanLogp)} lpPerSec=${"%.2f".format(s.logpPerSecond)} " +
             "tokens=${s.attempt.tokenCount} words=${s.attempt.wordCount} " +
-            "damage=${s.attempt.damage} signs=${"%.2f".format(s.signs)} cov=${"%.2f".format(s.coverage)} " +
+            "damage=${s.attempt.damage} signs=${"%.2f".format(s.signs)} lex=${"%.2f".format(s.plausibility)} cov=${"%.2f".format(s.coverage)} " +
             "relCov=${"%.2f".format(s.relativeCoverage)}"
         val a = if (decision.winner.attempt.code == "fa") decision.winner else decision.loser
         val b = if (a === decision.winner) decision.loser else decision.winner
