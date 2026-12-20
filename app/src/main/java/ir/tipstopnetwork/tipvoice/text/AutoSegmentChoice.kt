@@ -60,7 +60,11 @@ object AutoSegmentChoice {
                 prev == null && next != null -> next
                 else -> null // neighbours disagree: a real switch point, keep own winner
             }
-            if (neighbour == null || neighbour == seg.winnerCode) seg
+            // Never smooth onto a blank side: blank is decisive evidence the
+            // forced language did not match this segment (0.1.23).
+            if (neighbour == null || neighbour == seg.winnerCode ||
+                seg.decision.loser.attempt.text.isBlank()
+            ) seg
             else SegmentDecision(
                 i,
                 AutoLanguageChoice.Decision(

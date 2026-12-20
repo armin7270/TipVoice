@@ -122,6 +122,30 @@ class SpeculativeDecodeTest {
         assertEquals(null, SpeculativeSegments.merge(emptyList()))
     }
 
+    @Test fun blankSegmentDoesNotPoisonMergedLogp() {
+        // 2026-12-20 19:59 witness: first az segment blank (tokens=0,
+        // logpSum=null) poisoned the merged az attempt to logpSum=null and
+        // fa won a 17 s Azerbaijani take on fake scorer defaults. A blank
+        // segment contributes zero; the real segments' score survives.
+        val blank = segment("", 0, 37_600, words = 0, tokens = 0, logp = 0.0)
+            .copy(
+                result = SttResult.Success(
+                    text = "", latencyMs = 100, detectedLanguage = "az",
+                    logpSum = null, tokenCount = 0, wordCount = 0, audioMs = 2_350,
+                ),
+            )
+        val merged = SpeculativeSegments.merge(
+            listOf(
+                blank,
+                segment("sən halın necədir", 37_600, 125_600, words = 3, tokens = 12, logp = -6.0),
+            )
+        )
+        assertTrue(merged != null)
+        val result = merged!!.result as SttResult.Success
+        assertEquals(-6.0, result.logpSum!!, 0.001)
+        assertEquals(12, result.tokenCount)
+    }
+
     @Test fun mergeTextOverlapRules() {
         assertEquals("a b c d", SpeculativeSegments.mergeText("a b c", "c d"))
         assertEquals("a b c d", SpeculativeSegments.mergeText("a b", "c d"))

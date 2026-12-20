@@ -331,12 +331,23 @@ class DictationPipeline(
         )
         val winnerProfile = if (decision.winner.attempt.code == "az") azProfile else faProfile
         val winnerRaw = if (decision.winner.attempt.code == "az") azSuccess.text else faSuccess.text
-        return finish(
+        val finished = finish(
             raw = winnerRaw, profile = winnerProfile, secrets = secretsFor(winnerProfile.id),
             settings = settings, selectedTextForCommand = selectedTextForCommand,
             appPackage = appPackage, latencyMs = System.currentTimeMillis() - started,
             scriptPure = true,
         )
+        // 0.1.23: a narrow whole-take win must not flip the prior and cascade
+        // into the next takes (19:59 witness: fa won the long az take, prior
+        // flipped to fa, following takes started from the wrong prior).
+        // Insert the winner text; flip the prior only on a clear margin.
+        return if (finished is PipelineResult.Success &&
+            decision.winner.attempt.code != prior && decision.margin < 0.6
+        ) {
+            finished.copy(detectedLanguageCode = prior)
+        } else {
+            finished
+        }
     }
 
     /**
@@ -358,27 +369,42 @@ class DictationPipeline(
         azProfile: ServerProfile,
         recordedMs: Long,
     ): PipelineResult? {
-        if (segments.size < 4) return null
+        fun reject(reason: String): PipelineResult? {
+            // Numeric-only: why the segment path fell back to whole-take.
+            // Silent fallback hid the 0.1.22 mixing root for a full version.
+            ir.tipstopnetwork.tipvoice.data.LiveLog.add(
+                "asr", "auto-seg rejected reason=$reason attempts=${segments.size}"
+            )
+            return null
+        }
+        if (segments.size < 4) return reject("few-attempts")
         val groups = segments.groupBy { it.coveredFromSample to it.coveredToSample }
             .entries.sortedBy { it.key.first }
-        if (groups.size < 2) return null
+        if (groups.size < 2) return reject("few-groups")
         // Coverage: starts at the take's beginning, no gaps (the tail segment
         // may overlap the previous one), reaches near the end of the take.
-        if (groups.first().key.first > 16_000) return null
+        if (groups.first().key.first > 16_000) return reject("head-gap")
         for (i in 1 until groups.size) {
-            if (groups[i].key.first > groups[i - 1].key.second) return null
+            if (groups[i].key.first > groups[i - 1].key.second) return reject("coverage-gap")
         }
-        if (recordedMs > 0 && groups.last().key.second / 16L < recordedMs - 800) return null
+        if (recordedMs > 0 && groups.last().key.second / 16L < recordedMs - 800) {
+            return reject("tail-gap")
+        }
         val inputs = mutableListOf<AutoSegmentChoice.SegmentInput>()
         val rawBySegment = mutableListOf<Pair<String, String>>() // fa raw, az raw
         for ((range, attempts) in groups) {
             val fa = attempts.firstOrNull { it.code == "fa" }?.result as? SttResult.Success
             val az = attempts.firstOrNull { it.code == "az" }?.result as? SttResult.Success
-            if (fa == null || az == null) return null
-            // 0.1.20: an empty side in any segment doubts the whole segment
-            // path — fall through to the whole-take choice, which retries
-            // that pack whole on the trimmed audio instead of scoring empty.
-            if (fa.text.isBlank() || az.text.isBlank()) return null
+            if (fa == null || az == null) return reject("segment-error")
+            // 0.1.23 root fix: a blank side in a segment is DECISIVE evidence
+            // for the other language in that segment (forced-language blank
+            // on mismatched speech, host-proven 0.1.22), not doubt about the
+            // whole path. The 0.1.20 rule (any blank segment -> whole-take)
+            // is what flipped Armin's 17 s Azerbaijani take to fa on
+            // 2026-12-20 19:59: segment 1 az blank killed segment choice,
+            // then the merged az score was poisoned null and fa won whole.
+            // Both sides blank = silence segment, skipped.
+            if (fa.text.isBlank() && az.text.isBlank()) continue
             fun attempt(code: String, result: SttResult.Success): AutoLanguageChoice.Attempt {
                 val guard = TranscriptGuard.inspect(result.text, setOf(code), settings.transcriptGuard)
                 return AutoLanguageChoice.Attempt(
@@ -393,7 +419,7 @@ class DictationPipeline(
             inputs += AutoSegmentChoice.SegmentInput(attempt("fa", fa), attempt("az", az), speechMs)
             rawBySegment += fa.text to az.text
         }
-        if (inputs.size < 2) return null
+        if (inputs.size < 2) return reject("few-segments")
         val started = System.currentTimeMillis()
         val decisions = AutoSegmentChoice.chooseAll(inputs, settings.autoLanguagePrior)
         val finishedParts = mutableListOf<Pair<String, String>>()
@@ -405,6 +431,8 @@ class DictationPipeline(
                 "asr",
                 "auto-seg index=${d.index} winner=${d.winnerCode} " +
                     "margin=${"%.3f".format(d.decision.margin)} faWords=$faWords azWords=$azWords " +
+                    "faScore=${"%.3f".format(if (d.winnerCode == "fa") d.decision.winner.score else d.decision.loser.score)} " +
+                    "azScore=${"%.3f".format(if (d.winnerCode == "az") d.decision.winner.score else d.decision.loser.score)} " +
                     "speechMs=${inputs[d.index].speechMs} smoothed=${d.smoothed}"
             )
             val profile = if (d.winnerCode == "az") azProfile else faProfile

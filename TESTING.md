@@ -1,3 +1,15 @@
+## TipVoice 0.1.23 — language-decision architecture fix (device)
+
+1. Update to 0.1.23, automatic فارسی/آذربایجانی, both packs. Dictate a long
+   Azerbaijani take (~15 s, several sentences): it must insert Azerbaijani
+   (Perso-Arabic script), and the log must show `auto-seg index=... winner=az
+   faScore=... azScore=...` per segment with NO `auto-seg rejected` line.
+2. One mixed take: Persian sentence then Azerbaijani sentence in a single
+   recording — each part in its own language, joined with a sentence stop.
+3. Pure Persian take right after Azerbaijani and back; short greeting
+   «آنا حالین نئجه‌دی، نه خبر؟» three times. Send said-vs-inserted plus the
+   log; real accuracy/speed only proven by this device test.
+
 ## TipVoice 0.1.22 — empty-decode root fix (device)
 
 1. Update to 0.1.22, automatic فارسی/آذربایجانی, both packs. Dictate a

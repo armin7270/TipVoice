@@ -147,7 +147,17 @@ object SpeculativeSegments {
             val merged = mergeText(text, s.text)
             val dupWords = wordCountOf(text) + wordCountOf(s.text) - wordCountOf(merged)
             text = merged
-            if (s.logpSum == null) hasLogp = false else logpSum += s.logpSum
+            // 0.1.23 root fix: a blank segment (tokens=0, logpSum=null — the
+            // forced language did not match that segment's speech) contributes
+            // zero, it must not poison the merged score. Armin's 2026-12-20
+            // 19:59 log: segment 1 az blank made the whole merged az attempt
+            // logpSum=null, the scorer substituted fake defaults
+            // (meanLp=-1.2, lpPerSec=-6) and fa won a 17 s Azerbaijani take
+            // -0.162 vs -1.440. Only a segment WITH tokens but no score
+            // poisons the merge.
+            if (s.logpSum == null) {
+                if (s.tokenCount > 0) hasLogp = false
+            } else logpSum += s.logpSum
             tokenCount += s.tokenCount
             wordCount += s.wordCount
             audioMs += s.audioMs

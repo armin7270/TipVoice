@@ -211,6 +211,46 @@ class AutoLanguageChoiceTest {
         assertEquals("az", d.winner.attempt.code)
     }
 
+    @Test fun longAzerbaijaniWitness1959PicksAzerbaijani() {
+        // 2026-12-20 19:59 device log, 17 s take, prior=az: fa meanLp=-0.382
+        // (63 tokens, 25 words, signs 0.80) beat az because the merged az
+        // logp was poisoned null by a blank first segment and scored with
+        // fake defaults (meanLp=-1.2, lpPerSec=-6). Real az segment logp
+        // sums to -37.52 over 71 tokens (meanLp=-0.528). With the real score
+        // and cross-pack calibration, az must win its own take.
+        val d = AutoLanguageChoice.choose(
+            fa("من امروز به خانه می‌روم و کتاب می‌خوانم خیلی خوب است فردا صبح", -0.382, 63, 25),
+            az("mən bu gün evə gedirəm və kitab oxuyuram çox yaxşıdır sabah səhər", -0.528, 71, 28),
+            speechMs = 15_060, prior = "az",
+        )
+        assertEquals("az", d.winner.attempt.code)
+    }
+
+    @Test fun clearPersianTakeStillWinsAfterCalibration() {
+        // Calibration must not flip genuine Persian: fa meanLp=-0.30 with
+        // Persian signs vs az meanLp=-0.62 on the same audio, prior=fa.
+        val d = AutoLanguageChoice.choose(
+            fa("من امروز به خانه می‌روم و کتاب می‌خوانم", -0.30, 27, 9),
+            az("mən bu gün evə gedirəm", -0.62, 38, 12),
+            speechMs = 3_640, prior = "fa",
+        )
+        assertEquals("fa", d.winner.attempt.code)
+    }
+
+    @Test fun missingScoreIsNeutralNotCrushing() {
+        // A side without native score gets neutral equal logp terms; signs
+        // decide instead of the old -1.2/-6 defaults crushing it.
+        val azNoScore = AutoLanguageChoice.Attempt(
+            "az", "sən halın necədir hardasan", null, 0, 4, damage = 0,
+        )
+        val d = AutoLanguageChoice.choose(
+            fa("سن هال ن جده هارداسان", -0.45, 12, 6),
+            azNoScore,
+            speechMs = 2_400, prior = "az",
+        )
+        assertEquals("az", d.winner.attempt.code)
+    }
+
     @Test fun logLineHasNumbersOnlyNoUserText() {
         val d = AutoLanguageChoice.choose(
             fa("متن محرمانه کاربر", -0.3, 9, 3),

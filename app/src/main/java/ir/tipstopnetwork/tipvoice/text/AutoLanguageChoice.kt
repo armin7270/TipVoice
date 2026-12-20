@@ -86,17 +86,39 @@ object AutoLanguageChoice {
         return Decision(winner, loser, gap, usedPrior = false)
     }
 
+    /**
+     * Cross-pack calibration (0.1.23). Raw logp is NOT comparable between
+     * packs: the en-fa pack confidently spells Azerbaijani speech Persian-
+     * style, so on Azerbaijani takes its meanLp beats the az pack's own
+     * (2026-12-20 19:59 witness, 17 s take, prior=az: fa meanLp=-0.382 vs
+     * az real meanLp=-0.528; segment 2 fa -0.214 vs az -0.523). Comparing
+     * raw values systematically flips Azerbaijani to fa — Armin: «بدجور
+     * قاطی کرد». The az meanLp therefore gets a fixed calibration offset
+     * before comparison, and logp-per-second (which double-counts meanLp
+     * and punishes the az pack's higher token rate) is down-weighted.
+     * Witness check: dictation 2 az then wins clearly; a clear Persian
+     * take (fa meanLp -0.30 vs az -0.62, signs fa) still wins fa.
+     */
+    const val AZ_MEANLP_OFFSET = 0.25
+    private const val LP_PER_SEC_WEIGHT = 0.08
+
     fun score(attempt: Attempt, speechMs: Long, prior: String): Scored {
         val speechSec = max(0.4, speechMs / 1000.0)
         val words = if (attempt.wordCount > 0) attempt.wordCount
             else attempt.text.split(Regex("\\s+")).count { it.isNotBlank() }
-        val meanLogp = if (attempt.logpSum != null && attempt.tokenCount > 0) {
-            attempt.logpSum / attempt.tokenCount
+        val hasLogp = attempt.logpSum != null && attempt.tokenCount > 0
+        val meanLogp = if (hasLogp) {
+            attempt.logpSum!! / attempt.tokenCount
         } else {
-            // No native score (old build): neutral-low so text signs decide, never crash.
-            -1.2
+            // No native score: neutral and EQUAL for both packs so signs
+            // decide. The old -1.2/-6.0 defaults crushed whichever side
+            // lacked a score (0.1.23 witness above).
+            -0.6
         }
-        val logpPerSecond = if (attempt.logpSum != null) attempt.logpSum / speechSec else -6.0
+        val logpPerSecond = if (attempt.logpSum != null) attempt.logpSum / speechSec else -2.0
+        val calibratedMeanLp = if (hasLogp && attempt.code == "az") {
+            meanLogp + AZ_MEANLP_OFFSET
+        } else meanLogp
         // Plausible dictation rate ~1.2-3.2 words/s; coverage peaks inside, falls outside.
         // Above the plausible rate the penalty grows quadratically (0.1.17): a long
         // hallucinated decode must not win on length/logp-per-second alone.
@@ -112,8 +134,8 @@ object AutoLanguageChoice {
         }
         val signs = linguisticSigns(attempt)
         val damagePenalty = (attempt.damage / 250.0).coerceAtMost(3.0)
-        val total = 1.6 * meanLogp +
-            0.22 * logpPerSecond.coerceIn(-30.0, 0.0) +
+        val total = 1.6 * calibratedMeanLp +
+            LP_PER_SEC_WEIGHT * logpPerSecond.coerceIn(-30.0, 0.0) +
             coverage + signs - damagePenalty +
             if (attempt.code == prior) {
                 if (speechMs in 1..SHORT_SPEECH_MS) SHORT_PRIOR_BONUS else PRIOR_BONUS

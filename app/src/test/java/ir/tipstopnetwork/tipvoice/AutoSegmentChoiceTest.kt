@@ -59,6 +59,23 @@ class AutoSegmentChoiceTest {
         assertEquals("az", decisions[0].winnerCode)
     }
 
+    @Test fun blankSideSegmentDecidesForOtherLanguage() {
+        // 2026-12-20 19:59 witness: segment 1 az blank (forced-language
+        // blank on mismatched speech) killed the whole segment path and fa
+        // won the 17 s take. Blank is decisive per segment, and smoothing
+        // must never flip a segment onto its blank side.
+        val faOnly = AutoSegmentChoice.SegmentInput(
+            fa = attempt("fa", "خب دارم صحبت می‌کنم", -3.29, 5, 2),
+            az = attempt("az", "", 0.0, 0, 0),
+            speechMs = 1_480,
+        )
+        val decisions = AutoSegmentChoice.chooseAll(
+            listOf(faOnly, azSegment(), azSegment()), prior = "az",
+        )
+        assertEquals(listOf("fa", "az", "az"), decisions.map { it.winnerCode })
+        assertTrue(decisions.none { it.winnerText.isBlank() })
+    }
+
     @Test fun joinAddsStopOnlyOnLanguageSwitchAndDedupesOverlap() {
         val joined = AutoSegmentChoice.joinSegments(
             listOf(

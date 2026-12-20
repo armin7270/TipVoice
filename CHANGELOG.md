@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.1.23 (2026-12-20)
+
+From Armin's 0.1.22 device log 2026-12-20 19:59 Tehran: «بدجور قاطی کرد»
+— fa/az kept mixing. Root chain found in code, not calibration guesswork:
+(1) segment 1 az blank killed the whole segment path (0.1.20 rule: any
+blank segment -> whole-take), so the 17 s Azerbaijani take was decided as
+one block; (2) the blank segment poisoned the merged az logpSum to null,
+the scorer substituted fake defaults (meanLp=-1.2, lpPerSec=-6) and fa won
+-0.162 vs -1.440 although the real az segment scores sum to meanLp=-0.528;
+(3) raw cross-pack logp is biased — en-fa spells Azerbaijani speech
+Persian-style confidently (fa meanLp=-0.382 on that take), so uncalibrated
+comparison systematically flips Azerbaijani to fa; (4) the fa win flipped
+the prior, cascading into the next takes.
+
+Architecture redesign of the language decision:
+- A blank segment side is decisive evidence for the other language in
+  that segment, never doubt about the segment path; both-blank segments
+  (silence) are skipped; smoothing never flips onto a blank side.
+- Merging never poisons logp: a blank segment contributes zero; only a
+  segment with tokens but no score voids the merged score. A side without
+  native score gets neutral equal logp terms, never crushing defaults.
+- Cross-pack calibration: az meanLp offset +0.25 before comparison,
+  logp-per-second down-weighted (0.22 -> 0.08; it double-counted meanLp
+  and punished the az pack's higher token rate).
+- A narrow whole-take win inserts its text but does not flip the prior
+  (margin < 0.6 keeps the prior), ending the cascade.
+- Segment rejection now logs its numeric reason (`auto-seg rejected
+  reason=...`) and each segment logs faScore/azScore; silent fallback hid
+  this root for a full version.
+- Persian-only, Azerbaijani-only, short takes, switching, pending and
+  speed paths unchanged; no Istanbul route, no new sensitive permission.
+  Honest limit: no pure-az tinyasr pack exists (tr-az file remains,
+  decode restricted to az only) and short/mixed/loanword takes stay
+  inherently ambiguous for the model; real accuracy only proven by
+  Armin's device test.
+
 ## 0.1.22 (2026-12-20)
 
 From Armin's 0.1.21 device log 2026-12-20 01:00 Tehran: the Persian take
