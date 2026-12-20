@@ -193,13 +193,23 @@ object AutoLanguageChoice {
      * pack spelling Azerbaijani Persian-style), and vice versa.
      */
     fun lexicalPlausibility(attempt: Attempt, speechMs: Long): Double {
-        val tokens = attempt.text.lowercase()
+        // Remove ZWNJ BEFORE splitting, else می‌روم fragments into می+روم
+        // and every Persian verb looks half-unknown.
+        val tokens = attempt.text.lowercase().replace("‌", "")
             .split(Regex("[^\\p{L}]+")).filter { it.isNotBlank() }
-            .map { it.replace("‌", "") }
         if (tokens.isEmpty()) return -1.5
         val known = tokens.count { isKnownWord(attempt.code, it) }
         val ratio = known.toDouble() / tokens.size
-        val raw = 0.9 * ratio - 1.5 * (1.0 - ratio)
+        // Only extreme ratios are decisive evidence: a fully-known decode
+        // vs a fully-unknown (nonsense) one. Mid ratios are normal
+        // dictionary coverage of a small wordlist (names, loanwords,
+        // everyday words not listed) and must stay weak, or long genuine
+        // takes flip on vocabulary gaps — CI witnesses proved that.
+        val raw = when {
+            ratio >= 0.99 -> 0.9
+            ratio <= 0.01 -> -1.5
+            else -> (ratio - 0.5) * 0.6
+        }
         val weight = if (speechMs in 1..SHORT_SPEECH_MS) 1.0 else 0.45
         return raw * weight
     }
@@ -290,13 +300,13 @@ object AutoLanguageChoice {
         "xəbər", "danışıram", "danışırsan", "sənə", "mənə", "təzə",
         // Regional Tabriz/Urmia Azerbaijani (0.1.21), not Istanbul, not Baku-only.
         "nəzərin", "qəşəng", "işləyir", "klaviatura", "nənə", "anam", "evdə",
-        "çox", "az", "yaxşı", "pis", "evə", "evdə", "işə", "işdə", "sabah", "bu gün",
+        "çox", "az", "yaxşı", "pis", "evə", "evdə", "işə", "işdə", "sabah", "bu gün", "gün", "kitab",
         "dünən", "axşam", "səhər", "uşaq", "adam", "qadın", "kişi", "pul", "maşın",
     )
     private val AZ_SUFFIXES = listOf(
         "lər", "lar", "dir", "dır", "dur", "dür", "miş", "mış", "muş", "müş",
         "əcək", "acaq", "irsən", "irəm", "irsiz", "irik", "dən", "dan", "nin", "nın",
-        "sən", "san", "ıram", "irəm",
+        "sən", "san", "ıram", "irəm", "uram", "yuram", "əcəyəm",
     )
 
     // Azerbaijani words as written in Perso-Arabic script in Iran. In an fa
@@ -317,6 +327,7 @@ object AutoLanguageChoice {
         // Everyday short-sentence Persian (0.1.24 witness «کی میای تقریباً»).
         "میای", "می‌آیی", "تقریباً", "تقریبا", "میشه", "نمیشه", "کجایی", "چطوری",
         "کتاب", "می‌خوانم", "می‌خونم", "می‌خورم", "می‌گم", "می‌گویم", "دارم", "داری",
+        "خب", "صحبت", "جدید", "نسخه", "باهات", "خبر",
     )
     private val FA_WORDS_NORMALIZED = FA_WORDS.map { it.replace("‌", "") }.toSet()
     private val EN_WORDS = setOf(
