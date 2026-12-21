@@ -919,8 +919,8 @@ class FloatingBubbleService : Service() {
         if (currentState != BubbleState.RECORDING) return
         LiveLog.add("dictation", "stop reason=$reason insert=auto")
         stopSessionTimer()
-        // Close the preview card, but keep the live session: finishing it is the incremental
-        // final pass (commits already decoded the take; finish only re-decodes the open tail).
+        // Close the preview card, but keep the live session: its finished transcript is
+        // only the last fallback if the whole-recording final decode comes back empty.
         val finishingEngine = detachLivePreviewForFinal()
         setBubbleState(BubbleState.PROCESSING)
 
@@ -940,12 +940,12 @@ class FloatingBubbleService : Service() {
             val repo = (application as TipVoiceApp).settingsRepository
             val settings = repo.getSettings()
             val finalStartedAt = android.os.SystemClock.elapsedRealtime()
-            // Drain + finish the live session first; the pipeline reuses its transcript when
-            // it provably covers the take, otherwise it decodes the whole recording.
+            // Drain + finish the live session first (preview/fallback only); the pipeline
+            // always inserts the whole-recording decode when it succeeds (0.1.28).
             val liveFinal = finishingEngine?.finishLiveTranscript()
             if (liveFinal != null && liveFinal.text.isNotBlank()) lastLiveText = liveFinal.text
             val pipelineStartedAt = android.os.SystemClock.elapsedRealtime()
-            var result = pipeline.processPcm(
+            val result = pipeline.processPcm(
                 pcmSamples = pcmSamples,
                 settings = settings,
                 selectedTextForCommand = selectionSnapshot,
@@ -955,23 +955,9 @@ class FloatingBubbleService : Service() {
             )
 
             val finalMs = android.os.SystemClock.elapsedRealtime() - finalStartedAt
-            // Final pass must never erase a good live transcript: empty/short final falls back to cleaned live text.
-            val liveGuarded = ir.tipstopnetwork.tipvoice.text.TranscriptGuard.clean(
-                lastLiveText, settings.effectiveLanguages, settings.transcriptGuard
-            )
-            val liveCleaned = if (recordingAzerbaijani) {
-                ir.tipstopnetwork.tipvoice.text.AzerbaijaniText.convert(liveGuarded)
-            } else {
-                ir.tipstopnetwork.tipvoice.text.PersianTextCleaner.clean(liveGuarded)
-            }
-            val finalChars = (result as? PipelineResult.Success)?.finalText?.length ?: 0
-            val chosen = ir.tipstopnetwork.tipvoice.text.FinalTextChoice.choose(
-                (result as? PipelineResult.Success)?.finalText.orEmpty(), liveCleaned
-            )
-            if (chosen != (result as? PipelineResult.Success)?.finalText && chosen.isNotBlank()) {
-                LiveLog.add("dictation", "final fallback to live text finalChars=$finalChars liveChars=${liveCleaned.length}")
-                result = PipelineResult.Success(chosen, lastLiveText, chosen, finalMs, cleanupUsedFallback = true)
-            }
+            // No live-text override here (0.1.28): a successful whole decode is inserted
+            // exactly as decoded; the pipeline already falls back to the live transcript
+            // only when the whole decode is empty or fails.
             LiveLog.add("metrics", "recordMs=${finalStartedAt - recordStartedAtMs} finalPassMs=$finalMs pipelineMs=${android.os.SystemClock.elapsedRealtime() - pipelineStartedAt} liveChars=${lastLiveText.length} result=${result.javaClass.simpleName}")
             recentActivityUntilMs = android.os.SystemClock.elapsedRealtime() + 2_000L
             setBubbleState(BubbleState.IDLE)
@@ -1496,7 +1482,7 @@ class FloatingBubbleService : Service() {
 
     /**
      * Removes the preview card and detaches the live engine without cancelling its session,
-     * so the caller can finish it as the incremental final pass. Main thread only.
+     * so the caller can finish it for the preview/fallback text. Main thread only.
      */
     private fun detachLivePreviewForFinal(): TinyAsrTranscriber? {
         livePreviewActive = false

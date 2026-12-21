@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.1.28 (2026-12-21)
+
+Persian accuracy fix from Armin's 0.1.27 device samples: he dictated
+«کشتم شپش شپش‌کش شش پا را» and got «کشتم شیپیشه شیپیش‌کش شش پا را», and
+«شب یلداست باید برقصیم، با هم بریم برقصیم و بچرخیم و برقصیم و بچرخیم و باز هم برقصیم»
+came back with «برقزیم» every time and «بار هم». The diagnostic report was
+clean (no error/stuck point, cleanup off, dictionary empty) and every recent
+take logged `final source=live-finish incremental-commits beam=4`: manual
+mode still inserted the live incremental transcript (greedy mid-sentence
+refreshes, beam-4 open tail), so early mis-hearings locked in as commits —
+the same root 0.1.18 fixed for the old automatic mode, left behind in
+manual mode. Now the inserted text always comes from the whole-recording
+decode of the trimmed take at FINAL_BEAM=5; the live session is preview +
+endpoint hint only, and its transcript is the last fallback only when the
+whole decode is empty or fails (same pack, near-complete coverage,
+non-blank), so words are never lost. The post-pipeline live-text override
+(shorter-final / live-tail guard) is removed for the same reason. Log lines
+now state the real source (`final source=whole-decode outcome=...` /
+`final source=live-fallback reason=whole-empty|whole-error`, counts only,
+no user text). Trade-off: the final pass pays one whole decode after the
+endpoint silence (history: segment decodes ~300-500 ms, 0.1.5 finalPass
+1115/1776 ms before the incremental shortcut) instead of reusing the
+preview — accuracy over that wait. Manual Persian default + Azerbaijani
+manual (Perso-Arabic script, no auto, no Istanbul), design, bubble,
+insertion, diagnostic report and permissions untouched. Device test is
+Armin's: the same two sentences must come back clean.
+
 ## 0.1.27 (2026-12-21)
 
 «گزارش تشخیصی برای آنا» (diagnostic report for Ana), per Armin's all-projects

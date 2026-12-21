@@ -1,3 +1,21 @@
+## TipVoice 0.1.28 — whole-decode final text (device)
+
+1. Install 0.1.28 over 0.1.27; bubble, design and manual language switch
+   must behave exactly as before (Persian default, Azerbaijani manual).
+2. Persian, dictate exactly: «کشتم شپش شپش‌کش شش پا را» — «شپش» must not
+   come back as «شیپیشه». Send said-vs-inserted.
+3. Persian, dictate exactly: «شب یلداست باید برقصیم، با هم بریم برقصیم و
+   بچرخیم و برقصیم و بچرخیم و باز هم برقصیم» — every «برقصیم» must stay
+   «برقصیم» (not «برقزیم») and «باز هم» must not become «بار هم».
+4. One ordinary Persian sentence («کی میای تقریباً») and one Azerbaijani
+   sentence after a manual switch («آنا حالین نئجه‌دی، نه خبر؟», Perso-Arabic
+   script), then switch back to Persian.
+5. Send the diagnostic report: each take must log
+   `final source=whole-decode outcome=success` (never `live-fallback`
+   unless the whole decode was empty/failed) and note the
+   speech-end-to-insert wait — the whole decode may add roughly
+   0.3-1.8 s versus 0.1.27; real accuracy/speed only proven here.
+
 ## TipVoice 0.1.27 — diagnostic report for Ana (device)
 
 1. Install 0.1.27 over 0.1.26; dictation must behave exactly as before.

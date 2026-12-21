@@ -60,38 +60,18 @@ class DictationPipeline(
             return PipelineResult.NoSpeech
         }
 
-        // Incremental final pass: when the live session heard the whole take for the one
-        // locked on-device profile, its finished transcript is the final text — cleanup,
-        // style and Persian normalisation below still run exactly as for a fresh decode.
+        // Final pass (0.1.28): the inserted text always comes from the whole-recording
+        // decode of the trimmed take (FINAL_BEAM on device). The live session is preview
+        // + endpoint hint only — its incremental greedy/beam-4 transcript locked in
+        // mis-hearings («برقصیم» -> «برقزیم» on Armin's 0.1.27 device samples). It stays
+        // only as the last fallback when the whole decode is empty or fails, so the
+        // user's words are never lost.
         val plan = ProfileRouting.plan(settings)
-        val lockedPackId = (plan as? RoutingPlan.Locked)?.profile
-            ?.takeIf { it.isOnDevice }?.packId
-        if (FinalPassChoice.decide(liveFinal, lockedPackId, vad.originalMs.toLong()) ==
-            FinalPassChoice.Decision.USE_LIVE_FINAL && liveFinal != null
-        ) {
-            val profile = (plan as RoutingPlan.Locked).profile
-            return finish(
-                raw = liveFinal.text,
-                profile = profile,
-                secrets = secretsFor(profile.id),
-                settings = settings,
-                selectedTextForCommand = selectedTextForCommand,
-                appPackage = appPackage,
-                latencyMs = liveFinal.finishMs
-            )
-        }
-        if (liveFinal != null) {
-            ir.tipstopnetwork.tipvoice.data.LiveLog.add(
-                "asr",
-                "final source=whole-decode reason=live-final-not-usable " +
-                    "livePack=${liveFinal.packId} lockedPack=$lockedPackId " +
-                    "liveAudioMs=${liveFinal.audioMs} recordedMs=${vad.originalMs} " +
-                    "liveChars=${liveFinal.text.length}"
-            )
-        }
+        val lockedProfile = (plan as? RoutingPlan.Locked)?.profile
+        val lockedPackId = lockedProfile?.takeIf { it.isOnDevice }?.packId
 
         val wavBytes = WavEncoder.encodePcm16ToWav(vad.trimmedSamples)
-        return processTrimmedWav(
+        val whole = processTrimmedWav(
             wavBytes = wavBytes,
             speechDurationMs = vad.speechDurationMs,
             settings = settings,
@@ -99,6 +79,38 @@ class DictationPipeline(
             appPackage = appPackage,
             secretsFor = secretsFor
         )
+        val wholeOutcome = when (whole) {
+            is PipelineResult.Success -> FinalPassChoice.WholeOutcome.SUCCESS
+            is PipelineResult.NoSpeech -> FinalPassChoice.WholeOutcome.EMPTY
+            is PipelineResult.Error -> FinalPassChoice.WholeOutcome.ERROR
+        }
+        if (FinalPassChoice.decide(liveFinal, lockedPackId, vad.originalMs.toLong(), wholeOutcome) ==
+            FinalPassChoice.Decision.USE_LIVE_FINAL && liveFinal != null && lockedProfile != null
+        ) {
+            ir.tipstopnetwork.tipvoice.data.LiveLog.add(
+                "asr",
+                "final source=live-fallback reason=whole-${wholeOutcome.name.lowercase()} " +
+                    "livePack=${liveFinal.packId} liveAudioMs=${liveFinal.audioMs} " +
+                    "recordedMs=${vad.originalMs} liveChars=${liveFinal.text.length}"
+            )
+            val fallback = finish(
+                raw = liveFinal.text,
+                profile = lockedProfile,
+                secrets = secretsFor(lockedProfile.id),
+                settings = settings,
+                selectedTextForCommand = selectedTextForCommand,
+                appPackage = appPackage,
+                latencyMs = liveFinal.finishMs
+            )
+            // Guard rejected even the fallback text: keep the whole-decode verdict.
+            return if (fallback is PipelineResult.Success) fallback else whole
+        }
+        ir.tipstopnetwork.tipvoice.data.LiveLog.add(
+            "asr",
+            "final source=whole-decode outcome=${wholeOutcome.name.lowercase()} " +
+                "liveChars=${liveFinal?.text?.length ?: 0} recordedMs=${vad.originalMs}"
+        )
+        return whole
     }
 
     suspend fun processTrimmedWav(

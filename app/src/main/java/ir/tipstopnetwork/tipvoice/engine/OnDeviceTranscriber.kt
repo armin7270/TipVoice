@@ -32,11 +32,11 @@ data class AsrWord(
 )
 
 /**
- * The live session's finished transcript: tinyasr commits are full-context re-decodes, and
- * `finish()` re-decodes the open tail and commits everything, so this text is already the
- * incremental final pass. Reusing it avoids decoding the whole take a second time after the
- * endpoint silence (0.1.5 log: finalPassMs 1115/1776 on top of the 1.5 s wait). Counts and
- * durations only in diagnostics; the text itself is the user's dictation.
+ * The live session's finished transcript (preview + last fallback only since 0.1.28):
+ * mid-sentence refreshes decode greedily and `finish()` re-decodes only the open tail,
+ * so early mis-hearings stay locked in — the inserted text therefore always comes from
+ * the whole-recording decode when it succeeds. Counts and durations only in
+ * diagnostics; the text itself is the user's dictation.
  */
 data class LiveFinalTranscript(
     val text: String,
@@ -239,7 +239,7 @@ class TinyAsrTranscriber(
                     }
                     LiveLog.add(
                         "asr",
-                        "final source=whole-decode reason=no-usable-live-final beam=$beam " +
+                        "whole-decode beam=$beam " +
                             "segments=${segments.size} segmentMs=${segmentMs.joinToString(",")} " +
                             "audioMs=${audio.size * 1000 / 16_000} chars=${parts.joinToString(" ").length} " +
                             "logpSum=${"%.2f".format(logpSum)} tokens=$tokenCount words=$wordCount"
@@ -574,13 +574,12 @@ class TinyAsrTranscriber(
     }
 
     /**
-     * Finishes the live session and returns its transcript as the incremental final pass:
-     * every queued chunk is drained first (the tail must not be lost — 0.1.5 log showed
-     * liveChars=126 against final 137 because the preview was cancelled, never finished),
-     * then native finish re-decodes only the open tail and commits everything. The caller
-     * decides whether the result is usable; null means no session or a native failure, and
-     * the whole-recording decode remains the fallback. Standby for the next tap is prepared
-     * by the caller after insertion, so it never delays this dictation's final pass.
+     * Finishes the live session and returns its transcript (preview/fallback only):
+     * every queued chunk is drained first, then native finish re-decodes only the open
+     * tail and commits everything. Null means no session or a native failure. The
+     * whole-recording decode is the authoritative final pass (0.1.28); this text is
+     * inserted only when that decode is empty or fails. Standby for the next tap is
+     * prepared by the caller after insertion.
      */
     suspend fun finishLiveTranscript(): LiveFinalTranscript? {
         // Flag first, before enqueueing: queued drain/batch tasks then skip immediately
@@ -622,7 +621,7 @@ class TinyAsrTranscriber(
             )
             LiveLog.add(
                 "asr",
-                "final source=live-finish reason=incremental-commits beam=$LIVE_BEAM " +
+                "live-preview finish beam=$LIVE_BEAM " +
                     "finishWaitMs=$finishWaitMs drainMs=$drainMs finishMs=$finishMs audioMs=${result.audioMs} pushes=$livePushCount " +
                     "queuedPeak=${liveQueuedPeak.get()} queuedPeakMs=${liveQueuedPeakSamples.get() / 16} " +
                     "coalesced=$liveCoalescedChunks openTailWords=${livePreview.partialWordCount} " +
@@ -632,7 +631,7 @@ class TinyAsrTranscriber(
             closeLiveLocked()
             result
         } catch (e: Throwable) {
-            LiveLog.add("asr", "final source=whole-decode reason=live-finish-failed error=${e.javaClass.simpleName}")
+            LiveLog.add("asr", "live-preview finish failed error=${e.javaClass.simpleName}")
             closeLiveLocked()
             null
         }

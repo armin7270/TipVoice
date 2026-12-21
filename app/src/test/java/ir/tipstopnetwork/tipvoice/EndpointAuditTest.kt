@@ -1,7 +1,6 @@
 package ir.tipstopnetwork.tipvoice
 
 import ir.tipstopnetwork.tipvoice.audio.EnergyVad
-import ir.tipstopnetwork.tipvoice.text.FinalTextChoice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -133,19 +132,5 @@ class EndpointAuditTest {
         assertFalse(feed(detector, 1_480, 0))
         assertTrue(feed(detector, 20, 0))
         assertEquals(1_500L, detector.stats.lastSpeechToStopMs)
-    }
-
-    @Test fun finalChoiceKeepsLiveTailWhenFinalShavesIt() {
-        // 0.1.2 log shape: live 62 chars, final 61 — the tail must not be dropped.
-        val live = "سوفیا، الان دارم با نسخه جدید تایپ می‌کنم. به نظرت مشکل داره؟"
-        val final = live.dropLast(1)
-        assertEquals(live, FinalTextChoice.choose(final, live))
-    }
-
-    @Test fun finalChoicePrefersFinalWhenItDiffers() {
-        assertEquals("متن نهایی درست است.", FinalTextChoice.choose("متن نهایی درست است.", "متن زنده اشتباه است؟"))
-        assertEquals("سلام دنیا", FinalTextChoice.choose("سلام دنیا", ""))
-        assertEquals("سلام دنیا؟", FinalTextChoice.choose("", "سلام دنیا؟"))
-        assertEquals("سلام دنیا؟ چطوری؟", FinalTextChoice.choose("سلام", "سلام دنیا؟ چطوری؟"))
     }
 }
