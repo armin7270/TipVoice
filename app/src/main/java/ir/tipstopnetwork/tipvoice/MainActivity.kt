@@ -157,9 +157,6 @@ class MainActivity : ComponentActivity() {
                     mutableStateOf<ir.tipstopnetwork.tipvoice.update.UpdateInfo?>(null)
                 }
                 var autoUpdateDismissed by remember { mutableStateOf(false) }
-                var autoUpdateBusy by remember { mutableStateOf(false) }
-                var autoUpdateProgress by remember { mutableStateOf<Int?>(null) }
-                var autoUpdateError by remember { mutableStateOf<String?>(null) }
                 androidx.compose.runtime.LaunchedEffect(settings.onboardingCompleted) {
                     if (!settings.onboardingCompleted) return@LaunchedEffect
                     val now = System.currentTimeMillis()
@@ -194,7 +191,7 @@ class MainActivity : ComponentActivity() {
                 val pendingUpdate = autoUpdateInfo
                 if (pendingUpdate != null && !autoUpdateDismissed) {
                     androidx.compose.material3.AlertDialog(
-                        onDismissRequest = { if (!autoUpdateBusy) autoUpdateDismissed = true },
+                        onDismissRequest = { autoUpdateDismissed = true },
                         title = {
                             androidx.compose.material3.Text(
                                 ir.tipstopnetwork.tipvoice.ui.t(
@@ -207,85 +204,36 @@ class MainActivity : ComponentActivity() {
                             androidx.compose.foundation.layout.Column {
                                 androidx.compose.material3.Text(
                                     ir.tipstopnetwork.tipvoice.ui.t(
-                                        "نسخه ${pendingUpdate.versionName} منتشر شده. دانلود و نصب فقط با تأیید خودت انجام می‌شود و فایل پیش از نصب با SHA-256 بررسی می‌شود.",
-                                        "Version ${pendingUpdate.versionName} is out. Download and install happen only with your confirmation, and the file is SHA-256 verified first."
+                                        "نسخه ${pendingUpdate.versionName} منتشر شده. با زدن دکمه، دانلود رسمی در مرورگر باز می‌شود و نصب با خودت است.",
+                                        "Version ${pendingUpdate.versionName} is out. The button opens the official download in your browser; installing is up to you."
                                     )
                                 )
-                                val pct = autoUpdateProgress
-                                if (autoUpdateBusy && pct != null) {
-                                    androidx.compose.foundation.layout.Spacer(
-                                        androidx.compose.ui.Modifier.height(12.dp)
-                                    )
-                                    androidx.compose.material3.LinearProgressIndicator(
-                                        progress = { pct / 100f },
-                                        modifier = androidx.compose.ui.Modifier.fillMaxWidth()
-                                    )
-                                    androidx.compose.material3.Text(
-                                        ir.tipstopnetwork.tipvoice.ui.t(
-                                            "در حال دانلود… $pct٪",
-                                            "Downloading… $pct%"
-                                        )
-                                    )
-                                }
-                                autoUpdateError?.let { err ->
-                                    androidx.compose.foundation.layout.Spacer(
-                                        androidx.compose.ui.Modifier.height(8.dp)
-                                    )
-                                    androidx.compose.material3.Text(
-                                        ir.tipstopnetwork.tipvoice.ui.t(
-                                            "دانلود نشد: $err",
-                                            "Download failed: $err"
-                                        ),
-                                        color = androidx.compose.material3.MaterialTheme.colorScheme.error
-                                    )
-                                }
                             }
                         },
                         confirmButton = {
                             androidx.compose.material3.Button(
-                                enabled = !autoUpdateBusy,
                                 onClick = {
-                                    autoUpdateBusy = true
-                                    autoUpdateError = null
-                                    autoUpdateProgress = 0
                                     ir.tipstopnetwork.tipvoice.data.LiveLog.add(
                                         "update",
-                                        "download start version=${pendingUpdate.versionName} source=auto-check"
+                                        "download opened in browser version=${pendingUpdate.versionName} source=auto-check"
                                     )
-                                    scope.launch {
-                                        runCatching {
-                                            ir.tipstopnetwork.tipvoice.update.AppUpdater
-                                                .downloadAndInstall(this@MainActivity, pendingUpdate) { p ->
-                                                    autoUpdateProgress = p
-                                                }
-                                        }.onSuccess {
-                                            ir.tipstopnetwork.tipvoice.data.LiveLog.add(
-                                                "update", "download result=installer-opened"
-                                            )
-                                            autoUpdateDismissed = true
-                                        }.onFailure { e ->
-                                            ir.tipstopnetwork.tipvoice.data.LiveLog.add(
-                                                "update",
-                                                "download result=failed error=${e.javaClass.simpleName}"
-                                            )
-                                            autoUpdateError = e.message ?: e.javaClass.simpleName
-                                        }
-                                        autoUpdateBusy = false
-                                        autoUpdateProgress = null
+                                    runCatching {
+                                        ir.tipstopnetwork.tipvoice.update.AppUpdater
+                                            .openDownload(this@MainActivity, pendingUpdate)
                                     }
+                                    autoUpdateDismissed = true
                                 }
                             ) {
                                 androidx.compose.material3.Text(
                                     ir.tipstopnetwork.tipvoice.ui.t(
-                                        "دانلود و نصب ${pendingUpdate.versionName}",
-                                        "Download and install ${pendingUpdate.versionName}"
+                                        "دانلود ${pendingUpdate.versionName} در مرورگر",
+                                        "Download ${pendingUpdate.versionName} in browser"
                                     )
                                 )
                             }
                         },
                         dismissButton = {
                             androidx.compose.material3.TextButton(
-                                enabled = !autoUpdateBusy,
                                 onClick = {
                                     ir.tipstopnetwork.tipvoice.data.LiveLog.add(
                                         "update",

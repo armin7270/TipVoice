@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1.26 (2026-12-21)
+
+Play Protect audit (narrow reopening of frozen 0.1.25, no dictation/design/
+language change). Audit of source and the released 0.1.25 APK: permissions
+were already minimal (mic, overlay, foreground-service mic/dataSync/
+mediaProcessing, notifications, internet; SMS/contacts/location/storage/
+QUERY_ALL_PACKAGES explicitly removed), accessibility config is the minimum
+the insertion path uses, release is not debuggable, icon/label are present,
+targetSdk 35. The one dropper-like pattern was the in-app updater downloading
+an APK and handing it to the system installer. That is removed: the update
+check and announcement stay, and the button now opens the official release
+download in the browser for a user-driven download/install; the FileProvider
+that only served self-install is gone too. Trade-off: one extra browser step
+and no in-app SHA-256 pre-check (installer signature check still applies).
+Sideloading outside Play with an unknown developer certificate plus the
+accessibility+overlay+mic combination can still trigger a Play Protect
+warning; this removes the code-fixable part only and does not promise the
+warning disappears. Device install test is Armin's.
+
 ## 0.1.25 (2026-12-20)
 
 Armin's decision after the 0.1.24 device log: automatic Persian/Azerbaijani

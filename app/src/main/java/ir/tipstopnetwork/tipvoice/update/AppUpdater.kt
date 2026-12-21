@@ -2,15 +2,13 @@ package ir.tipstopnetwork.tipvoice.update
 
 import android.content.Context
 import android.content.Intent
-import androidx.core.content.FileProvider
+import android.net.Uri
 import ir.tipstopnetwork.tipvoice.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
-import java.security.MessageDigest
 
 /** One published TipVoice release, as described by version.json on the rolling `latest` release. */
 data class UpdateInfo(
@@ -74,33 +72,16 @@ object AppUpdater {
     }
 
     /**
-     * Downloads the APK to cache, verifying size (when published) and SHA-256 before
-     * handing it to the system installer. A mismatch deletes the file and throws:
-     * an unverified APK is never installed.
+     * Opens the official release APK in the browser for a user-driven download.
+     * Play Protect audit (0.1.26): TipVoice no longer downloads an APK itself and
+     * hands it to the installer — that download-and-install pattern is exactly what
+     * Play Protect flags as dropper-like in sideloaded apps. The update check and
+     * announcement stay; the download/install steps are the user's, in the browser
+     * and system installer. parse() already pinned apkUrl to the official repo.
      */
-    suspend fun downloadAndInstall(context: Context, info: UpdateInfo, onProgress: (Int) -> Unit) {
-        val file = withContext(Dispatchers.IO) {
-            val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-            val target = File(dir, "TipVoice-${info.versionName}.apk")
-            val tmp = File(dir, "TipVoice-${info.versionName}.apk.part")
-            download(info.apkUrl, tmp, info.sizeBytes, onProgress)
-            if (info.sizeBytes > 0 && tmp.length() != info.sizeBytes) {
-                tmp.delete()
-                throw IllegalStateException("Downloaded size ${tmp.length()} != published ${info.sizeBytes}")
-            }
-            val digest = sha256(tmp)
-            if (digest != info.sha256) {
-                tmp.delete()
-                throw IllegalStateException("SHA-256 mismatch; update discarded")
-            }
-            if (target.exists()) target.delete()
-            check(tmp.renameTo(target)) { "Could not finalize update file" }
-            target
-        }
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    fun openDownload(context: Context, info: UpdateInfo) {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(info.apkUrl)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
     }
@@ -115,29 +96,6 @@ object AppUpdater {
         }
     }
 
-    private fun download(url: String, target: File, expectedBytes: Long, onProgress: (Int) -> Unit) {
-        val conn = open(url)
-        try {
-            check(conn.responseCode in 200..299) { "HTTP ${conn.responseCode}" }
-            val total = if (expectedBytes > 0) expectedBytes else conn.contentLengthLong
-            var done = 0L
-            conn.inputStream.use { input ->
-                target.outputStream().use { output ->
-                    val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        output.write(buf, 0, n)
-                        done += n
-                        if (total > 0) onProgress(((done * 100) / total).toInt().coerceIn(0, 100))
-                    }
-                }
-            }
-        } finally {
-            conn.disconnect()
-        }
-    }
-
     private fun open(url: String): HttpURLConnection =
         (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
@@ -145,17 +103,4 @@ object AppUpdater {
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", "TipVoice/${BuildConfig.VERSION_NAME}")
         }
-
-    fun sha256(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buf = ByteArray(64 * 1024)
-            while (true) {
-                val n = input.read(buf)
-                if (n < 0) break
-                digest.update(buf, 0, n)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
-    }
 }

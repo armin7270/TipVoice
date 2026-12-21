@@ -1,3 +1,13 @@
+## TipVoice 0.1.26 — Play Protect audit (device)
+
+1. Install 0.1.26 (ideally a fresh install on a phone without TipVoice, or
+   uninstall first) and note exactly what Play Protect shows: no warning,
+   "unknown app" info, or a blocked/harmful warning — screenshot the text.
+2. Dictate one Persian sentence with the bubble; insertion must work as in
+   0.1.25. Long-press switch to Azerbaijani and back.
+3. Settings → Update → Check: if a newer version exists, the button must open
+   the official download in the browser (no in-app download/install).
+
 ## TipVoice 0.1.25 — manual Persian/Azerbaijani only (device)
 
 1. Update to 0.1.25. If the previous version was on automatic

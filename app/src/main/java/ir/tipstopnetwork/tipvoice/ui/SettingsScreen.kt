@@ -1201,7 +1201,7 @@ fun SettingsScreen(
                 }
             }
 
-            SectionHeader(t("به‌روزرسانی", "Update"), t("نسخه تازه از ریلیز رسمی TipVoice با بررسی SHA-256 نصب می‌شود.", "Updates install from the official TipVoice release with SHA-256 verification."))
+            SectionHeader(t("به‌روزرسانی", "Update"), t("نسخه تازه از ریلیز رسمی TipVoice در مرورگر دانلود می‌شود.", "Updates download from the official TipVoice release in your browser."))
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -1221,20 +1221,13 @@ fun SettingsScreen(
                     if (info != null && info.isNewer) {
                         Button(
                             onClick = {
-                                updateBusy = true
-                                scope.launch {
-                                    runCatching {
-                                        ir.tipstopnetwork.tipvoice.update.AppUpdater.downloadAndInstall(context, info) { pct ->
-                                            updateStatus = t("در حال دانلود… $pct٪", "Downloading… $pct%")
-                                        }
-                                    }.onSuccess { LiveLog.add("update", "download result=installer-opened source=manual"); updateStatus = t("نصب‌کننده سیستم باز شد.", "System installer opened.") }
-                                        .onFailure { LiveLog.add("update", "download result=failed error=${it.javaClass.simpleName} source=manual"); updateStatus = t("خطا: ${it.message}", "Error: ${it.message}") }
-                                    updateBusy = false
-                                }
+                                LiveLog.add("update", "download opened in browser version=${info.versionName} source=manual")
+                                runCatching { ir.tipstopnetwork.tipvoice.update.AppUpdater.openDownload(context, info) }
+                                    .onSuccess { updateStatus = t("دانلود رسمی در مرورگر باز شد.", "Official download opened in your browser.") }
+                                    .onFailure { updateStatus = t("خطا: ${it.message}", "Error: ${it.message}") }
                             },
-                            enabled = !updateBusy,
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text(t("دانلود و نصب ${info.versionName}", "Download and install ${info.versionName}")) }
+                        ) { Text(t("دانلود ${info.versionName} در مرورگر", "Download ${info.versionName} in browser")) }
                     } else {
                         OutlinedButton(
                             onClick = {
