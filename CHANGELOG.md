@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.1.29 (2026-12-21)
+
+Accessibility recovery, from Armin's 0.1.28 device report (17:54): the
+service was enabled in system settings but not connected
+(`accessibilityEnabled=true accessibilityServiceConnected=false`,
+`AccessibilityService instance is null`), so three whole-decode takes
+failed to insert and sat pending with no target package, looping on
+`blocked_package`. Nothing warned him before recording, and
+onboarding/settings reported the permission as granted from the enabled
+list alone. Android does not let an app enable or restart its own
+accessibility service (MIUI drops the binding after process death/app
+updates and does not always rebind), so this release detects and guides
+instead of pretending: health is connected / enabled-but-not-connected /
+disabled; tapping the bubble (or opening the app) in a non-connected
+state shows a plain Persian repair card with a «درستش کن» button straight
+to TipVoice's accessibility settings page (Android 14+ details screen,
+general list otherwise) and the exact off/on step, and recording does
+not start into a dead insertion path (a 1.5 s grace covers a bind
+already in flight). When the service reconnects the card closes by
+itself and pending text auto-retries under the existing guards (same
+target package, editable, non-sensitive; unknown target stays on the
+card with «درج دوباره»/«کپی متن» and a written reason instead of a
+silent loop — pending policy now names `WAIT_ACCESSIBILITY`). The
+service lifecycle is hardened and logged without user text
+(created/connected with reconnect flag/unbind/destroy/interrupt, bind
+counters in the diagnostic report), event/focus callbacks can no longer
+crash the binding on a stale node, a cancelled scope is recreated on
+rebind, and pinned target state clears on destroy. Onboarding/settings
+now show granted only when actually connected. Dictation/whole-decode
+0.1.28, manual Persian default + Azerbaijani manual (Perso-Arabic, no
+auto, no Istanbul), design and permissions untouched; no new
+permission. Device test is Armin's: simulate enabled-not-connected,
+repair card, reconnect and pending auto-insert.
+
 ## 0.1.28 (2026-12-21)
 
 Persian accuracy fix from Armin's 0.1.27 device samples: he dictated

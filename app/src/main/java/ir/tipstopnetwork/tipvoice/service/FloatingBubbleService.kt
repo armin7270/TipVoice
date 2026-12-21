@@ -110,6 +110,13 @@ class FloatingBubbleService : Service() {
     @Volatile private var pendingRetryInFlight = false
     private var pendingRetryJob: kotlinx.coroutines.Job? = null
 
+    // Accessibility repair card (0.1.29): shown instead of recording when
+    // the service is enabled-but-not-connected (or disabled), so dictated
+    // text is never produced into a dead insertion path.
+    private var repairCardView: View? = null
+    private var prevA11yConnected: Boolean? = null
+    private var lastPendingSkipDecision: String? = null
+
     // Temporary hide for this keyboard session only (drag onto the ✕); never the permanent setting.
     private val sessionHide = BubbleSessionHide()
 
@@ -187,6 +194,7 @@ class FloatingBubbleService : Service() {
             audioRecorder.stopAndGetPcm()
         }
         dismissProfilePicker()
+        dismissRepairCard()
         dismissPendingCard()
         removeBubbleOverlay()
         serviceScope.cancel()
@@ -687,6 +695,35 @@ class FloatingBubbleService : Service() {
                             "autoHide=${settings.autoHideBubble} sessionHidden=${sessionHide.hidden}"
                     )
                 }
+                // Accessibility reconnect (0.1.29): service came back after a
+                // toggle/repair — close the repair card by itself and retry
+                // pending text under the existing guards, no extra tap.
+                val prevConnected = prevA11yConnected
+                prevA11yConnected = snap.a11yConnected
+                if (prevConnected != null &&
+                    AccessibilityRecovery.isReconnect(prevConnected, snap.a11yConnected)
+                ) {
+                    LiveLog.add(
+                        "a11y",
+                        "reconnected pendingChars=${pendingText.length} " +
+                            "pendingTarget=${pendingState?.targetPackage}"
+                    )
+                    dismissRepairCard()
+                    lastPendingSkipDecision = null
+                    if (pendingState != null && snap.bubbleState == BubbleState.IDLE) {
+                        serviceScope.launch {
+                            // Focus may settle a beat after rebind; try a few
+                            // policy-gated rounds, then the card stays manual.
+                            for (waitMs in longArrayOf(300L, 900L, 2_000L)) {
+                                kotlinx.coroutines.delay(waitMs)
+                                if (pendingState == null) break
+                                if (attemptPendingAutoInsert(reason = "a11y-reconnect")) break
+                            }
+                        }
+                    }
+                }
+                if (snap.a11yConnected) dismissRepairCard()
+
                 // Pending insert (0.1.17): focus/keyboard returning to the package
                 // the dictation started in retries automatically — the 0.1.15
                 // witness sat on the card after the user came back to Messages.
@@ -786,6 +823,33 @@ class FloatingBubbleService : Service() {
     private fun startRecording() {
         autoGate.noteManualStart()
         serviceScope.launch {
+            // Accessibility gate (0.1.29): never record into a dead
+            // insertion path. Enabled-but-not-connected gets a short grace
+            // for a bind already in flight, then the repair card instead
+            // of three lost dictations (Armin's 0.1.28 witness).
+            var health = AccessibilityStatus.health(this@FloatingBubbleService)
+            if (health == AccessibilityRecovery.Health.ENABLED_NOT_CONNECTED) {
+                var waitedMs = 0L
+                while (waitedMs < AccessibilityRecovery.CONNECT_GRACE_MS &&
+                    !TipVoiceAccessibilityService.isConnected.value
+                ) {
+                    kotlinx.coroutines.delay(AccessibilityRecovery.CONNECT_POLL_MS)
+                    waitedMs += AccessibilityRecovery.CONNECT_POLL_MS
+                }
+                health = AccessibilityStatus.health(this@FloatingBubbleService)
+                if (health == AccessibilityRecovery.Health.CONNECTED) {
+                    LiveLog.add("a11y", "connect grace recovered waitedMs=$waitedMs")
+                }
+            }
+            if (AccessibilityRecovery.shouldBlockRecording(health)) {
+                LiveLog.add(
+                    "dictation",
+                    "start blocked: accessibility ${AccessibilityRecovery.logState(health)}"
+                )
+                showAccessibilityRepairCard(health)
+                return@launch
+            }
+            dismissRepairCard()
             val settings = (application as TipVoiceApp).settingsRepository.getSettings()
             val blocked = DictationStart.blockedReason(settings)
             if (blocked != null) {
@@ -1117,6 +1181,108 @@ class FloatingBubbleService : Service() {
         controlsView = null
     }
 
+
+    /**
+     * Plain Persian repair card for enabled-but-not-connected (or disabled)
+     * accessibility (0.1.29). Android cannot let the app toggle its own
+     * accessibility service, so one button goes straight to the system
+     * page and the steps say exactly what to tap; the card closes by
+     * itself when the service reconnects.
+     */
+    private fun showAccessibilityRepairCard(health: AccessibilityRecovery.Health) {
+        if (health == AccessibilityRecovery.Health.CONNECTED) {
+            dismissRepairCard()
+            return
+        }
+        dismissRepairCard()
+        val wm = windowManager ?: return
+        val density = resources.displayMetrics.density
+        val night = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val hd = if (night) HdColors.Dark else HdColors.Light
+        val pad = (14 * density).toInt()
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 20 * density
+                setColor(hd.chrome.toArgb())
+                setStroke((1 * density).toInt(), hd.glassBorderTop.toArgb())
+            }
+            elevation = 12 * density
+            setPadding(pad, pad, pad, pad)
+        }
+        card.addView(TextView(this).apply {
+            text = "درج متن وصل نیست"
+            setTextColor(hd.textPrimary.toArgb())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        })
+        card.addView(TextView(this).apply {
+            text = AccessibilityRecovery.repairStepsFa(health) +
+                if (pendingState != null) {
+                    "\nمتن قبلی‌ات روی کارت مانده و گم نمی‌شود."
+                } else {
+                    ""
+                }
+            setTextColor(hd.textSecondary.toArgb())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setPadding(0, (6 * density).toInt(), 0, (10 * density).toInt())
+        })
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun actionButton(label: String, primary: Boolean, onClick: () -> Unit) = TextView(this).apply {
+            this.text = label
+            gravity = Gravity.CENTER
+            setTextColor(if (primary) hd.onAccent.toArgb() else hd.textPrimary.toArgb())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 14 * density
+                setColor(if (primary) hd.accent.toArgb() else hd.surfaceHigh.toArgb())
+            }
+            setPadding((16 * density).toInt(), (10 * density).toInt(), (16 * density).toInt(), (10 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = (8 * density).toInt() }
+            setOnClickListener { onClick() }
+        }
+        row.addView(actionButton("درستش کن", primary = true) {
+            AccessibilityStatus.openSettings(this)
+        })
+        row.addView(actionButton("بستن", primary = false) { dismissRepairCard() })
+        card.addView(row)
+        val cardWidth = minOf(
+            (340 * density).toInt(),
+            resources.displayMetrics.widthPixels - (32 * density).toInt()
+        ).coerceAtLeast((220 * density).toInt())
+        val params = WindowManager.LayoutParams(
+            cardWidth,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = (120 * density).toInt()
+        }
+        repairCardView = card
+        runCatching { wm.addView(card, params) }.onFailure { repairCardView = null }
+        LiveLog.add(
+            "a11y",
+            "repair card shown state=${AccessibilityRecovery.logState(health)} " +
+                "pendingChars=${pendingText.length}"
+        )
+    }
+
+    private fun dismissRepairCard() {
+        val view = repairCardView ?: return
+        runCatching { windowManager?.removeView(view) }
+        repairCardView = null
+        LiveLog.add("a11y", "repair card dismissed connected=${TipVoiceAccessibilityService.isConnected.value}")
+    }
+
     /**
      * Card holding dictated text whose automatic insert failed, with «درج دوباره» and «کپی متن».
      * The text itself is shown only here (the user's own dictation); it never goes to the log.
@@ -1132,6 +1298,7 @@ class FloatingBubbleService : Service() {
             newText
         }
         dismissPendingCard()
+        lastPendingSkipDecision = null
         pendingText = text
         pendingState = ir.tipstopnetwork.tipvoice.text.PendingInsertState(
             text = text,
@@ -1157,11 +1324,32 @@ class FloatingBubbleService : Service() {
             elevation = 12 * density
             setPadding(pad, pad, pad, pad)
         }
+        val pendingHealth = AccessibilityStatus.health(this)
         card.addView(TextView(this).apply {
             this.text = "درج نشد؛ متن گم نشده است:"
             setTextColor(hd.textSecondary.toArgb())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
         })
+        // Say why it is waiting and how to get out (0.1.29): a dead
+        // accessibility binding or an unknown target must never look like
+        // a silent loop to a non-technical user.
+        val pendingHint = when {
+            pendingHealth != AccessibilityRecovery.Health.CONNECTED ->
+                "دسترسی‌پذیری وصل نیست. «درستش کن» را بزن و «درج متن TipVoice» را " +
+                    "یک بار خاموش و دوباره روشن کن؛ بعد برگرد روی فیلد متن."
+            pendingState?.targetPackage == null ->
+                "مقصد متن معلوم نیست. روی فیلد متنی که می‌خواهی بزن، بعد «درج دوباره» را بزن؛ " +
+                    "یا متن را کپی کن و هرجا خواستی بچسبان."
+            else -> null
+        }
+        if (pendingHint != null) {
+            card.addView(TextView(this).apply {
+                this.text = pendingHint
+                setTextColor(hd.textSecondary.toArgb())
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setPadding(0, (4 * density).toInt(), 0, 0)
+            })
+        }
         card.addView(TextView(this).apply {
             this.text = text
             setTextColor(hd.textPrimary.toArgb())
@@ -1197,6 +1385,16 @@ class FloatingBubbleService : Service() {
         })
         row.addView(actionButton("بستن", primary = false) { dismissPendingCard() })
         card.addView(row)
+        if (pendingHealth != AccessibilityRecovery.Health.CONNECTED) {
+            val repairRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, (8 * density).toInt(), 0, 0)
+            }
+            repairRow.addView(actionButton("درستش کن", primary = true) {
+                AccessibilityStatus.openSettings(this)
+            })
+            card.addView(repairRow)
+        }
 
         val cardWidth = minOf(
             (340 * density).toInt(),
@@ -1247,6 +1445,7 @@ class FloatingBubbleService : Service() {
             sensitiveFocused = sensitiveFocused,
             ownPackage = packageName,
             nowMs = android.os.SystemClock.elapsedRealtime(),
+            accessibilityConnected = TipVoiceAccessibilityService.isConnected.value,
         )
         if (decision != ir.tipstopnetwork.tipvoice.text.PendingInsertPolicy.Decision.RETRY) return
         serviceScope.launch { attemptPendingAutoInsert(reason = "focus-return") }
@@ -1263,8 +1462,14 @@ class FloatingBubbleService : Service() {
             sensitiveFocused = TipVoiceAccessibilityService.isSensitiveFocused.value,
             ownPackage = packageName,
             nowMs = android.os.SystemClock.elapsedRealtime(),
+            accessibilityConnected = TipVoiceAccessibilityService.isConnected.value,
         )
         if (decision != ir.tipstopnetwork.tipvoice.text.PendingInsertPolicy.Decision.RETRY) {
+            // No silent blocked_package loop (0.1.29): log a repeated skip
+            // decision once; the pending card itself shows the way out.
+            val skipKey = decision.name + ":" + state.text.length
+            if (skipKey == lastPendingSkipDecision) return false
+            lastPendingSkipDecision = skipKey
             LiveLog.add(
                 "insert",
                 "pending auto-retry skipped reason=$reason decision=${decision.name.lowercase()} " +
@@ -1310,6 +1515,16 @@ class FloatingBubbleService : Service() {
     private fun retryPendingInsert() {
         val text = pendingText
         if (text.isBlank() || pendingRetryInFlight) return
+        val health = AccessibilityStatus.health(this)
+        if (AccessibilityRecovery.shouldBlockRecording(health)) {
+            LiveLog.add(
+                "insert",
+                "pending manual retry blocked accessibility=" +
+                    AccessibilityRecovery.logState(health) + " chars=${text.length}"
+            )
+            showAccessibilityRepairCard(health)
+            return
+        }
         // Manual tap = the user's confirmation, also for a different app than
         // the original target. Launcher/system UI still never receives it.
         val focusedPackage = TipVoiceAccessibilityService.focusedPackage.value

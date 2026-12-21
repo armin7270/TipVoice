@@ -3,8 +3,11 @@ package ir.tipstopnetwork.tipvoice.service
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.os.Build
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
+import ir.tipstopnetwork.tipvoice.data.LiveLog
 
 /**
  * Whether TipVoice's accessibility service is turned on, according to the system.
@@ -12,6 +15,38 @@ import android.view.accessibility.AccessibilityManager
  * flag can lag behind after a process start or a missed bind event.
  */
 object AccessibilityStatus {
+
+    /** Current health: connected, enabled-but-not-connected, or disabled. */
+    fun health(context: Context): AccessibilityRecovery.Health =
+        AccessibilityRecovery.health(
+            enabledInSettings = isEnabled(context),
+            serviceConnected = TipVoiceAccessibilityService.isConnected.value,
+        )
+
+    /**
+     * Opens system accessibility settings, straight to TipVoice's own page
+     * where the platform supports it (Android 14+ details screen), else the
+     * general list. Android never lets the app toggle the service itself;
+     * this is the closest one-tap repair route. Returns which route opened.
+     */
+    fun openSettings(context: Context): String {
+        val component = ComponentName(context, TipVoiceAccessibilityService::class.java)
+        if (Build.VERSION.SDK_INT >= 34) {
+            val details = Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS").apply {
+                putExtra("android.intent.extra.COMPONENT_NAME", component)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (runCatching { context.startActivity(details) }.isSuccess) {
+                LiveLog.add("a11y", "repair settings opened route=details")
+                return "details"
+            }
+        }
+        val list = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val opened = runCatching { context.startActivity(list) }.isSuccess
+        LiveLog.add("a11y", "repair settings opened route=${if (opened) "list" else "failed"}")
+        return if (opened) "list" else "failed"
+    }
 
     fun isEnabled(context: Context): Boolean {
         val want = ComponentName(context, TipVoiceAccessibilityService::class.java)

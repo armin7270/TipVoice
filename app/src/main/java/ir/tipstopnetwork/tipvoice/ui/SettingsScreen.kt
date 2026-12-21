@@ -89,6 +89,7 @@ import ir.tipstopnetwork.tipvoice.ui.theme.Hd
 import ir.tipstopnetwork.tipvoice.ui.components.OutlinedButton
 import ir.tipstopnetwork.tipvoice.ui.components.Switch
 import ir.tipstopnetwork.tipvoice.ui.components.TextButton
+import ir.tipstopnetwork.tipvoice.service.AccessibilityRecovery
 import ir.tipstopnetwork.tipvoice.service.AccessibilityStatus
 import ir.tipstopnetwork.tipvoice.service.TipVoiceAccessibilityService
 import kotlinx.coroutines.launch
@@ -110,18 +111,20 @@ fun SettingsScreen(
     val bubbleRunning by FloatingBubbleService.isRunning.collectAsStateWithLifecycle()
     val a11yLive by TipVoiceAccessibilityService.isConnected.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
-    var a11yEnabled by remember { mutableStateOf(AccessibilityStatus.isEnabled(context) || a11yLive) }
+    var a11yEnabled by remember { mutableStateOf(AccessibilityStatus.isEnabled(context)) }
     DisposableEffect(lifecycleOwner, a11yLive) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                a11yEnabled = AccessibilityStatus.isEnabled(context) || TipVoiceAccessibilityService.isConnected.value
+                a11yEnabled = AccessibilityStatus.isEnabled(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        a11yEnabled = AccessibilityStatus.isEnabled(context) || a11yLive
+        a11yEnabled = AccessibilityStatus.isEnabled(context)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    val a11yConnected = a11yEnabled
+    // Enabled in settings is not connected (0.1.29 witness): keep both.
+    val a11yConnected = a11yLive
+    val a11yHealth = AccessibilityRecovery.health(a11yEnabled, a11yLive)
     val lastDebug by LastDictationDebugStore.lastDebug.collectAsStateWithLifecycle()
 
     var showPresetDialog by remember { mutableStateOf(false) }
@@ -294,6 +297,41 @@ fun SettingsScreen(
             }
         }
     ) {
+            // Accessibility repair banner (0.1.29): app-open detection for
+            // enabled-but-not-connected, with the one-tap repair route.
+            if (a11yHealth != AccessibilityRecovery.Health.CONNECTED) {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            t("درج متن وصل نیست", "Text insertion is not connected"),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Hd.colors.danger
+                        )
+                        Text(
+                            if (a11yHealth == AccessibilityRecovery.Health.ENABLED_NOT_CONNECTED) {
+                                t(
+                                    "دسترسی‌پذیری TipVoice روشن است ولی وصل نیست؛ برای همین متن درج نمی‌شود. «درستش کن» را بزن و «درج متن TipVoice» را یک بار خاموش و دوباره روشن کن، بعد برگرد این‌جا؛ خودم تشخیص می‌دهم.",
+                                    "TipVoice accessibility is on but not connected, so text cannot be inserted. Tap Fix, turn TipVoice Text Insertion off and on once, then come back here."
+                                )
+                            } else {
+                                t(
+                                    "دسترسی‌پذیری TipVoice خاموش است؛ بدون آن متن درج نمی‌شود. «درستش کن» را بزن و «درج متن TipVoice» را روشن کن.",
+                                    "TipVoice accessibility is off; text cannot be inserted without it. Tap Fix and turn TipVoice Text Insertion on."
+                                )
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Hd.colors.textSecondary
+                        )
+                        Button(onClick = { AccessibilityStatus.openSettings(context) }) {
+                            Text(t("درستش کن", "Fix it"))
+                        }
+                    }
+                }
+            }
+
             // UI language: Persian default, English optional.
             Card(modifier = Modifier.fillMaxWidth()) {
                 Row(
@@ -1209,6 +1247,8 @@ fun SettingsScreen(
                             microphoneGranted = perm.microphoneGranted,
                             accessibilityEnabled = AccessibilityStatus.isEnabled(context),
                             accessibilityConnected = a11yLive,
+                            accessibilityConnects = TipVoiceAccessibilityService.connectCount,
+                            accessibilityDisconnects = TipVoiceAccessibilityService.disconnectCount,
                             batteryExempt = perm.batteryOptimizedExempt,
                             keyboardVisible = TipVoiceAccessibilityService.isKeyboardVisible.value,
                             sensitiveFieldFocused = TipVoiceAccessibilityService.isSensitiveFocused.value,

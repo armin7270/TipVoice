@@ -61,21 +61,32 @@ data class PermissionStatus(
     val overlayGranted: Boolean,
     val accessibilityGranted: Boolean,
     val microphoneGranted: Boolean,
-    val batteryOptimizedExempt: Boolean
+    val batteryOptimizedExempt: Boolean,
+    /** Connected / enabled-but-not-connected / disabled (0.1.29). */
+    val accessibilityHealth: ir.tipstopnetwork.tipvoice.service.AccessibilityRecovery.Health =
+        ir.tipstopnetwork.tipvoice.service.AccessibilityRecovery.Health.DISABLED
 )
 
 fun checkPermissionStatus(context: Context, a11yConnected: Boolean = false): PermissionStatus {
-    // System-level enabled list wins; the in-process connected flag is only a live hint.
+    // Granted means actually connected (0.1.29): the enabled list alone
+    // hid Armin's enabled-but-not-connected state behind a green tick
+    // while every insert failed.
     val overlay = Settings.canDrawOverlays(context)
     val mic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
         PackageManager.PERMISSION_GRANTED
     val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
     val batteryExempt = pm?.isIgnoringBatteryOptimizations(context.packageName) ?: false
+    val health = ir.tipstopnetwork.tipvoice.service.AccessibilityRecovery.health(
+        enabledInSettings = ir.tipstopnetwork.tipvoice.service.AccessibilityStatus.isEnabled(context),
+        serviceConnected = a11yConnected,
+    )
     return PermissionStatus(
         overlayGranted = overlay,
-        accessibilityGranted = a11yConnected || ir.tipstopnetwork.tipvoice.service.AccessibilityStatus.isEnabled(context),
+        accessibilityGranted =
+            health == ir.tipstopnetwork.tipvoice.service.AccessibilityRecovery.Health.CONNECTED,
         microphoneGranted = mic,
-        batteryOptimizedExempt = batteryExempt
+        batteryOptimizedExempt = batteryExempt,
+        accessibilityHealth = health
     )
 }
 
@@ -197,13 +208,26 @@ fun OnboardingScreen(
             PermissionStepCard(
                 stepNumber = 2,
                 title = t("درج متن با دسترسی‌پذیری", "Accessibility Text Insertion"),
-                description = t("متن دیکته‌شده را در کادر متنیِ فعال درج می‌کند و برای فرمان‌های صوتی، متن انتخاب‌شده را می‌خواند. هیچ محتوای دیگری از صفحه را نمی‌خواند، ذخیره نمی‌کند و نمی‌فرستد.", "Inserts dictated text into the focused text box and reads selected text for voice commands. Never reads, stores, or sends other screen content."),
+                description = if (
+                    status.accessibilityHealth ==
+                    ir.tipstopnetwork.tipvoice.service.AccessibilityRecovery.Health.ENABLED_NOT_CONNECTED
+                ) {
+                    t(
+                        "روشن است ولی وصل نیست؛ برای همین متن درج نمی‌شود. «درستش کن» را بزن و «درج متن TipVoice» را یک بار خاموش و دوباره روشن کن، بعد برگرد این‌جا.",
+                        "It is on but not connected, so text cannot be inserted. Tap Fix, turn TipVoice Text Insertion off and on once, then come back here."
+                    )
+                } else {
+                    t("متن دیکته‌شده را در کادر متنیِ فعال درج می‌کند و برای فرمان‌های صوتی، متن انتخاب‌شده را می‌خواند. هیچ محتوای دیگری از صفحه را نمی‌خواند، ذخیره نمی‌کند و نمی‌فرستد.", "Inserts dictated text into the focused text box and reads selected text for voice commands. Never reads, stores, or sends other screen content.")
+                },
                 granted = status.accessibilityGranted,
-                buttonLabel = t("باز کردن دسترسی‌پذیری", "Open Accessibility"),
+                buttonLabel = if (
+                    status.accessibilityHealth ==
+                    ir.tipstopnetwork.tipvoice.service.AccessibilityRecovery.Health.ENABLED_NOT_CONNECTED
+                ) t("درستش کن", "Fix it") else t("باز کردن دسترسی‌پذیری", "Open Accessibility"),
                 secondaryLabel = t("در Android 13+ مسدود شده؟", "Android 13+ blocked?"),
                 onSecondaryAction = { showRestrictedHelpDialog = true },
                 onAction = {
-                    context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    ir.tipstopnetwork.tipvoice.service.AccessibilityStatus.openSettings(context)
                 }
             )
 

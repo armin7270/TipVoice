@@ -43,6 +43,9 @@ data class DiagnosticInput(
     val accessibilityEnabled: Boolean,
     /** Accessibility service actually bound/connected in this process (0.1.25 lesson). */
     val accessibilityConnected: Boolean,
+    /** Bind/unbind counts this process (0.1.29 lifecycle evidence). */
+    val accessibilityConnects: Int = 0,
+    val accessibilityDisconnects: Int = 0,
     val batteryExempt: Boolean,
     val keyboardVisible: Boolean,
     val sensitiveFieldFocused: Boolean,
@@ -134,6 +137,7 @@ object DiagnosticReport {
             appendLine("[permissions/state]")
             appendLine("microphone=${input.microphoneGranted} overlay=${input.overlayGranted} batteryExempt=${input.batteryExempt}")
             appendLine("accessibilityEnabled=${input.accessibilityEnabled} accessibilityServiceConnected=${input.accessibilityConnected}")
+            appendLine("accessibilityConnects=${input.accessibilityConnects} accessibilityDisconnects=${input.accessibilityDisconnects}")
             if (input.accessibilityEnabled && !input.accessibilityConnected) {
                 appendLine("accessibilityWarning: enabled in settings but service NOT connected; toggle TipVoice accessibility off/on")
             }

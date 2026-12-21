@@ -29,6 +29,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,7 +61,9 @@ private data class SavedTextClip(
  */
 class TipVoiceAccessibilityService : AccessibilityService() {
 
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    // Recreated on connect if a previous destroy cancelled it: a rebind of
+    // this instance must never launch into a dead scope (0.1.29).
+    private var serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val keyboardDebounce = KeyboardVisibilityDebounce()
     private var applyKeyboardRunnable: Runnable? = null
@@ -83,11 +86,28 @@ class TipVoiceAccessibilityService : AccessibilityService() {
     private var clipboardBackup: SavedTextClip? = null
     private var clipboardFallbackText: String? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        LiveLog.add(
+            "a11y",
+            "service created enabled=${AccessibilityStatus.isEnabled(this)} connects=$connectCount"
+        )
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
+        if (!serviceScope.isActive) {
+            serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        }
+        val reconnect = connectCount > 0
+        connectCount++
         instance = this
         _isConnected.value = true
-        LiveLog.add("a11y", "accessibility connected")
+        LiveLog.add(
+            "a11y",
+            "accessibility connected connects=$connectCount reconnect=$reconnect " +
+                "enabled=${AccessibilityStatus.isEnabled(this)}"
+        )
         // Bubble auto-start as soon as insertion is enabled (if user has not turned it off).
         serviceScope.launch {
             val settings = (application as ir.tipstopnetwork.tipvoice.TipVoiceApp)
@@ -132,6 +152,17 @@ class TipVoiceAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
+        // A crash here can make the system drop the binding and (on MIUI)
+        // not rebind until the user toggles the service — the exact
+        // enabled-but-not-connected state from the 0.1.28 witness. Never
+        // let a stale node/window throw out of the event callback.
+        runCatching { handleAccessibilityEvent(event) }
+            .onFailure {
+                LiveLog.add("a11y", "event handler failed type=${event.eventType} error=${it.javaClass.simpleName}")
+            }
+    }
+
+    private fun handleAccessibilityEvent(event: AccessibilityEvent) {
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOWS_CHANGED,
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
@@ -148,7 +179,9 @@ class TipVoiceAccessibilityService : AccessibilityService() {
         }
     }
 
-    override fun onInterrupt() = Unit
+    override fun onInterrupt() {
+        LiveLog.add("a11y", "accessibility interrupt connects=$connectCount")
+    }
 
     override fun onUnbind(intent: Intent?): Boolean {
         stopKeyboardWatchdog()
@@ -164,7 +197,12 @@ class TipVoiceAccessibilityService : AccessibilityService() {
         _isSensitiveFocused.value = false
         _isEditableFocused.value = false
         _focusedPackage.value = null
-        LiveLog.add("a11y", "accessibility disconnected")
+        disconnectCount++
+        LiveLog.add(
+            "a11y",
+            "accessibility unbind disconnects=$disconnectCount " +
+                "enabled=${AccessibilityStatus.isEnabled(this)}"
+        )
         return super.onUnbind(intent)
     }
 
@@ -175,17 +213,32 @@ class TipVoiceAccessibilityService : AccessibilityService() {
         focusRecheck = null
         focusGrace.reset()
         cachedNode = null
+        pinnedNode = null
         if (instance === this) instance = null
         _isConnected.value = false
         _isKeyboardVisible.value = false
         _isSensitiveFocused.value = false
         _isEditableFocused.value = false
         _focusedPackage.value = null
+        LiveLog.add(
+            "a11y",
+            "service destroyed connects=$connectCount disconnects=$disconnectCount " +
+                "enabled=${AccessibilityStatus.isEnabled(this)}"
+        )
         serviceScope.cancel()
         super.onDestroy()
     }
 
     private fun updateSensitiveFocusedState() {
+        // Same crash guard as the event callback (watchdog/focus recheck
+        // call this off-event): a stale node must never kill the binding.
+        runCatching { updateSensitiveFocusedStateInner() }
+            .onFailure {
+                LiveLog.add("a11y", "focus update failed error=${it.javaClass.simpleName}")
+            }
+    }
+
+    private fun updateSensitiveFocusedStateInner() {
         val focused = runCatching { findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
         _isSensitiveFocused.value = focused?.let(::isSensitive) == true
         // Current-focus truth for bubble visibility: an editable field in another app right
@@ -921,6 +974,13 @@ class TipVoiceAccessibilityService : AccessibilityService() {
 
         @Volatile
         private var instance: TipVoiceAccessibilityService? = null
+
+        // Lifecycle counters for diagnostics: a report after a disconnect
+        // shows whether the system ever rebound the service (0.1.29).
+        @Volatile var connectCount: Int = 0
+            private set
+        @Volatile var disconnectCount: Int = 0
+            private set
 
         private val _isConnected = MutableStateFlow(false)
         val isConnected: StateFlow<Boolean> = _isConnected.asStateFlow()

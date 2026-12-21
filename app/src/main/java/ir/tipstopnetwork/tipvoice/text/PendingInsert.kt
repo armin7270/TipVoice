@@ -59,6 +59,8 @@ object PendingInsertPolicy {
         EXPIRED,
         /** Attempt cap reached; card remains for manual retry. */
         EXHAUSTED,
+        /** Accessibility service not connected: wait for reconnect, never loop. */
+        WAIT_ACCESSIBILITY,
         /** Already inserted or dismissed by the user. */
         CLOSED,
     }
@@ -84,10 +86,15 @@ object PendingInsertPolicy {
         sensitiveFocused: Boolean,
         ownPackage: String,
         nowMs: Long,
+        accessibilityConnected: Boolean = true,
     ): Decision {
         if (state.status != PendingInsertState.Status.ACTIVE || state.text.isBlank()) {
             return Decision.CLOSED
         }
+        // 0.1.29 witness: enabled-but-not-connected left pending text
+        // looping on blocked_package with a null target. Name the real
+        // blocker so the card can show the repair route instead.
+        if (!accessibilityConnected) return Decision.WAIT_ACCESSIBILITY
         if (nowMs - state.createdAtMs > AUTO_WINDOW_MS) return Decision.EXPIRED
         if (state.autoAttempts >= MAX_AUTO_ATTEMPTS) return Decision.EXHAUSTED
         if (sensitiveFocused) return Decision.BLOCKED_SENSITIVE

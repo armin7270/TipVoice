@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import ir.tipstopnetwork.tipvoice.service.AccessibilityStatus
 import ir.tipstopnetwork.tipvoice.service.TipVoiceAccessibilityService
 import ir.tipstopnetwork.tipvoice.ui.checkPermissionStatus
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -41,7 +42,15 @@ class AccessibilityStatusTest {
     fun enabledWhenListedInSecureSettings() {
         setEnabled(want())
         assertTrue(AccessibilityStatus.isEnabled(context))
-        assertTrue(checkPermissionStatus(context, a11yConnected = false).accessibilityGranted)
+        // 0.1.29 witness: enabled-but-not-connected is NOT granted — the
+        // green tick hid three failed inserts. Health names the state.
+        val status = checkPermissionStatus(context, a11yConnected = false)
+        assertFalse(status.accessibilityGranted)
+        assertEquals(
+            ir.tipstopnetwork.tipvoice.service.AccessibilityRecovery.Health.ENABLED_NOT_CONNECTED,
+            status.accessibilityHealth
+        )
+        assertTrue(checkPermissionStatus(context, a11yConnected = true).accessibilityGranted)
     }
 
     @Test

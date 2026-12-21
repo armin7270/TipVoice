@@ -87,6 +87,38 @@ class PendingInsertTest {
         )
     }
 
+    @Test fun disconnectedAccessibilityWaitsInsteadOfBlockedLoop() {
+        // 0.1.29 witness: pending with null target looped on
+        // blocked_package while the service was not connected. The real
+        // blocker is named so the card can show the repair route, and
+        // reconnect + same target retries under the usual guards.
+        assertEquals(
+            PendingInsertPolicy.Decision.WAIT_ACCESSIBILITY,
+            PendingInsertPolicy.decide(
+                state(target = null), focusedPackage = null,
+                editableFocused = false, sensitiveFocused = false,
+                ownPackage = own, nowMs = 60_000L, accessibilityConnected = false,
+            ),
+        )
+        assertEquals(
+            PendingInsertPolicy.Decision.RETRY,
+            PendingInsertPolicy.decide(
+                state(), focusedPackage = messages,
+                editableFocused = true, sensitiveFocused = false,
+                ownPackage = own, nowMs = 60_000L, accessibilityConnected = true,
+            ),
+        )
+        // Unknown target still never auto-inserts after reconnect.
+        assertEquals(
+            PendingInsertPolicy.Decision.WAIT_TARGET_PACKAGE,
+            PendingInsertPolicy.decide(
+                state(target = null), focusedPackage = messages,
+                editableFocused = true, sensitiveFocused = false,
+                ownPackage = own, nowMs = 60_000L, accessibilityConnected = true,
+            ),
+        )
+    }
+
     @Test fun stateTransitions() {
         val s = state()
         val failed = PendingInsertPolicy.onAutoAttempt(s, inserted = false, nowMs = 2_000L)

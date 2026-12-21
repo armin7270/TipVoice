@@ -1,3 +1,31 @@
+## TipVoice 0.1.29 — accessibility recovery (device)
+
+1. Install 0.1.29 over 0.1.28; dictation, whole-decode final text,
+   design and manual language switch must behave exactly as before.
+2. Simulate enabled-but-not-connected: in system settings turn
+   «درج متن TipVoice» off, force-stop TipVoice (or update/reboot), turn
+   it back on only if the phone leaves it unbound — or simply turn it
+   off for the disabled variant. Tap the bubble in a text field:
+   recording must NOT start; a Persian card «درج متن وصل نیست» must
+   appear with the off/on steps and a «درستش کن» button.
+3. Tap «درستش کن»: system accessibility settings must open (TipVoice's
+   own page on Android 14+, the list otherwise). Toggle
+   «درج متن TipVoice» off and on, return to the text field: the card
+   must close by itself and the next bubble tap must dictate and insert
+   normally. Log must show `repair card shown`, `accessibility
+   connected ... reconnect=...`, `reconnected pendingChars=...`.
+4. Pending: with accessibility disconnected, confirm no new dictation
+   is produced; if a pending card from before exists, it must explain
+   why it waits and offer «درستش کن» next to «درج دوباره»/«کپی متن» —
+   never a silent loop. After reconnect, pending text for the same app
+   must insert by itself; unknown-target text must stay on the card
+   until «درج دوباره» in the chosen field.
+5. Open the app while disconnected: settings top (and onboarding step
+   2) must show the repair card/text, never a green granted tick.
+6. Send the diagnostic report: it must show
+   `accessibilityConnects=`/`accessibilityDisconnects=` and the a11y
+   lifecycle lines, with no dictated text anywhere.
+
 ## TipVoice 0.1.28 — whole-decode final text (device)
 
 1. Install 0.1.28 over 0.1.27; bubble, design and manual language switch
