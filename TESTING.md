@@ -1,3 +1,16 @@
+## TipVoice 0.1.27 — diagnostic report for Ana (device)
+
+1. Install 0.1.27 over 0.1.26; dictation must behave exactly as before.
+2. Settings → «گزارش تشخیصی برای آنا»: one tap copies the report and opens
+   the share sheet. Paste it to Ana; it must show version 0.1.27 (127),
+   device/Android, pack statuses, accessibilityEnabled and
+   accessibilityServiceConnected as separate values, masked URLs, and no
+   dictated text, token or password anywhere.
+3. Settings → «ذخیره فایل گزارش تشخیصی»: save
+   `tipvoice-diagnostic-report.txt`; its content must match the copied report.
+4. Regression: dictate one Persian sentence («کی میای تقریباً») with the
+   bubble; insertion, speed and spelling must be unchanged from 0.1.25/0.1.26.
+
 ## TipVoice 0.1.26 — Play Protect audit (device)
 
 1. Install 0.1.26 (ideally a fresh install on a phone without TipVoice, or

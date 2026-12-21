@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.1.27 (2026-12-21)
+
+«گزارش تشخیصی برای آنا» (diagnostic report for Ana), per Armin's all-projects
+instruction. Settings gains a clearly labeled one-tap button that builds a
+text-free diagnostic report, copies it and opens the share sheet with the
+exact same payload; a second button saves the identical payload to a file
+(`tipvoice-diagnostic-report.txt`) via the system document picker. The report
+carries app version/code, tinyasr engine/pack, device + Android version,
+active manual language/profile and installed packs, permissions with
+accessibility enabled-in-settings vs service-actually-connected shown
+separately (the 0.1.25 insertion lesson), bubble/keyboard state, masked
+settings (server/LLM URLs reduced to scheme, secrets only as a present
+count), self-test (pack ready, last warm-up, insertion service, last insert
+path/char counts), last actions, stuck point and error lines with
+timestamps, and the recent text-free log. Network is best-effort without new
+permissions; exit IP/ping are n/a for offline dictation. Known secret values
+and URL/bearer-like patterns are scrubbed from the whole report, unit-tested.
+Dictation behavior, speed, design and language modes are untouched (manual
+Persian default + Azerbaijani manual, no auto, no Istanbul). Device test is
+Armin's.
+
 ## 0.1.26 (2026-12-21)
 
 Play Protect audit (narrow reopening of frozen 0.1.25, no dictation/design/

@@ -52,8 +52,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ir.tipstopnetwork.tipvoice.BuildConfig
 import ir.tipstopnetwork.tipvoice.data.AppSettings
 import ir.tipstopnetwork.tipvoice.version.AppVersion
+import ir.tipstopnetwork.tipvoice.data.DiagnosticInput
+import ir.tipstopnetwork.tipvoice.data.DiagnosticReport
 import ir.tipstopnetwork.tipvoice.data.LastDictationDebugStore
 import ir.tipstopnetwork.tipvoice.data.LiveLog
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import android.content.Intent
 import ir.tipstopnetwork.tipvoice.data.AuthType
 import ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch
@@ -1148,6 +1158,93 @@ fun SettingsScreen(
                     appendLine("keyboardVisible=${TipVoiceAccessibilityService.isKeyboardVisible.value} sensitive=${TipVoiceAccessibilityService.isSensitiveFocused.value}")
                     lastDebug?.let { appendLine(it.formatForClipboard()) }
                 }
+                // «گزارش تشخیصی برای آنا»: one payload for copy, share and save.
+                var lastReport by remember { mutableStateOf<String?>(null) }
+                fun buildReport(): String {
+                    val secrets = settings.activeSecrets
+                    val networkStatus = runCatching {
+                        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                        val caps = cm?.getNetworkCapabilities(cm.activeNetwork)
+                        when {
+                            caps == null -> "offline-or-unknown"
+                            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "online wifi"
+                            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "online cellular"
+                            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "online ethernet"
+                            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "online vpn"
+                            else -> "online other"
+                        }
+                    }.getOrDefault("unknown (no network permission)")
+                    return DiagnosticReport.build(
+                        DiagnosticInput(
+                            generatedAt = LocalDateTime.now()
+                                .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.ROOT)),
+                            versionName = BuildConfig.VERSION_NAME,
+                            versionCode = BuildConfig.VERSION_CODE,
+                            deviceManufacturer = Build.MANUFACTURER.orEmpty(),
+                            deviceModel = Build.MODEL.orEmpty(),
+                            androidRelease = Build.VERSION.RELEASE.orEmpty(),
+                            androidSdk = Build.VERSION.SDK_INT,
+                            uiLanguage = settings.uiLanguage,
+                            dictationLanguageMode = settings.dictationLanguageMode.stored,
+                            profileName = active?.name.orEmpty(),
+                            engine = active?.engine?.name ?: "none",
+                            packId = active?.packId.orEmpty(),
+                            packStatuses = packStatus.mapValues { it.value.javaClass.simpleName },
+                            profileCount = settings.profiles.size,
+                            enabledProfileCount = settings.enabledProfiles.size,
+                            authType = active?.authType?.name ?: "none",
+                            baseUrl = active?.baseUrl.orEmpty(),
+                            llmUrl = active?.llmUrl.orEmpty(),
+                            sttModel = active?.sttModel.orEmpty(),
+                            llmModel = active?.llmModel.orEmpty(),
+                            cleanupEnabled = active?.cleanupEnabled ?: false,
+                            trustUserCa = active?.trustUserCa ?: false,
+                            secretValues = listOf(
+                                secrets.bearerToken, secrets.basicUsername, secrets.basicPassword,
+                                secrets.customHeaderValue, secrets.llmApiKey
+                            ),
+                            bubbleEnabled = settings.bubbleEnabled,
+                            bubbleRunning = bubbleRunning,
+                            overlayGranted = perm.overlayGranted,
+                            microphoneGranted = perm.microphoneGranted,
+                            accessibilityEnabled = AccessibilityStatus.isEnabled(context),
+                            accessibilityConnected = a11yLive,
+                            batteryExempt = perm.batteryOptimizedExempt,
+                            keyboardVisible = TipVoiceAccessibilityService.isKeyboardVisible.value,
+                            sensitiveFieldFocused = TipVoiceAccessibilityService.isSensitiveFocused.value,
+                            networkStatus = networkStatus,
+                            vadAutoStopEnabled = settings.vadAutoStopEnabled,
+                            adaptiveEndpointEnabled = settings.adaptiveEndpointEnabled,
+                            trailingSilenceMs = settings.trailingSilenceMs,
+                            autoStartOnKeyboard = settings.autoStartOnKeyboard,
+                            holdToTalk = settings.holdToTalk,
+                            protectSensitiveFields = settings.protectSensitiveFields,
+                            sessionLimitSeconds = settings.sessionLimitSeconds,
+                            transcriptGuard = settings.transcriptGuard,
+                            historyEnabled = settings.historyEnabled,
+                            dictionaryTermCount = settings.dictionaryTerms.size,
+                            snippetCount = settings.snippets.size,
+                            lastDebug = lastDebug,
+                            logLines = logLines
+                        )
+                    ).also { lastReport = it }
+                }
+                val saveReportLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.CreateDocument("text/plain")
+                ) { uri ->
+                    val payload = lastReport
+                    if (uri != null && payload != null) {
+                        runCatching {
+                            context.contentResolver.openOutputStream(uri)?.use {
+                                it.write(payload.toByteArray(Charsets.UTF_8))
+                            } ?: error("no output stream")
+                        }.onSuccess {
+                            Toast.makeText(context, t("گزارش ذخیره شد.", "Report saved."), Toast.LENGTH_SHORT).show()
+                        }.onFailure {
+                            Toast.makeText(context, t("ذخیره گزارش نشد.", "Could not save the report."), Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1162,6 +1259,29 @@ fun SettingsScreen(
                         )
                     }
                 }
+                Button(
+                    onClick = {
+                        val payload = buildReport()
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        clipboard?.setPrimaryClip(ClipData.newPlainText("TipVoice diagnostic report", payload))
+                        LiveLog.add("diagnostic", "report copied+share chars=${payload.length}")
+                        Toast.makeText(context, t("گزارش تشخیصی کپی شد؛ برای آنا بفرست.", "Diagnostic report copied; send it to Ana."), Toast.LENGTH_SHORT).show()
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, "TipVoice diagnostic report")
+                            putExtra(Intent.EXTRA_TEXT, payload)
+                        }
+                        context.startActivity(Intent.createChooser(send, t("گزارش تشخیصی برای آنا", "Diagnostic report for Ana")))
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(t("گزارش تشخیصی برای آنا", "Diagnostic report for Ana")) }
+                OutlinedButton(
+                    onClick = {
+                        if (lastReport == null) buildReport()
+                        saveReportLauncher.launch(DiagnosticReport.FILE_NAME)
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(t("ذخیره فایل گزارش تشخیصی", "Save diagnostic report file")) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
