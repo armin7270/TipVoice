@@ -152,6 +152,21 @@ class DiagnosticReportTest {
         assertTrue(clean.contains("errors: none recorded"))
     }
 
+    @Test fun recoveredStepFailureIsNotStuckPoint() {
+        // 0.1.31 device log: paste step failed, set_text fallback inserted.
+        val report = DiagnosticReport.build(
+            input(
+                logLines = listOf(
+                    "05:51:13 [insert] step failed step=paste reason=set_text and paste did not change the field",
+                    "05:51:13 [insert] inserted source=focus path=set_text targetMs=237",
+                    "05:51:13 [dictation] inserted=true path=set_text chars=240",
+                )
+            )
+        )
+        assertTrue(report.contains("stuckPoint: none detected"))
+        assertTrue(report.contains("errors: none recorded"))
+    }
+
     @Test fun maskUrlKeepsOnlyScheme() {
         assertEquals("https://***", DiagnosticReport.maskUrl("https://host.example/x?y=1"))
         assertEquals("(empty)", DiagnosticReport.maskUrl(""))

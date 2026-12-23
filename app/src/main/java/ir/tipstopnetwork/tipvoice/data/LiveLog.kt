@@ -22,7 +22,7 @@ object LiveLog {
     const val MAX_LINES = 300
 
     private const val MAX_CATEGORY_CHARS = 24
-    private const val MAX_MESSAGE_CHARS = 200
+    private const val MAX_MESSAGE_CHARS = 340 // 0.1.32: VAD endpoint line was cut at softTailMs (200)
     private const val DEFAULT_CATEGORY = "app"
 
     private val timeFormatter: DateTimeFormatter =

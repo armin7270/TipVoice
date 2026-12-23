@@ -55,9 +55,11 @@ object AdaptiveEndpoint {
     const val MEDIUM_SILENCE_MS = 1_800
     const val WEAK_SILENCE_MS = 2_400
 
-    fun completeMs(maxSilenceMs: Int) = maxOf(COMPLETE_SILENCE_MS, maxSilenceMs / 2)
-    fun mediumMs(maxSilenceMs: Int) = maxOf(MEDIUM_SILENCE_MS, maxSilenceMs * 2 / 3)
-    fun weakMs(maxSilenceMs: Int) = maxOf(WEAK_SILENCE_MS, maxSilenceMs * 5 / 6)
+    // 0.1.32: nearer the user's setting (0.1.31 log cut at 1.95 s vs 3 s set):
+    // complete waits 2/3 of the setting, medium 5/6, weak the full setting.
+    fun completeMs(maxSilenceMs: Int) = maxOf(COMPLETE_SILENCE_MS, maxSilenceMs * 2 / 3)
+    fun mediumMs(maxSilenceMs: Int) = maxOf(MEDIUM_SILENCE_MS, maxSilenceMs * 5 / 6)
+    fun weakMs(maxSilenceMs: Int) = maxOf(WEAK_SILENCE_MS, maxSilenceMs)
     /** Below this much speech, never end early (greetings, one-word answers). */
     const val MIN_SPEECH_FOR_EARLY_MS = 900L
     /** Live text unchanged this long (with a settled head) counts as sentence-complete. */

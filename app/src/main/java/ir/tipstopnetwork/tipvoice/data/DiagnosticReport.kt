@@ -102,10 +102,19 @@ object DiagnosticReport {
 
     fun build(input: DiagnosticInput): String {
         val lines = input.logLines.takeLast(MAX_LOG_LINES)
-        val stuck = lines.lastOrNull { line ->
+        // 0.1.32: a step failure that a later fallback recovered from is not a
+        // stuck point (0.1.31 log: paste step failed, set_text inserted 240
+        // chars, report still showed stuckPoint/error). Only markers after the
+        // last success line count as unresolved.
+        val lastSuccess = lines.indexOfLast { line ->
+            line.contains("inserted=true") || line.contains("outcome=success") ||
+                line.contains("[insert] inserted")
+        }
+        val unresolved = if (lastSuccess >= 0) lines.drop(lastSuccess + 1) else lines
+        val stuck = unresolved.lastOrNull { line ->
             stuckMarkers.any { line.contains(it, ignoreCase = true) }
         }
-        val errorLines = lines.filter { line ->
+        val errorLines = unresolved.filter { line ->
             stuckMarkers.any { line.contains(it, ignoreCase = true) }
         }.takeLast(MAX_LAST_ACTIONS)
         val warmUp = lines.lastOrNull { it.contains("warmUp") }

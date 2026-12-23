@@ -1,3 +1,14 @@
+## TipVoice 0.1.32 — log fixes (device)
+
+1. Install 0.1.32 over 0.1.31; design unchanged.
+2. Long Persian dictation: report shows version 0.1.32 (132),
+   `stuckPoint: none detected`, `errors: none recorded` after a
+   successful insert, `paste attempt=` lines, ideally `path=paste`,
+   smaller `speechEndToInsertEstMs` than 0.1.31's 3814, full VAD line
+   with `softTailMs=` value, queuedPeak below 7.
+3. Silence slider 3 s: finished sentence ends ~2 s, thinking pause
+   ending «و/که» waits the full setting.
+
 ## TipVoice 0.1.31 — log fixes (device)
 
 1. Install 0.1.31 over 0.1.30; design must look exactly like 0.1.30.
