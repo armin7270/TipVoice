@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.32 (2026-12-23)
+
+Fixes from Armin's 0.1.31 diagnostic log (healthy, 240 chars inserted):
+diagnostic report no longer shows a recovered step failure as
+stuckPoint/error; paste insertion refreshes/re-focuses a fresh node,
+restores caret selection, waits for the clipboard and retries once
+before the verified SET_TEXT fallback (paste attempt logged); final
+whole-decode segments decode two at a time (order preserved,
+FINAL_BEAM=5 unchanged); live backpressure earlier (batch grows at
+25/50 ms push cost, pending cap 0.375 s, early 50 ms cadence halved)
+so the queue cannot build; adaptive endpoint nearer the user's
+setting (complete 2/3, medium 5/6, weak full); live-log lines no
+longer truncated at 200 chars (VAD softTailMs was cut). Exact Stitch
+design, manual Persian/Azerbaijani unchanged.
+
 ## 0.1.31 (2026-12-23)
 
 Fixes from Armin's 0.1.30 diagnostic log (healthy overall; latency and

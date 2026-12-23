@@ -100,7 +100,7 @@ class AdaptiveEndpointTest {
         assertNull(preview.lastEouP)
     }
 
-    /** Detector: adaptive hint ends after ~1.5 s silence (0.1.31 floor); without it the full 3 s is required. */
+    /** Detector: adaptive hint ends after ~2 s silence (0.1.32 floor, 2/3 of setting); without it the full 3 s is required. */
     @Test fun detectorUsesAdaptiveHintAndSpeechInvalidatesIt() {
         fun detector(adaptive: Boolean): EnergyVad.AutoStopDetector {
             val d = EnergyVad.AutoStopDetector(trailingSilenceMs = 3000, adaptiveEnabled = adaptive)
@@ -117,7 +117,7 @@ class AdaptiveEndpointTest {
         for (i in 1..80) {
             if (adaptive.processChunk(silence)) { stoppedAtMs = i * 50; break }
         }
-        assertTrue("adaptive should stop near 1.5s, was $stoppedAtMs", stoppedAtMs in 1400..1800)
+        assertTrue("adaptive should stop near 2s, was $stoppedAtMs", stoppedAtMs in 1900..2300)
         assertEquals(EnergyVad.EndpointReason.ADAPTIVE_EOU, adaptive.stats.endpointReason)
 
         val fixed = detector(false)

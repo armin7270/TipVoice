@@ -226,10 +226,32 @@ class TinyAsrTranscriber(
                     val parts = ArrayList<String>()
                     val segmentMs = ArrayList<Long>()
                     val segments = segmentFloatsAtPauses(audio)
-                    for (segment in segments) {
+                    // 0.1.32: decode segments two at a time (tinyasr models serve
+                    // several file objects; each nativeTranscribe owns its file).
+                    // Order preserved; 0.1.31 log: 3 segments 463+494+593 ms serial.
+                    val raws: List<String>
+                    if (segments.size > 1) {
+                        val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+                        try {
+                            val futures = segments.map { segment ->
+                                pool.submit(java.util.concurrent.Callable {
+                                    val t0 = System.currentTimeMillis()
+                                    val r = TinyAsrNative.nativeTranscribe(handle, segment, modelCodes, beam)
+                                    (System.currentTimeMillis() - t0) to r
+                                })
+                            }
+                            val done = futures.map { it.get() }
+                            segmentMs.addAll(done.map { it.first })
+                            raws = done.map { it.second }
+                        } finally {
+                            pool.shutdown()
+                        }
+                    } else {
                         val segmentStarted = System.currentTimeMillis()
-                        val raw = TinyAsrNative.nativeTranscribe(handle, segment, modelCodes, beam)
+                        raws = listOf(TinyAsrNative.nativeTranscribe(handle, segments[0], modelCodes, beam))
                         segmentMs.add(System.currentTimeMillis() - segmentStarted)
+                    }
+                    for (raw in raws) {
                         val parsed = AsrText.parseScored(raw)
                         if (lang == null) lang = parsed.lang
                         logpSum += parsed.logpSum
@@ -729,7 +751,7 @@ class TinyAsrTranscriber(
         const val LIVE_BEAM = 4
 
         /** Pending live audio cap (0.5 s at 16 kHz, 0.1.31); older chunks drop instead of lagging behind the voice. */
-        const val MAX_PENDING_SAMPLES = 8_000
+        const val MAX_PENDING_SAMPLES = 6_000
 
         /** First push after only 50 ms so the first preview stays fast. */
         const val FIRST_LIVE_PUSH_SAMPLES = 800
@@ -743,11 +765,11 @@ class TinyAsrTranscriber(
         const val MEDIUM_LIVE_PUSH_SAMPLES = 2_400
         const val MAX_LIVE_PUSH_SAMPLES = 3_200
         const val MAX_DRAIN_SAMPLES = 3_200
-        const val MEDIUM_PUSH_MS = 45L
-        const val SLOW_PUSH_MS = 90L
+        const val MEDIUM_PUSH_MS = 25L
+        const val SLOW_PUSH_MS = 50L
 
         /** Pushes at 50 ms cadence at take start (~2 s) for a fast first preview. */
-        const val EARLY_PUSHES = 24
+        const val EARLY_PUSHES = 12
 
         /** Log aggregated partial latency every this many pushes. */
         const val LIVE_LOG_EVERY_PUSHES = 20

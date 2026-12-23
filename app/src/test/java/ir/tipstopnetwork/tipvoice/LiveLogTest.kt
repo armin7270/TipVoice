@@ -94,6 +94,6 @@ class LiveLogTest {
         LiveLog.add("event", "x".repeat(500))
 
         val message = LiveLog.lines.value.single().substringAfter("[event] ")
-        assertEquals(200, message.length)
+        assertEquals(340, message.length) // 0.1.32: raised so VAD line is not cut
     }
 }

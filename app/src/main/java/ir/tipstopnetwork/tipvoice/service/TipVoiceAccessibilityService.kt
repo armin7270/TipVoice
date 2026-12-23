@@ -874,10 +874,43 @@ class TipVoiceAccessibilityService : AccessibilityService() {
             )
         }
         val copied = copyToClipboard(textToInsert)
-        val pasteActionOk = if (copied) {
-            node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
-        } else {
-            false
+        // 0.1.32: paste failed on device (com.facebook.aura) while set_text
+        // worked. Likely causes: stale captured node / lost input focus after
+        // the recording overlay, and clipboard read racing the paste. Refresh,
+        // re-focus, restore the caret selection, give the clipboard a beat,
+        // paste on a fresh focused node of the same package when available,
+        // and retry once before giving up to the set_text fallback.
+        var pasteActionOk = false
+        if (copied) {
+            delay(80)
+            repeat(2) { attempt ->
+                if (pasteActionOk) return@repeat
+                val target = runCatching { findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
+                    ?.takeIf { it.packageName == node.packageName } ?: node
+                runCatching { target.refresh() }
+                if (!target.isFocused) {
+                    runCatching { target.performAction(AccessibilityNodeInfo.ACTION_FOCUS) }
+                }
+                val selStart = target.textSelectionStart
+                val selEnd = target.textSelectionEnd
+                if (selStart >= 0 && selEnd >= 0) {
+                    val selArgs = Bundle().apply {
+                        putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, selStart)
+                        putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, selEnd)
+                    }
+                    runCatching { target.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selArgs) }
+                }
+                pasteActionOk = runCatching {
+                    target.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+                }.getOrDefault(false)
+                LiveLog.add(
+                    "insert",
+                    "paste attempt=${attempt + 1} actionOk=$pasteActionOk " +
+                        "focused=${runCatching { target.isFocused }.getOrDefault(false)} " +
+                        "sel=$selStart..$selEnd"
+                )
+                if (!pasteActionOk) delay(120)
+            }
         }
 
         var textAfterPaste: String? = null
