@@ -1790,7 +1790,18 @@ class FloatingBubbleService : Service() {
         } else rawStableChars
         if (firstPreviewAtMs == 0L) {
             firstPreviewAtMs = android.os.SystemClock.elapsedRealtime()
-            LiveLog.add("metrics", "firstLivePreviewMs=${firstPreviewAtMs - recordStartedAtMs}")
+            // Speech-relative too (0.1.34): record-relative conflates the
+            // user's start delay (0.1.33: firstSpeech 1290, preview 2298 =
+            // 1008 ms of speech) with engine delay.
+            val previewMs = firstPreviewAtMs - recordStartedAtMs
+            val firstSpeechMs = audioRecorder.firstSpeechAtMs
+            LiveLog.add(
+                "metrics",
+                "firstLivePreviewMs=$previewMs firstSpeechAtMs=$firstSpeechMs " +
+                    "firstPreviewSpeechRelativeMs=" +
+                    ir.tipstopnetwork.tipvoice.engine.LivePushPolicy
+                        .speechRelativeMs(previewMs, firstSpeechMs)
+            )
         }
         val wm = windowManager ?: return
         val density = resources.displayMetrics.density

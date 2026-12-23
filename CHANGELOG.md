@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.1.34 (2026-12-23)
+
+Perceived end-of-speech-to-insert delay from Armin's 0.1.33 phone log
+(paste fixed ~230 ms, queuedPeak 4, VAD lines complete; but
+speechEndToInsert 3124 / 3711 ms): the 2.7 s adaptive endpoint was the
+delay. A confident-complete sentence (settled live text, nothing open or
+a punctuated/mostly-settled tail, complete ending, no soft tail) whose
+speculative whole-decode is running/done now ends at ~1.35 s of silence
+at a 3 s setting (45%, floored 1.2 s, capped 1.5 s); the same sentence
+without a speculative decode ends at 2/3; incomplete/thinking endings
+(و/که/رو/را/اگه/کی…, trailing comma), open/unstable tails, soft tail and
+low EOU still wait the full user setting. Speculative decode root cause
+for dictation 2 (speechMs 1400, no speculative line, 714 ms serial
+decode): the 3 s minimum speech — now 500 ms speech / 500 ms silence
+(900 ms after an incomplete ending, so a likely-doomed decode does not
+contend with live pushes; speculative thread also drops below live
+priority, discard logs wastedMs, skip reasons are logged once per speech
+end). A 500 ms snapshot is reusable via a silence-tail match gate (exact
+prefix + only sub-soft-threshold padding added by the final trim), so
+the earlier start still hits instead of missing on the 650 ms trim tail.
+First preview: dictation 2's 2298 ms was 1290 ms waiting to speak +
+1008 ms of speech (model bound ~0.9-1.0 s); speech-relative preview is
+now logged in metrics and live lines, and pushes drain at 50 ms until
+the first preview (host bench: first text at the same 1300 ms audio),
+then the measured 100 ms optimum. Inserted text still whole-decode
+FINAL_BEAM=5; exact Stitch design, manual Persian (default) / Azerbaijani
+in Perso-Arabic script unchanged; no automatic mode, no Istanbul Turkish.
+
 ## 0.1.33 (2026-12-23)
 
 Root-cause fixes from Armin's 0.1.32 phone log (224 chars inserted, stuck

@@ -27,6 +27,11 @@ object VadLog {
                 "noiseFloorStart=${s.noiseFloorStart.toInt()} " +
                 "noiseFloorPeak=${s.noiseFloorPeak.toInt()} " +
                 "threshold=${s.threshold.toInt()} thresholdPeak=${s.thresholdPeak.toInt()}",
+            // 0.1.34: why the endpoint required what it required.
+            "hintStableWords=${s.hintStableWords} " +
+                "hintPartialWords=${s.hintPartialWords} " +
+                "speculativeActive=${s.speculativeActive} " +
+                "finalPunctuation=${s.finalPunctuation}",
         )
     }
 }

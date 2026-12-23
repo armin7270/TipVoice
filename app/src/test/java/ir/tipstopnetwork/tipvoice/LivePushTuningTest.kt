@@ -44,6 +44,29 @@ class LivePushTuningTest {
         )
     }
 
+    @Test fun firstPreviewDrainsAt50msThen100msOptimum() {
+        // 0.1.34: before the first preview one 50 ms chunk drains (host
+        // bench: first text at same 1300 ms audio); afterwards 100 ms.
+        assertEquals(
+            LivePushPolicy.Action.DRAIN_NOW,
+            LivePushPolicy.decide(800, drainScheduled = false, firstPreviewDone = false),
+        )
+        assertEquals(
+            LivePushPolicy.Action.WAIT_FOR_MORE,
+            LivePushPolicy.decide(800, drainScheduled = false, firstPreviewDone = true),
+        )
+        assertEquals(
+            LivePushPolicy.Action.DRAIN_NOW,
+            LivePushPolicy.decide(1_600, drainScheduled = false, firstPreviewDone = true),
+        )
+    }
+
+    @Test fun speechRelativeFirstPreview() {
+        // 0.1.33 dictation 2: firstSpeechAt 1290, preview 2298.
+        assertEquals(1008L, LivePushPolicy.speechRelativeMs(2298, 1290))
+        assertEquals(-1L, LivePushPolicy.speechRelativeMs(2298, -1))
+    }
+
     @Test fun finalBeamUnchanged() {
         assertTrue(TinyAsrTranscriber.FINAL_BEAM == 5)
     }

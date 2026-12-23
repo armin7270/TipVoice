@@ -28,17 +28,40 @@ import kotlin.math.sqrt
  */
 object SpeculativeDecode {
 
-    /** Trailing silence after which the speculative decode starts. */
-    const val SILENCE_TRIGGER_MS = 700L
+    /** Trailing silence after which the speculative decode starts (0.1.34:
+     *  500 ms, was 700; the silence-tail match gate below makes a snapshot
+     *  taken before the 650 ms trim tail has fully arrived reusable). */
+    const val SILENCE_TRIGGER_MS = 500L
 
-    /** Short takes decode fast anyway; only speculate when it can save real time. */
-    const val MIN_SPEECH_MS = 3_000L
+    /** Later trigger when the live ending looks incomplete (thinking pause
+     *  ending و/که…): speech is likelier to resume, so do not start a decode
+     *  that will probably be discarded and contend with live pushes. */
+    const val INCOMPLETE_TRIGGER_MS = 900L
+
+    /** Minimum speech to speculate (0.1.34: 500 ms, was 3000 — root cause
+     *  of no speculative line at all on Armin's 0.1.33 dictation 2, whose
+     *  speechMs was 1400 yet whose serial final decode cost 714 ms). */
+    const val MIN_SPEECH_MS = 500L
 
     /** Speech RMS bar in float PCM (the 350 default threshold / 32768). */
     const val SPEECH_RMS_FLOAT = 350.0 / 32768.0
 
+    enum class Decision { START, WAIT_SILENCE, SKIP_SHORT_SPEECH, ALREADY_STARTED }
+
+    fun decide(
+        speechMs: Long,
+        silenceMs: Long,
+        alreadyStartedForThisSilence: Boolean,
+        triggerMs: Long = SILENCE_TRIGGER_MS,
+    ): Decision = when {
+        alreadyStartedForThisSilence -> Decision.ALREADY_STARTED
+        silenceMs < triggerMs -> Decision.WAIT_SILENCE
+        speechMs < MIN_SPEECH_MS -> Decision.SKIP_SHORT_SPEECH
+        else -> Decision.START
+    }
+
     fun shouldStart(speechMs: Long, silenceMs: Long, alreadyStartedForThisSilence: Boolean): Boolean =
-        !alreadyStartedForThisSilence && speechMs >= MIN_SPEECH_MS && silenceMs >= SILENCE_TRIGGER_MS
+        decide(speechMs, silenceMs, alreadyStartedForThisSilence) == Decision.START
 
     fun chunkRms(pcm: FloatArray): Double {
         if (pcm.isEmpty()) return 0.0
@@ -110,4 +133,33 @@ object SpeculativeDecode {
     /** Exact-match gate: a cached decode is used only for identical audio. */
     fun matches(cachedTrimmed: FloatArray, finalTrimmed: FloatArray): Boolean =
         cachedTrimmed.size == finalTrimmed.size && cachedTrimmed.contentEquals(finalTrimmed)
+
+    /** Extra final-tail samples a cached decode may lack (400 ms). */
+    const val MAX_SILENCE_TAIL_EXTRA_SAMPLES = 6_400
+
+    /**
+     * Reuse gate (0.1.34): exact match, or the cached audio is an exact
+     * prefix of the final trimmed audio and everything the final trim adds
+     * is below the soft-speech threshold — i.e. pure trailing-silence
+     * padding that had not been recorded yet when the speculative snapshot
+     * was taken at 500 ms of silence (trim tail is 650 ms). Any added
+     * sample at/above soft speech, any prefix difference, or a longer gap
+     * is a miss and the final pass decodes fresh. The reused decode is
+     * still the whole-decode at FINAL_BEAM of the same speech; only
+     * sub-threshold silence padding differs.
+     */
+    fun matchesOrSilenceTail(cachedTrimmed: FloatArray, finalTrimmed: FloatArray): Boolean {
+        if (matches(cachedTrimmed, finalTrimmed)) return true
+        if (cachedTrimmed.isEmpty() || cachedTrimmed.size >= finalTrimmed.size) return false
+        if (finalTrimmed.size - cachedTrimmed.size > MAX_SILENCE_TAIL_EXTRA_SAMPLES) return false
+        for (i in cachedTrimmed.indices) {
+            if (cachedTrimmed[i] != finalTrimmed[i]) return false
+        }
+        val softFloat = EnergyVad.DEFAULT_ENERGY_THRESHOLD *
+            SilenceGuard.SOFT_THRESHOLD_FACTOR / 32768.0
+        for (i in cachedTrimmed.size until finalTrimmed.size) {
+            if (kotlin.math.abs(finalTrimmed[i].toDouble()) >= softFloat) return false
+        }
+        return true
+    }
 }

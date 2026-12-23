@@ -44,9 +44,29 @@ object LivePushPolicy {
      * its completion re-checks the pending buffer, so no second drain is
      * queued behind it.
      */
-    fun decide(pendingSamples: Int, drainScheduled: Boolean): Action =
-        if (pendingSamples >= PUSH_SAMPLES && !drainScheduled) Action.DRAIN_NOW
+    /** Before the first preview, one recorder chunk (50 ms) already drains
+     *  (0.1.34): host bench showed 50 ms pushes reach first text at the same
+     *  1300 ms of audio as 100 ms pushes, so the threshold-crossing push can
+     *  start up to 50 ms earlier on the wall clock at no measured cost;
+     *  after the first preview the 100 ms optimum applies unchanged. */
+    const val FIRST_PREVIEW_PUSH_SAMPLES = RECORDER_CHUNK_SAMPLES
+
+    fun decide(
+        pendingSamples: Int,
+        drainScheduled: Boolean,
+        firstPreviewDone: Boolean = true,
+    ): Action {
+        val need = if (firstPreviewDone) PUSH_SAMPLES else FIRST_PREVIEW_PUSH_SAMPLES
+        return if (pendingSamples >= need && !drainScheduled) Action.DRAIN_NOW
         else Action.WAIT_FOR_MORE
+    }
+
+    /** First-preview latency relative to speech onset (0.1.34): record-
+     *  relative numbers conflate how long the user waited to start speaking
+     *  (0.1.33 dictation 2: firstSpeechAt 1290, preview 2298 = 1008 ms of
+     *  speech, in line with the ~0.9-1.0 s model bound) with engine delay. */
+    fun speechRelativeMs(previewMs: Long, firstSpeechMs: Long): Long =
+        if (firstSpeechMs < 0) -1 else (previewMs - firstSpeechMs).coerceAtLeast(0)
 
     /** Samples to drop from the head so pending audio stays within the cap. */
     fun dropSamples(pendingSamples: Int): Int =

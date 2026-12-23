@@ -159,7 +159,12 @@ object EnergyVad {
         /** Silence actually required at the endpoint (adaptive may lower it below the maximum). */
         val requiredSilenceMs: Int = 0,
         /** Last EOU probability seen, -1 when none. Numbers only, safe to log. */
-        val eouP: Float = -1f
+        val eouP: Float = -1f,
+        /** Endpoint-hint snapshot at the stop (0.1.34 diagnostics). */
+        val hintStableWords: Int = -1,
+        val hintPartialWords: Int = -1,
+        val speculativeActive: Boolean = false,
+        val finalPunctuation: Boolean = false
     )
 
     /**
@@ -195,6 +200,8 @@ object EnergyVad {
         val requiredSilenceMs: Int get() = lastRequiredSilenceMs
         /** Confirmed speech resumes after a real pause; speculative invalidation. */
         val speechResumeCount: Int get() = speechResumes
+        /** Record-relative first confirmed speech (ms), -1 if none yet. */
+        val firstSpeechAtMsValue: Long get() = firstSpeechAtMs
 
         /** Thread-safe: called from the ASR thread while recording runs on its own thread. */
         fun updateEndpointHint(hint: AdaptiveEndpoint.Hint?) {
@@ -277,7 +284,11 @@ object EnergyVad {
                 firstSpeechAtMs = firstSpeechAtMs,
                 softTailMs = samplesToMs(softTailSamples),
                 requiredSilenceMs = lastRequiredSilenceMs,
-                eouP = endpointHint?.eouP ?: -1f
+                eouP = endpointHint?.eouP ?: -1f,
+                hintStableWords = endpointHint?.stableWords ?: -1,
+                hintPartialWords = endpointHint?.partialWords ?: -1,
+                speculativeActive = endpointHint?.speculativeActive == true,
+                finalPunctuation = endpointHint?.finalPunctuation == true
             )
 
         /**

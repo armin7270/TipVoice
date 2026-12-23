@@ -53,6 +53,9 @@ class AudioRecorder {
         vadDetector?.updateEndpointHint(hint)
     }
 
+    /** Record-relative first confirmed speech of the current take (ms), -1 if none. */
+    val firstSpeechAtMs: Long get() = vadDetector?.firstSpeechAtMsValue ?: -1L
+
     /** Last take's speech-end to stop wait (ms), for the insert-latency estimate log. */
     @Volatile var lastSpeechToStopMs: Long = 0L
         private set

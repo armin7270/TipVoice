@@ -156,7 +156,7 @@ class TinyAsrTranscriber(
     /** Peak queued live audio in samples (chunk counts mislead: batching coalesces on purpose). */
     private val liveQueuedPeakSamples = AtomicInteger(0)
     /** First non-blank preview of this take already logged (executor thread only). */
-    private var liveFirstPreviewLogged = false
+    @Volatile private var liveFirstPreviewLogged = false
     /** Set before finish is enqueued so stale drain tasks skip instead of delaying it (0.1.8: finishMs=98, finalPassMs=1236). */
     @Volatile private var liveFinishing = false
 
@@ -193,6 +193,14 @@ class TinyAsrTranscriber(
     private var specSpeechSamples = 0L
     private var specSilenceSamples = 0L
     private var specStartedForSpeechEnd = -1L
+    private var specStartedAtMs = 0L
+    private var specSkipLoggedFor = -1L
+    /** Audio-timeline position of the first speech chunk (first-preview log). */
+    @Volatile private var specFirstSpeechSample = -1L
+    /** Latest endpoint hint from the live session, for speculative trigger
+     *  timing and re-emission when speculative state changes (0.1.34). */
+    @Volatile private var lastEndpointHint:
+        ir.tipstopnetwork.tipvoice.audio.AdaptiveEndpoint.Hint? = null
     private class SpecResult(
         val generation: Long, val packId: String, val languages: Set<String>,
         val trimmed: FloatArray, val parsed: AsrText.Parsed, val decodeMs: Long,
@@ -207,7 +215,11 @@ class TinyAsrTranscriber(
     private val specExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "tipvoice-asr-speculative").apply {
             isDaemon = true
-            priority = Thread.MAX_PRIORITY
+            // Below the live thread (MAX_PRIORITY): if speech resumes while a
+            // speculative decode is inside a native segment it cannot be
+            // cancelled, so it must at least yield to live pushes (0.1.33
+            // dictation 1 wasted an 854 ms decode after a resume).
+            priority = Thread.NORM_PRIORITY
         }
     }
     /** Guards [loaded]/[threads] now that the speculative thread also loads handles. */
@@ -251,19 +263,20 @@ class TinyAsrTranscriber(
                 val running = specRunning
                 when {
                     cached != null && cached.packId == packId && cached.languages == languages &&
-                        SpeculativeDecode.matches(cached.trimmed, pcm) -> {
+                        SpeculativeDecode.matchesOrSilenceTail(cached.trimmed, pcm) -> {
                         LiveLog.add(
                             "asr",
                             "speculative hit decodeMs=${cached.decodeMs} " +
+                                "match=${if (SpeculativeDecode.matches(cached.trimmed, pcm)) "exact" else "silence-tail"} " +
                                 "audioMs=${pcm.size * 1000 / 16_000} chars=${cached.parsed.text.length}"
                         )
                         parsed = cached.parsed
                     }
                     running != null && running.packId == packId && running.languages == languages &&
-                        SpeculativeDecode.matches(running.trimmed, pcm) -> {
+                        SpeculativeDecode.matchesOrSilenceTail(running.trimmed, pcm) -> {
                         val waitStarted = System.currentTimeMillis()
                         val done = runCatching { running.future.get() }.getOrNull()
-                        if (done != null && SpeculativeDecode.matches(done.trimmed, pcm)) {
+                        if (done != null && SpeculativeDecode.matchesOrSilenceTail(done.trimmed, pcm)) {
                             LiveLog.add(
                                 "asr",
                                 "speculative hit-wait waitMs=${System.currentTimeMillis() - waitStarted} " +
@@ -383,9 +396,27 @@ class TinyAsrTranscriber(
             specSpeechSamples = 0
             specSilenceSamples = 0
             specStartedForSpeechEnd = -1
+            specStartedAtMs = 0
+            specSkipLoggedFor = -1
+            specFirstSpeechSample = -1
             specResult = null
             specRunning = null
         }
+        lastEndpointHint = null
+    }
+
+    /** Hint enriched with current speculative state for the endpoint. */
+    private fun enrichedHint(
+        hint: ir.tipstopnetwork.tipvoice.audio.AdaptiveEndpoint.Hint,
+    ) = hint.copy(speculativeActive = specRunning != null || specResult != null)
+
+    /** Re-emit the last hint after speculative start/done/discard so the
+     *  endpoint can shorten immediately, without waiting for a live push. */
+    private fun emitEndpointHint() {
+        val hint = lastEndpointHint ?: return
+        liveOnHint?.invoke(
+            enrichedHint(hint.copy(receivedAtMs = System.currentTimeMillis()))
+        )
     }
 
     /**
@@ -397,6 +428,10 @@ class TinyAsrTranscriber(
     private fun accumulateSpeculative(pcm: FloatArray) {
         var launch: Triple<Long, String, FloatArray>? = null
         var launchLanguages: Set<String> = emptySet()
+        var launchSpeechMs = 0L
+        var launchSilenceMs = 0L
+        var launchTriggerMs = SpeculativeDecode.SILENCE_TRIGGER_MS
+        var discarded = false
         synchronized(specLock) {
             val packId = specPackId ?: return
             // Bound memory on very long takes: past 3 minutes the final
@@ -409,16 +444,31 @@ class TinyAsrTranscriber(
             if (specAudioSize + pcm.size > specAudio.size) {
                 specAudio = specAudio.copyOf(maxOf(specAudio.size * 2, specAudioSize + pcm.size))
             }
+            val chunkStart = specAudioSize
             pcm.copyInto(specAudio, specAudioSize)
             specAudioSize += pcm.size
             if (SpeculativeDecode.isSpeechChunk(pcm)) {
+                if (specFirstSpeechSample < 0) specFirstSpeechSample = chunkStart.toLong()
                 if (specStartedForSpeechEnd >= 0) {
                     // Speech resumed after a speculative start: discard it.
+                    // A decode already inside a native segment cannot be
+                    // cancelled; generation invalidation + the abort check
+                    // between segments + lower thread priority bound the waste.
+                    val wastedMs = if (specStartedAtMs > 0) {
+                        System.currentTimeMillis() - specStartedAtMs
+                    } else 0
+                    val wasRunning = specRunning != null
                     specGeneration++
                     specStartedForSpeechEnd = -1
+                    specStartedAtMs = 0
                     specResult = null
                     specRunning = null
-                    LiveLog.add("asr", "speculative discarded reason=speech-resumed")
+                    discarded = true
+                    LiveLog.add(
+                        "asr",
+                        "speculative discarded reason=speech-resumed " +
+                            "wasRunning=$wasRunning wastedMs=$wastedMs"
+                    )
                 }
                 specSpeechSamples += pcm.size
                 specSilenceSamples = 0
@@ -428,16 +478,53 @@ class TinyAsrTranscriber(
             val speechMs = specSpeechSamples * 1000 / 16_000
             val silenceMs = specSilenceSamples * 1000 / 16_000
             val speechEnd = specAudioSize - specSilenceSamples
-            if (SpeculativeDecode.shouldStart(speechMs, silenceMs, specStartedForSpeechEnd == speechEnd)) {
-                specStartedForSpeechEnd = speechEnd
-                launch = Triple(specGeneration, packId, specAudio.copyOf(specAudioSize))
-                launchLanguages = specLanguages
+            // Incomplete live ending (و/که…): likelier a thinking pause, so
+            // wait longer before starting a probably-doomed decode.
+            val incompleteEnding = lastEndpointHint?.let {
+                ir.tipstopnetwork.tipvoice.audio.AdaptiveEndpoint
+                    .isIncompleteEnding(it.lastWord)
+            } == true
+            val triggerMs = if (incompleteEnding) {
+                SpeculativeDecode.INCOMPLETE_TRIGGER_MS
+            } else {
+                SpeculativeDecode.SILENCE_TRIGGER_MS
+            }
+            when (SpeculativeDecode.decide(
+                speechMs, silenceMs, specStartedForSpeechEnd == speechEnd, triggerMs,
+            )) {
+                SpeculativeDecode.Decision.START -> {
+                    specStartedForSpeechEnd = speechEnd
+                    specStartedAtMs = System.currentTimeMillis()
+                    launch = Triple(specGeneration, packId, specAudio.copyOf(specAudioSize))
+                    launchLanguages = specLanguages
+                    launchSpeechMs = speechMs
+                    launchSilenceMs = silenceMs
+                    launchTriggerMs = triggerMs
+                }
+                SpeculativeDecode.Decision.SKIP_SHORT_SPEECH -> {
+                    // Once per speech end, so a missing speculative line is
+                    // always explained in the next diagnostic report.
+                    if (specSkipLoggedFor != speechEnd) {
+                        specSkipLoggedFor = speechEnd
+                        LiveLog.add(
+                            "asr",
+                            "speculative skip reason=short-speech " +
+                                "speechMs=$speechMs silenceMs=$silenceMs " +
+                                "minSpeechMs=${SpeculativeDecode.MIN_SPEECH_MS}"
+                        )
+                    }
+                }
+                else -> Unit
             }
         }
+        if (discarded) emitEndpointHint()
         val (generation, packId, snapshot) = launch ?: return
         val languages = launchLanguages
         val trimmed = SpeculativeDecode.trimFloats(snapshot)
-        if (trimmed.isEmpty()) return
+        if (trimmed.isEmpty()) {
+            LiveLog.add("asr", "speculative skip reason=empty-trim speechMs=$launchSpeechMs")
+            return
+        }
         val future = java.util.concurrent.CompletableFuture<SpecResult?>()
         val running = SpecRunning(generation, packId, languages, trimmed, future)
         synchronized(specLock) {
@@ -447,8 +534,10 @@ class TinyAsrTranscriber(
         LiveLog.add(
             "asr",
             "speculative start audioMs=${trimmed.size * 1000 / 16_000} " +
-                "silenceMs=${SpeculativeDecode.SILENCE_TRIGGER_MS}"
+                "speechMs=$launchSpeechMs silenceMs=$launchSilenceMs " +
+                "triggerMs=$launchTriggerMs"
         )
+        emitEndpointHint()
         specExecutor.execute {
             val started = System.currentTimeMillis()
             val result = try {
@@ -483,6 +572,7 @@ class TinyAsrTranscriber(
                     specRunning = null
                 }
             }
+            emitEndpointHint()
             future.complete(result?.takeIf { synchronized(specLock) { generation == specGeneration } })
         }
     }
@@ -661,8 +751,10 @@ class TinyAsrTranscriber(
             // Fixed measured 100 ms pushes, drained immediately when full:
             // no batch timer and no batch growth after a slow push (that
             // growth caused the spike/queue snowball, see LivePushPolicy).
-            if (LivePushPolicy.decide(pendingSamples, drainScheduled) ==
-                LivePushPolicy.Action.DRAIN_NOW
+            if (LivePushPolicy.decide(
+                    pendingSamples, drainScheduled,
+                    firstPreviewDone = liveFirstPreviewLogged,
+                ) == LivePushPolicy.Action.DRAIN_NOW
             ) {
                 drainScheduled = true
                 scheduleNow = true
@@ -726,11 +818,16 @@ class TinyAsrTranscriber(
                 // needs ~0.9 s of speech before the first partial (host bench:
                 // first text at 1300 ms audio, speech onset 320 ms; phone log
                 // 1832 ms preview - 920 ms first speech = 912 ms).
+                val audioMs = liveAudioSamples * 1000 / 16_000
+                val firstSpeechAudioMs = if (specFirstSpeechSample >= 0) {
+                    specFirstSpeechSample * 1000 / 16_000
+                } else -1L
                 LiveLog.add(
                     "asr",
                     "live first-preview pushes=$livePushCount " +
-                        "audioMs=${liveAudioSamples * 1000 / 16_000} pushMs=$pushMs " +
-                        "queuedPeak=${liveQueuedPeak.get()}"
+                        "audioMs=$audioMs firstSpeechAudioMs=$firstSpeechAudioMs " +
+                        "speechRelativeMs=${LivePushPolicy.speechRelativeMs(audioMs, firstSpeechAudioMs)} " +
+                        "pushMs=$pushMs queuedPeak=${liveQueuedPeak.get()}"
                 )
             }
             if (livePushCount % LIVE_LOG_EVERY_PUSHES == 0) {
@@ -749,8 +846,11 @@ class TinyAsrTranscriber(
             if (text != before || livePreview.stableCharCount != beforeStable) {
                 liveOnPreview?.invoke(text, livePreview.stableCharCount)
             }
-            // Adaptive endpoint hint after every push (EOU may arrive without text change).
-            liveOnHint?.invoke(livePreview.endpointHint(System.currentTimeMillis()))
+            // Adaptive endpoint hint after every push (EOU may arrive without
+            // text change), enriched with speculative state (0.1.34).
+            val hint = livePreview.endpointHint(System.currentTimeMillis())
+            lastEndpointHint = hint
+            liveOnHint?.invoke(enrichedHint(hint))
         } catch (e: Throwable) {
             closeLiveLocked()
         }
@@ -758,7 +858,12 @@ class TinyAsrTranscriber(
         // when a full 100 ms push is waiting, otherwise the next chunk (or finish)
         // collects it.
         val more = synchronized(pendingLock) {
-            if (pendingSamples >= LivePushPolicy.PUSH_SAMPLES && !drainScheduled) {
+            val need = if (liveFirstPreviewLogged) {
+                LivePushPolicy.PUSH_SAMPLES
+            } else {
+                LivePushPolicy.FIRST_PREVIEW_PUSH_SAMPLES
+            }
+            if (pendingSamples >= need && !drainScheduled) {
                 drainScheduled = true
                 true
             } else {

@@ -111,7 +111,7 @@ class LiveLogTest {
             requiredSilenceMs = 2700, eouP = -1f,
         )
         val lines = ir.tipstopnetwork.tipvoice.audio.VadLog.lines(stats, 3000, true)
-        assertEquals(2, lines.size)
+        assertEquals(3, lines.size)
         lines.forEach { line ->
             assertTrue("line too long: ${line.length}", line.length <= LiveLog.MAX_MESSAGE_CHARS)
             LiveLog.add("vad", line)
@@ -120,5 +120,6 @@ class LiveLogTest {
         assertTrue(logged.contains("requiredSilenceMs=2700"))
         assertTrue(logged.contains("firstSpeechAtMs=920"))
         assertTrue(logged.contains("threshold=350 thresholdPeak=350"))
+        assertTrue(logged.contains("speculativeActive="))
     }
 }

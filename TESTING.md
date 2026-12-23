@@ -1,3 +1,19 @@
+## TipVoice 0.1.34 — endpoint/speculative latency (device)
+
+1. Install 0.1.34 over 0.1.33; design unchanged.
+2. Complete Persian sentence, silence slider 3 s: recording ends ~1.35 s
+   after speech ends (`requiredSilenceMs=1350`, `speculativeActive=true`,
+   `speculative start … triggerMs=500`, hit/hit-wait), insert right after;
+   speechEndToInsertEstMs well below 0.1.33's 3124/3711.
+3. Thinking pause ending «و»/«که»: recording must NOT cut at ~1.35 s;
+   resume and finish — full text inserted (`speculative discarded …
+   wastedMs=` if a decode had started, triggerMs=900 after incomplete).
+4. Short utterance (~1-2 s speech): `speculative start` line present
+   (0.1.33 dictation 2 had none); very short (<0.5 s speech) logs
+   `speculative skip reason=short-speech`.
+5. First preview: `firstPreviewSpeechRelativeMs` ~0.9-1.1 s regardless of
+   how long after tapping speech starts; queuedPeak at most 4.
+
 ## TipVoice 0.1.33 — root-cause log fixes (device)
 
 1. Install 0.1.33 over 0.1.32; design unchanged.
