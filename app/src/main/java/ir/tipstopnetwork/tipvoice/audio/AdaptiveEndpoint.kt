@@ -55,11 +55,17 @@ object AdaptiveEndpoint {
     const val MEDIUM_SILENCE_MS = 1_800
     const val WEAK_SILENCE_MS = 2_400
 
-    // 0.1.32: nearer the user's setting (0.1.31 log cut at 1.95 s vs 3 s set):
-    // complete waits 2/3 of the setting, medium 5/6, weak the full setting.
-    fun completeMs(maxSilenceMs: Int) = maxOf(COMPLETE_SILENCE_MS, maxSilenceMs * 2 / 3)
-    fun mediumMs(maxSilenceMs: Int) = maxOf(MEDIUM_SILENCE_MS, maxSilenceMs * 5 / 6)
-    fun weakMs(maxSilenceMs: Int) = maxOf(WEAK_SILENCE_MS, maxSilenceMs)
+    // 0.1.33: aligned to the user's setting (0.1.32 log still cut at 2.15 s
+    // with requiredSilenceMs=2000 vs 3000 set, because the stable-text branch
+    // alone reached the 2/3 complete floor). Only a confident-complete
+    // sentence may end early, and then only at 9/10 of the setting (2.7 s at
+    // a 3 s setting); medium and weak signals wait the full setting. The
+    // speculative whole-decode runs during that silence, so honouring the
+    // setting no longer adds its full length to speech-end-to-insert.
+    fun completeMs(maxSilenceMs: Int) =
+        minOf(maxSilenceMs, maxOf(COMPLETE_SILENCE_MS, maxSilenceMs * 9 / 10))
+    fun mediumMs(maxSilenceMs: Int) = maxSilenceMs
+    fun weakMs(maxSilenceMs: Int) = maxSilenceMs
     /** Below this much speech, never end early (greetings, one-word answers). */
     const val MIN_SPEECH_FOR_EARLY_MS = 900L
     /** Live text unchanged this long (with a settled head) counts as sentence-complete. */
@@ -94,8 +100,11 @@ object AdaptiveEndpoint {
             // medium auto floor (2.1 s) stretched the wait to 1.97 s. A native commit
             // already means the engine closed the sentence, so it takes the complete
             // floor with or without punctuation.
+            // 0.1.33: a native commit alone is not confident-complete (it
+            // fires at ~1.6 s of silence on any pause the engine closes);
+            // it needs final punctuation to end before the user's setting.
             hint.commitAgeMs != null && hint.commitAgeMs <= COMMIT_FRESH_MS &&
-                hint.partialWords <= 1 && hint.stableWords >= 3 ->
+                hint.partialWords <= 1 && hint.stableWords >= 3 && hint.finalPunctuation ->
                 completeMs(maxSilenceMs)
             // Stable-text signal (0.1.16, relaxed 0.1.18): the live text has not
             // changed for a while, the settled head covers at least half the words
@@ -109,10 +118,13 @@ object AdaptiveEndpoint {
             // 0.1.31: an open tail of >1 word is not "complete" on 500 ms of
             // stable text alone; it needs a full second unchanged (thinking
             // pauses), otherwise the user's maximum applies.
+            // 0.1.33: stable text alone cut Armin at 2.15 s vs his 3 s
+            // setting (requiredSilenceMs=2000). It is confident-complete only
+            // with final punctuation, nothing open, and a full second
+            // unchanged; otherwise the user's setting applies in full.
             hint.textStableSinceMs > 0 && hint.stableWords >= 3 &&
-                ((hint.partialWords <= 1 && nowMs - hint.textStableSinceMs >= STABLE_TEXT_MS) ||
-                    (hint.partialWords <= hint.stableWords &&
-                        nowMs - hint.textStableSinceMs >= STABLE_TEXT_MS * 2)) ->
+                hint.partialWords <= 1 && hint.finalPunctuation &&
+                nowMs - hint.textStableSinceMs >= STABLE_TEXT_MS * 2 ->
                 completeMs(maxSilenceMs)
             else -> maxSilenceMs
         }

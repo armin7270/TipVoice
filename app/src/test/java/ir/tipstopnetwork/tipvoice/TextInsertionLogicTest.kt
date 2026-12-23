@@ -236,4 +236,68 @@ class TextInsertionLogicTest {
         assertFalse(TextInsertionLogic.shouldRestoreClipboard("user copied something else", "dictated text"))
         assertFalse(TextInsertionLogic.shouldRestoreClipboard(null, "dictated text"))
     }
+
+    @Test
+    fun decide_noCaretEmptyField_skipsPasteEntirely() {
+        // 0.1.32 phone log (com.facebook.aura): sel=-1..-1, both paste
+        // attempts failed, SET_TEXT inserted 224 chars, insertMs=573.
+        val d = TextInsertionLogic.decide(
+            text = "", hintText = "پیام", isShowingHintText = true, contentDescription = null,
+            selectionStart = -1, selectionEnd = -1,
+            pasteSupported = true, setTextSupported = true, isEditable = true,
+        )
+        assertEquals(InsertionStrategy.SET_TEXT, d.strategy)
+        assertEquals("no-caret-empty-field", d.reason)
+        assertFalse(d.pastePlausible)
+        // Hint shown as text, still no caret: same fast path.
+        val hint = TextInsertionLogic.decide(
+            text = "پیام", hintText = "پیام", isShowingHintText = true, contentDescription = null,
+            selectionStart = -1, selectionEnd = -1,
+            pasteSupported = true, setTextSupported = true, isEditable = true,
+        )
+        assertEquals(InsertionStrategy.SET_TEXT, hint.strategy)
+        assertFalse(hint.pastePlausible)
+    }
+
+    @Test
+    fun decide_knownCaretAndPasteAdvertised_usesPaste() {
+        val d = TextInsertionLogic.decide(
+            text = "سلام", hintText = null, isShowingHintText = false, contentDescription = null,
+            selectionStart = 4, selectionEnd = 4,
+            pasteSupported = true, setTextSupported = true, isEditable = true,
+        )
+        assertEquals(InsertionStrategy.PASTE, d.strategy)
+        assertTrue(d.pastePlausible)
+    }
+
+    @Test
+    fun decide_pasteNotAdvertised_goesStraightToSetText() {
+        val d = TextInsertionLogic.decide(
+            text = "سلام", hintText = null, isShowingHintText = false, contentDescription = null,
+            selectionStart = 4, selectionEnd = 4,
+            pasteSupported = false, setTextSupported = true, isEditable = true,
+        )
+        assertEquals(InsertionStrategy.SET_TEXT, d.strategy)
+        assertEquals("paste-action-not-advertised", d.reason)
+        assertFalse(d.pastePlausible)
+    }
+
+    @Test
+    fun decide_telegramPlaceholder_stillPastesWhenSupported() {
+        val d = TextInsertionLogic.decide(
+            text = "Message", hintText = null, isShowingHintText = false, contentDescription = null,
+            selectionStart = -1, selectionEnd = -1,
+            pasteSupported = true, setTextSupported = true, isEditable = true,
+        )
+        assertEquals(InsertionStrategy.PASTE, d.strategy)
+        assertTrue(d.pastePlausible)
+        // Same placeholder but paste not advertised: SET_TEXT is the only route.
+        val noPaste = TextInsertionLogic.decide(
+            text = "Message", hintText = null, isShowingHintText = false, contentDescription = null,
+            selectionStart = -1, selectionEnd = -1,
+            pasteSupported = false, setTextSupported = true, isEditable = true,
+        )
+        assertEquals(InsertionStrategy.SET_TEXT, noPaste.strategy)
+        assertFalse(noPaste.pastePlausible)
+    }
 }

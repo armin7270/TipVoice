@@ -44,13 +44,67 @@ object TextInsertionLogic {
         text: String?,
         selectionStart: Int,
         selectionEnd: Int
-    ): InsertionStrategy {
-        if (isNodeTextUntrustworthy(text, selectionStart, selectionEnd)) {
-            return InsertionStrategy.PASTE
+    ): InsertionStrategy = decide(
+        text = text, hintText = null, isShowingHintText = false, contentDescription = null,
+        selectionStart = selectionStart, selectionEnd = selectionEnd,
+        pasteSupported = true, setTextSupported = true, isEditable = true,
+    ).strategy
+
+    /** Insert-path decision with the reason, for the diagnostic log (counts/flags only). */
+    data class Decision(
+        val strategy: InsertionStrategy,
+        val reason: String,
+        /** False when a paste attempt cannot land and must not be tried at all. */
+        val pastePlausible: Boolean,
+    )
+
+    /**
+     * 0.1.33 root cause (0.1.32 phone log, com.facebook.aura, sel=-1..-1,
+     * insertMs=573): ACTION_PASTE pastes at the selection; a field that
+     * exposes no caret (-1/-1) and is effectively empty has nowhere for a
+     * paste to land, so both blind paste attempts failed and only then did
+     * SET_TEXT insert. The 0.1.32 refresh/re-focus/retry could not fix a
+     * caret that does not exist. So: no caret + effectively empty field ->
+     * SET_TEXT first and no paste attempt at all (the plan replaces the
+     * empty/hint field, nothing existing can be lost). Paste stays first
+     * only where it can land: a known caret with ACTION_PASTE advertised,
+     * or the Telegram placeholder case (non-empty untrustworthy text, no
+     * caret, editable node advertising paste) where SET_TEXT would append
+     * to the placeholder. A node that does not advertise ACTION_PASTE (or
+     * is not editable and has a known caret) goes straight to SET_TEXT.
+     */
+    fun decide(
+        text: String?,
+        hintText: String?,
+        isShowingHintText: Boolean,
+        contentDescription: String?,
+        selectionStart: Int,
+        selectionEnd: Int,
+        pasteSupported: Boolean,
+        setTextSupported: Boolean,
+        isEditable: Boolean,
+    ): Decision {
+        val caretKnown = selectionStart >= 0 && selectionEnd >= 0
+        val effectivelyEmpty = isFieldEffectivelyEmpty(
+            text, hintText, isShowingHintText, contentDescription, selectionStart, selectionEnd
+        )
+        val untrustworthy = isNodeTextUntrustworthy(text, selectionStart, selectionEnd) && !effectivelyEmpty
+        return when {
+            !caretKnown && effectivelyEmpty ->
+                Decision(InsertionStrategy.SET_TEXT, "no-caret-empty-field", pastePlausible = false)
+            untrustworthy && pasteSupported && isEditable ->
+                Decision(InsertionStrategy.PASTE, "untrustworthy-text-no-caret", pastePlausible = true)
+            untrustworthy ->
+                // Paste cannot land (not advertised / not editable); SET_TEXT is
+                // the only route left, appending after the untrusted text.
+                Decision(InsertionStrategy.SET_TEXT, "untrustworthy-text-paste-unsupported", pastePlausible = false)
+            caretKnown && pasteSupported ->
+                Decision(InsertionStrategy.PASTE, "known-caret", pastePlausible = true)
+            caretKnown ->
+                Decision(InsertionStrategy.SET_TEXT, "paste-action-not-advertised", pastePlausible = false)
+            else ->
+                Decision(InsertionStrategy.SET_TEXT, "no-caret-existing-text", pastePlausible = false)
         }
-        if (selectionStart >= 0 && selectionEnd >= 0) return InsertionStrategy.PASTE
-        if (text.isNullOrEmpty()) return InsertionStrategy.PASTE
-        return InsertionStrategy.SET_TEXT
     }
 
     /** Paste payload: dictated text plus the separator the caret context needs. */

@@ -1,3 +1,19 @@
+## TipVoice 0.1.33 — root-cause log fixes (device)
+
+1. Install 0.1.33 over 0.1.32; design unchanged.
+2. Long Persian dictation into an empty field: report shows version
+   0.1.33 (133), `decision path=set_text reason=no-caret-empty-field`
+   (or `path=paste` with a known caret), no failed paste attempts,
+   `speculative start/done/hit` lines, smaller insertMs and
+   speechEndToInsertEstMs than 0.1.32's 573 / 4120, queuedPeak at most 4,
+   both VAD lines complete with `thresholdPeak=`.
+3. Silence slider 3 s: a finished sentence ends ~2.7 s, a thinking pause
+   or unfinished ending waits the full 3 s; first live preview ~0.9 s
+   after speech starts (`live first-preview` line).
+4. Resume speaking after a >0.7 s pause mid-dictation: recording must
+   continue and the final text must include everything
+   (`speculative discarded reason=speech-resumed`).
+
 ## TipVoice 0.1.32 — log fixes (device)
 
 1. Install 0.1.32 over 0.1.31; design unchanged.

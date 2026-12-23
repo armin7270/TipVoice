@@ -91,9 +91,34 @@ class LiveLogTest {
     }
 
     @Test fun overLongMessageIsTruncated() {
-        LiveLog.add("event", "x".repeat(500))
+        LiveLog.add("event", "x".repeat(600))
 
         val message = LiveLog.lines.value.single().substringAfter("[event] ")
-        assertEquals(340, message.length) // 0.1.32: raised so VAD line is not cut
+        assertEquals(512, message.length) // 0.1.33 safety margin
+    }
+
+    @Test fun vadLinesSurviveWholeIncludingThresholdPeak() {
+        // 0.1.32 regression: the single ~355-char VAD line was cut after
+        // threshold=350 by the 340 cap; thresholdPeak never arrived.
+        val stats = ir.tipstopnetwork.tipvoice.audio.EnergyVad.VadStats(
+            speechMs = 12345, silenceMs = 2150,
+            noiseFloor = 60.0, threshold = 350.0,
+            endpointReason = ir.tipstopnetwork.tipvoice.audio.EnergyVad.EndpointReason.ADAPTIVE_EOU,
+            trailingSilenceActualMs = 2150, lastSpeechToStopMs = 2150,
+            blipsIgnored = 2, blipMs = 40, blipPeakRms = 900.0, speechResumes = 3,
+            initialRms = 56.0, noiseFloorStart = 60.0, noiseFloorPeak = 120.0,
+            thresholdPeak = 350.0, firstSpeechAtMs = 920, softTailMs = 120,
+            requiredSilenceMs = 2700, eouP = -1f,
+        )
+        val lines = ir.tipstopnetwork.tipvoice.audio.VadLog.lines(stats, 3000, true)
+        assertEquals(2, lines.size)
+        lines.forEach { line ->
+            assertTrue("line too long: ${line.length}", line.length <= LiveLog.MAX_MESSAGE_CHARS)
+            LiveLog.add("vad", line)
+        }
+        val logged = LiveLog.lines.value.joinToString("\n")
+        assertTrue(logged.contains("requiredSilenceMs=2700"))
+        assertTrue(logged.contains("firstSpeechAtMs=920"))
+        assertTrue(logged.contains("threshold=350 thresholdPeak=350"))
     }
 }

@@ -10,7 +10,6 @@ import kotlinx.serialization.json.Json
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Speech-to-text that runs on the phone with a downloaded pack. */
@@ -156,8 +155,8 @@ class TinyAsrTranscriber(
     private var liveCoalescedChunks = 0
     /** Peak queued live audio in samples (chunk counts mislead: batching coalesces on purpose). */
     private val liveQueuedPeakSamples = AtomicInteger(0)
-    /** Adaptive batch target: grows when native pushes run slow, shrinks back when they are fast. */
-    @Volatile private var liveBatchSamples = MIN_LIVE_PUSH_SAMPLES
+    /** First non-blank preview of this take already logged (executor thread only). */
+    private var liveFirstPreviewLogged = false
     /** Set before finish is enqueued so stale drain tasks skip instead of delaying it (0.1.8: finishMs=98, finalPassMs=1236). */
     @Volatile private var liveFinishing = false
 
@@ -178,18 +177,41 @@ class TinyAsrTranscriber(
     private val pendingChunks = ArrayDeque<FloatArray>()
     private var pendingSamples = 0
     private var drainScheduled = false
-    private var batchTimerScheduled = false
 
-    /**
-     * Batches live audio before each native push. Pushing every 50 ms recorder chunk made the
-     * native re-decode run ~20x/s; as the open segment grew each push cost more, the queue
-     * peaked at 13 chunks and 55 chunks coalesced (0.1.6 device log), and finish then had to
-     * drain the backlog. Accumulating ~200 ms per push cuts re-decodes ~4x while the card
-     * still updates 5x/s; the first push goes immediately so the first preview stays fast.
-     */
-    private val batchScheduler = Executors.newSingleThreadScheduledExecutor { r ->
-        Thread(r, "tipvoice-asr-batch").apply { isDaemon = true }
+
+    // Speculative whole-decode state (0.1.33, see SpeculativeDecode): the take's
+    // audio accumulates here from pushLive so the final whole-decode can run
+    // during the trailing silence instead of after it. Guarded by specLock;
+    // the decode itself runs on specExecutor so live pushes are never blocked
+    // behind it on the ASR thread.
+    private val specLock = Any()
+    private var specGeneration = 0L
+    private var specPackId: String? = null
+    private var specLanguages: Set<String> = emptySet()
+    private var specAudio = FloatArray(16_000 * 16)
+    private var specAudioSize = 0
+    private var specSpeechSamples = 0L
+    private var specSilenceSamples = 0L
+    private var specStartedForSpeechEnd = -1L
+    private class SpecResult(
+        val generation: Long, val packId: String, val languages: Set<String>,
+        val trimmed: FloatArray, val parsed: AsrText.Parsed, val decodeMs: Long,
+    )
+    private class SpecRunning(
+        val generation: Long, val packId: String, val languages: Set<String>,
+        val trimmed: FloatArray,
+        val future: java.util.concurrent.CompletableFuture<SpecResult?>,
+    )
+    @Volatile private var specResult: SpecResult? = null
+    @Volatile private var specRunning: SpecRunning? = null
+    private val specExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "tipvoice-asr-speculative").apply {
+            isDaemon = true
+            priority = Thread.MAX_PRIORITY
+        }
     }
+    /** Guards [loaded]/[threads] now that the speculative thread also loads handles. */
+    private val handleLock = Any()
 
     // Partial-latency accounting for the live session (executor thread only); logged in aggregate so
     // the 100 ms push cadence does not flood the log. Counts and durations only, never text.
@@ -217,58 +239,50 @@ class TinyAsrTranscriber(
                 // showed a 24 s sentence costing decodeMs=3026 in a single pass.
                 // (Native beam semantics, tinyasr.h: 0 = default width 4, 1 = greedy.)
                 val decodeStarted = System.currentTimeMillis()
-                // One whole decode of [audio] at [beam]; returns parsed aggregate.
-                fun decodeWhole(audio: FloatArray, beam: Int): AsrText.Parsed {
-                    var lang: String? = null
-                    var logpSum = 0.0
-                    var tokenCount = 0
-                    var wordCount = 0
-                    val parts = ArrayList<String>()
-                    val segmentMs = ArrayList<Long>()
-                    val segments = segmentFloatsAtPauses(audio)
-                    // 0.1.32: decode segments two at a time (tinyasr models serve
-                    // several file objects; each nativeTranscribe owns its file).
-                    // Order preserved; 0.1.31 log: 3 segments 463+494+593 ms serial.
-                    val raws: List<String>
-                    if (segments.size > 1) {
-                        val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
-                        try {
-                            val futures = segments.map { segment ->
-                                pool.submit(java.util.concurrent.Callable {
-                                    val t0 = System.currentTimeMillis()
-                                    val r = TinyAsrNative.nativeTranscribe(handle, segment, modelCodes, beam)
-                                    (System.currentTimeMillis() - t0) to r
-                                })
-                            }
-                            val done = futures.map { it.get() }
-                            segmentMs.addAll(done.map { it.first })
-                            raws = done.map { it.second }
-                        } finally {
-                            pool.shutdown()
+                // 0.1.33: use the speculative whole-decode that ran during the
+                // trailing silence when it decoded exactly this trimmed audio
+                // (exact match gate in SpeculativeDecode); wait for it if it is
+                // still running on this audio; otherwise decode serially now.
+                // Segment decode is serial again: parallel segments contended
+                // on tinyasr's own thread pool (0.1.32 log segments
+                // 1002+1067+342 ms parallel vs ~463+494+593 ms serial before).
+                val parsed: AsrText.Parsed
+                val cached = specResult
+                val running = specRunning
+                when {
+                    cached != null && cached.packId == packId && cached.languages == languages &&
+                        SpeculativeDecode.matches(cached.trimmed, pcm) -> {
+                        LiveLog.add(
+                            "asr",
+                            "speculative hit decodeMs=${cached.decodeMs} " +
+                                "audioMs=${pcm.size * 1000 / 16_000} chars=${cached.parsed.text.length}"
+                        )
+                        parsed = cached.parsed
+                    }
+                    running != null && running.packId == packId && running.languages == languages &&
+                        SpeculativeDecode.matches(running.trimmed, pcm) -> {
+                        val waitStarted = System.currentTimeMillis()
+                        val done = runCatching { running.future.get() }.getOrNull()
+                        if (done != null && SpeculativeDecode.matches(done.trimmed, pcm)) {
+                            LiveLog.add(
+                                "asr",
+                                "speculative hit-wait waitMs=${System.currentTimeMillis() - waitStarted} " +
+                                    "decodeMs=${done.decodeMs} chars=${done.parsed.text.length}"
+                            )
+                            parsed = done.parsed
+                        } else {
+                            parsed = decodeWholeSerial(handle, pcm, modelCodes, FINAL_BEAM, "serial")
+                                ?: AsrText.Parsed(null, "", 0.0, 0, 0)
                         }
-                    } else {
-                        val segmentStarted = System.currentTimeMillis()
-                        raws = listOf(TinyAsrNative.nativeTranscribe(handle, segments[0], modelCodes, beam))
-                        segmentMs.add(System.currentTimeMillis() - segmentStarted)
                     }
-                    for (raw in raws) {
-                        val parsed = AsrText.parseScored(raw)
-                        if (lang == null) lang = parsed.lang
-                        logpSum += parsed.logpSum
-                        tokenCount += parsed.tokenCount
-                        wordCount += parsed.wordCount
-                        if (parsed.text.isNotBlank()) parts.add(parsed.text.trim())
+                    else -> {
+                        if (cached != null || running != null) {
+                            LiveLog.add("asr", "speculative miss reason=audio-or-pack-mismatch")
+                        }
+                        parsed = decodeWholeSerial(handle, pcm, modelCodes, FINAL_BEAM, "serial")
+                            ?: AsrText.Parsed(null, "", 0.0, 0, 0)
                     }
-                    LiveLog.add(
-                        "asr",
-                        "whole-decode beam=$beam " +
-                            "segments=${segments.size} segmentMs=${segmentMs.joinToString(",")} " +
-                            "audioMs=${audio.size * 1000 / 16_000} chars=${parts.joinToString(" ").length} " +
-                            "logpSum=${"%.2f".format(logpSum)} tokens=$tokenCount words=$wordCount"
-                    )
-                    return AsrText.Parsed(lang, parts.joinToString(" "), logpSum, tokenCount, wordCount)
                 }
-                val parsed = decodeWhole(pcm, FINAL_BEAM)
                 // Empty whole decode — root cause (host-verified 0.1.22 with the
                 // real packs, and Armin's 0.1.21 device log 2026-12-20 01:00):
                 // the RNN-T decoder emits blank on every frame when the forced
@@ -312,6 +326,166 @@ class TinyAsrTranscriber(
                 SttResult.Error(e.message ?: "On-device transcription failed.")
             }
         }
+
+
+    /**
+     * Whole-decode of [audio] at [beam], segments serially in order (0.1.33:
+     * parallel segment decode contended on tinyasr's internal thread pool —
+     * one parallel step runs at a time, the other caller spins/waits — and
+     * each segment roughly doubled on Armin's phone). Returns null only when
+     * [aborted] fires between segments (speculative decode invalidated by
+     * resumed speech).
+     */
+    private fun decodeWholeSerial(
+        handle: Long,
+        audio: FloatArray,
+        modelCodes: String?,
+        beam: Int,
+        mode: String,
+        aborted: () -> Boolean = { false },
+    ): AsrText.Parsed? {
+        var lang: String? = null
+        var logpSum = 0.0
+        var tokenCount = 0
+        var wordCount = 0
+        val parts = ArrayList<String>()
+        val segmentMs = ArrayList<Long>()
+        val segments = segmentFloatsAtPauses(audio)
+        for (segment in segments) {
+            if (aborted()) return null
+            val segmentStarted = System.currentTimeMillis()
+            val raw = TinyAsrNative.nativeTranscribe(handle, segment, modelCodes, beam)
+            segmentMs.add(System.currentTimeMillis() - segmentStarted)
+            val parsed = AsrText.parseScored(raw)
+            if (lang == null) lang = parsed.lang
+            logpSum += parsed.logpSum
+            tokenCount += parsed.tokenCount
+            wordCount += parsed.wordCount
+            if (parsed.text.isNotBlank()) parts.add(parsed.text.trim())
+        }
+        LiveLog.add(
+            "asr",
+            "whole-decode beam=$beam mode=$mode " +
+                "segments=${segments.size} segmentMs=${segmentMs.joinToString(",")} " +
+                "audioMs=${audio.size * 1000 / 16_000} chars=${parts.joinToString(" ").length} " +
+                "logpSum=${"%.2f".format(logpSum)} tokens=$tokenCount words=$wordCount"
+        )
+        return AsrText.Parsed(lang, parts.joinToString(" "), logpSum, tokenCount, wordCount)
+    }
+
+    /** Resets speculative accumulation for a new take (called synchronously from startLive). */
+    private fun resetSpeculative(packId: String?, languages: Set<String>) {
+        synchronized(specLock) {
+            specGeneration++
+            specPackId = packId
+            specLanguages = languages
+            specAudioSize = 0
+            specSpeechSamples = 0
+            specSilenceSamples = 0
+            specStartedForSpeechEnd = -1
+            specResult = null
+            specRunning = null
+        }
+    }
+
+    /**
+     * Feeds one recorder chunk into the speculative accumulator and starts the
+     * speculative whole-decode once the trailing silence is long enough
+     * (SpeculativeDecode). Resumed speech invalidates any running/cached
+     * speculative result by generation, so it can never be inserted.
+     */
+    private fun accumulateSpeculative(pcm: FloatArray) {
+        var launch: Triple<Long, String, FloatArray>? = null
+        var launchLanguages: Set<String> = emptySet()
+        synchronized(specLock) {
+            val packId = specPackId ?: return
+            // Bound memory on very long takes: past 3 minutes the final
+            // decode segments anyway and speculative accumulation stops.
+            if (specAudioSize > 16_000 * 180) {
+                specPackId = null
+                specAudioSize = 0
+                return
+            }
+            if (specAudioSize + pcm.size > specAudio.size) {
+                specAudio = specAudio.copyOf(maxOf(specAudio.size * 2, specAudioSize + pcm.size))
+            }
+            pcm.copyInto(specAudio, specAudioSize)
+            specAudioSize += pcm.size
+            if (SpeculativeDecode.isSpeechChunk(pcm)) {
+                if (specStartedForSpeechEnd >= 0) {
+                    // Speech resumed after a speculative start: discard it.
+                    specGeneration++
+                    specStartedForSpeechEnd = -1
+                    specResult = null
+                    specRunning = null
+                    LiveLog.add("asr", "speculative discarded reason=speech-resumed")
+                }
+                specSpeechSamples += pcm.size
+                specSilenceSamples = 0
+            } else if (specSpeechSamples > 0) {
+                specSilenceSamples += pcm.size
+            }
+            val speechMs = specSpeechSamples * 1000 / 16_000
+            val silenceMs = specSilenceSamples * 1000 / 16_000
+            val speechEnd = specAudioSize - specSilenceSamples
+            if (SpeculativeDecode.shouldStart(speechMs, silenceMs, specStartedForSpeechEnd == speechEnd)) {
+                specStartedForSpeechEnd = speechEnd
+                launch = Triple(specGeneration, packId, specAudio.copyOf(specAudioSize))
+                launchLanguages = specLanguages
+            }
+        }
+        val (generation, packId, snapshot) = launch ?: return
+        val languages = launchLanguages
+        val trimmed = SpeculativeDecode.trimFloats(snapshot)
+        if (trimmed.isEmpty()) return
+        val future = java.util.concurrent.CompletableFuture<SpecResult?>()
+        val running = SpecRunning(generation, packId, languages, trimmed, future)
+        synchronized(specLock) {
+            if (generation != specGeneration) return
+            specRunning = running
+        }
+        LiveLog.add(
+            "asr",
+            "speculative start audioMs=${trimmed.size * 1000 / 16_000} " +
+                "silenceMs=${SpeculativeDecode.SILENCE_TRIGGER_MS}"
+        )
+        specExecutor.execute {
+            val started = System.currentTimeMillis()
+            val result = try {
+                val pack = ModelPacks.find(packId)
+                if (pack == null || !TinyAsrNative.isAvailable || !store.isInstalled(pack)) {
+                    null
+                } else {
+                    val handle = handleFor(pack)
+                    val modelCodes = languages.mapNotNull { pack.modelCode(it) }
+                        .joinToString(",").ifEmpty { null }
+                    val parsed = decodeWholeSerial(handle, trimmed, modelCodes, FINAL_BEAM, "speculative") {
+                        synchronized(specLock) { generation != specGeneration }
+                    }
+                    parsed?.let {
+                        SpecResult(generation, packId, languages, trimmed, it,
+                            System.currentTimeMillis() - started)
+                    }
+                }
+            } catch (e: Throwable) {
+                LiveLog.add("asr", "speculative failed error=${e.javaClass.simpleName}")
+                null
+            }
+            synchronized(specLock) {
+                if (result != null && generation == specGeneration) {
+                    specResult = result
+                    if (specRunning === running) specRunning = null
+                    LiveLog.add(
+                        "asr",
+                        "speculative done decodeMs=${result.decodeMs} chars=${result.parsed.text.length}"
+                    )
+                } else if (specRunning === running) {
+                    specRunning = null
+                }
+            }
+            future.complete(result?.takeIf { synchronized(specLock) { generation == specGeneration } })
+        }
+    }
 
     /**
      * Warms [packId] up before the user taps the bubble: loads the model handle and creates/frees
@@ -404,6 +578,7 @@ class TinyAsrTranscriber(
         packId: String, languages: Set<String>, onPreview: (String, Int) -> Unit,
         onHint: ((ir.tipstopnetwork.tipvoice.audio.AdaptiveEndpoint.Hint) -> Unit)? = null,
     ) {
+        resetSpeculative(packId, languages)
         executor.execute {
             closeLiveLocked()
             try {
@@ -446,7 +621,7 @@ class TinyAsrTranscriber(
                 liveCoalescedChunks = 0
                 liveQueuedPeak.set(0)
                 liveQueuedPeakSamples.set(0)
-                liveBatchSamples = FIRST_LIVE_PUSH_SAMPLES
+                liveFirstPreviewLogged = false
                 liveFinishing = false
                 LiveLog.add(
                     "asr",
@@ -466,41 +641,34 @@ class TinyAsrTranscriber(
      */
     fun pushLive(pcm: FloatArray) {
         if (pcm.isEmpty()) return
+        // Speculative whole-decode accumulation/trigger (0.1.33): runs on the
+        // recorder thread, only copies and measures the chunk here.
+        accumulateSpeculative(pcm)
         var scheduleNow = false
-        var scheduleBatch = false
         synchronized(pendingLock) {
             pendingChunks.addLast(pcm)
             pendingSamples += pcm.size
-            // Hard bound: if recognition ever falls seconds behind, drop the oldest audio
-            // rather than letting the preview lag further and further behind the voice.
-            while (pendingSamples > MAX_PENDING_SAMPLES && pendingChunks.size > 1) {
+            // Hard bound (LivePushPolicy): pending preview audio past 200 ms
+            // drops oldest instead of lagging behind the voice; with 50 ms
+            // recorder chunks the queue can never exceed 4 chunks (the
+            // 0.1.32 log peaked at 7 behind a 537 ms push spike).
+            while (pendingSamples > LivePushPolicy.MAX_PENDING_SAMPLES && pendingChunks.size > 1) {
                 pendingSamples -= pendingChunks.removeFirst().size
             }
             liveQueuedPushes.set(pendingChunks.size)
             if (pendingChunks.size > liveQueuedPeak.get()) liveQueuedPeak.set(pendingChunks.size)
             if (pendingSamples > liveQueuedPeakSamples.get()) liveQueuedPeakSamples.set(pendingSamples)
-            // First push immediately (fast first preview); afterwards one native push per
-            // adaptive batch (~300 ms, more when pushes run slow) instead of one per chunk.
-            val ready = (livePushCount == 0 && pendingSamples >= FIRST_LIVE_PUSH_SAMPLES) || pendingSamples >= liveBatchSamples
-            if (ready && !drainScheduled) {
+            // Fixed measured 100 ms pushes, drained immediately when full:
+            // no batch timer and no batch growth after a slow push (that
+            // growth caused the spike/queue snowball, see LivePushPolicy).
+            if (LivePushPolicy.decide(pendingSamples, drainScheduled) ==
+                LivePushPolicy.Action.DRAIN_NOW
+            ) {
                 drainScheduled = true
                 scheduleNow = true
-            } else if (!ready && !batchTimerScheduled) {
-                batchTimerScheduled = true
-                scheduleBatch = true
             }
         }
         if (scheduleNow) executor.execute { drainPendingLive() }
-        if (scheduleBatch) {
-            batchScheduler.schedule(
-                {
-                    synchronized(pendingLock) { batchTimerScheduled = false }
-                    executor.execute { drainPendingLive() }
-                },
-                liveBatchSamples * 1000L / 16_000,
-                TimeUnit.MILLISECONDS,
-            )
-        }
     }
 
     /**
@@ -517,9 +685,10 @@ class TinyAsrTranscriber(
         synchronized(pendingLock) {
             drainScheduled = false
             if (pendingChunks.isEmpty()) return false
-            // Cap one native push at 200 ms: merging a 900 ms backlog into a single push
-            // made that push cost 867 ms and the queue snowball (0.1.8 log).
-            val take = minOf(pendingSamples, MAX_DRAIN_SAMPLES)
+            // Cap one native push at the measured 100 ms optimum
+            // (LivePushPolicy): 200 ms pushes spiked to 1503 ms on the host
+            // benchmark, 50 ms pushes to 881 ms, 100 ms to 396 ms.
+            val take = minOf(pendingSamples, LivePushPolicy.PUSH_SAMPLES)
             val out = FloatArray(take)
             var offset = 0
             var chunks = 0
@@ -548,30 +717,29 @@ class TinyAsrTranscriber(
             livePushCount++
             livePushTotalMs += pushMs
             if (pushMs > livePushMaxMs) livePushMaxMs = pushMs
-            // Adapt the batch to push cost: a slow re-decode (open segment growing) gets
-            // fewer, bigger pushes so the queue cannot run away (0.1.7: avgMs=64,
-            // maxMs=594, queuedPeak=11); fast pushes return to the base cadence so the
-            // card stays lively. First preview is unaffected (first push is immediate).
-            // 0.1.31 backpressure: thresholds lowered (0.1.30 log avgMs=31,
-            // maxMs=460, queuedPeak=9 chunks/450 ms while batch stayed 100 ms).
-            // First ~2 s push at 50 ms cadence so the first preview lands sooner
-            // (was 1263 ms); then settle to the adaptive batch.
-            liveBatchSamples = when {
-                pushMs > SLOW_PUSH_MS -> MAX_LIVE_PUSH_SAMPLES
-                pushMs > MEDIUM_PUSH_MS -> MEDIUM_LIVE_PUSH_SAMPLES
-                livePushCount <= EARLY_PUSHES -> FIRST_LIVE_PUSH_SAMPLES
-                else -> MIN_LIVE_PUSH_SAMPLES
-            }
             val before = livePreview.text
             val beforeStable = livePreview.stableCharCount
             val text = livePreview.apply(events)
+            if (!liveFirstPreviewLogged && text.isNotBlank()) {
+                liveFirstPreviewLogged = true
+                // Speech-relative first preview is the honest number: the model
+                // needs ~0.9 s of speech before the first partial (host bench:
+                // first text at 1300 ms audio, speech onset 320 ms; phone log
+                // 1832 ms preview - 920 ms first speech = 912 ms).
+                LiveLog.add(
+                    "asr",
+                    "live first-preview pushes=$livePushCount " +
+                        "audioMs=${liveAudioSamples * 1000 / 16_000} pushMs=$pushMs " +
+                        "queuedPeak=${liveQueuedPeak.get()}"
+                )
+            }
             if (livePushCount % LIVE_LOG_EVERY_PUSHES == 0) {
                 LiveLog.add(
                     "asr",
                     "live partial pushes=$livePushCount avgMs=${livePushTotalMs / livePushCount} " +
                         "maxMs=$livePushMaxMs queued=${liveQueuedPushes.get()} " +
                         "queuedPeak=${liveQueuedPeak.get()} queuedPeakMs=${liveQueuedPeakSamples.get() / 16} " +
-                        "coalesced=$liveCoalescedChunks batchMs=${liveBatchSamples / 16} " +
+                        "coalesced=$liveCoalescedChunks batchMs=${LivePushPolicy.PUSH_SAMPLES / 16} " +
                         "settledWords=${livePreview.shownSettledWordCount} " +
                         "nativeCommittedWords=${livePreview.nativeCommittedWordCount} " +
                         "stableWords=${livePreview.stableWordCount} " +
@@ -586,10 +754,11 @@ class TinyAsrTranscriber(
         } catch (e: Throwable) {
             closeLiveLocked()
         }
-        // More audio may have arrived while this push ran; drain again immediately only
-        // when a full batch is waiting, otherwise the batch timer (or finish) collects it.
+        // More audio may have arrived while this push ran; drain again immediately
+        // when a full 100 ms push is waiting, otherwise the next chunk (or finish)
+        // collects it.
         val more = synchronized(pendingLock) {
-            if (pendingSamples >= liveBatchSamples && !drainScheduled) {
+            if (pendingSamples >= LivePushPolicy.PUSH_SAMPLES && !drainScheduled) {
                 drainScheduled = true
                 true
             } else {
@@ -670,6 +839,7 @@ class TinyAsrTranscriber(
      * Safe to call when no session is running.
      */
     fun cancelLive() {
+        resetSpeculative(null, emptySet())
         executor.execute {
             val packId = livePackId
             val languages = liveLanguages
@@ -722,7 +892,7 @@ class TinyAsrTranscriber(
         return segments.ifEmpty { listOf(pcm) }
     }
 
-    private fun handleFor(pack: ModelPack): Long {
+    private fun handleFor(pack: ModelPack): Long = synchronized(handleLock) {
         loaded.remove(pack.id)?.let { loaded[pack.id] = it; return it }
         if (threads == 0) threads = TinyAsrNative.nativePinBigCores().coerceIn(1, threadCap)
         while (loaded.size >= maxLoaded) {
@@ -732,11 +902,12 @@ class TinyAsrTranscriber(
         }
         val handle = TinyAsrNative.nativeLoad(store.packFile(pack).path, store.vadFile.path, threads)
         loaded[pack.id] = handle
-        return handle
+        handle
     }
 
     /** Frees every loaded pack (after a delete, or when memory is low), closing any live session first. */
     suspend fun release() = withContext(dispatcher) {
+        resetSpeculative(null, emptySet())
         closeLiveLocked()
         freeStandbyLocked()
         loaded.values.forEach { TinyAsrNative.nativeFree(it) }
@@ -750,26 +921,15 @@ class TinyAsrTranscriber(
         /** Beam of sentence-end/finish re-decodes (native default 4); mid-sentence refreshes are greedy via low_cpu. */
         const val LIVE_BEAM = 4
 
-        /** Pending live audio cap (0.5 s at 16 kHz, 0.1.31); older chunks drop instead of lagging behind the voice. */
-        const val MAX_PENDING_SAMPLES = 6_000
+        /** Pending live audio cap (0.1.33 measured policy, see LivePushPolicy). */
+        const val MAX_PENDING_SAMPLES = LivePushPolicy.MAX_PENDING_SAMPLES
 
-        /** First push after only 50 ms so the first preview stays fast. */
-        const val FIRST_LIVE_PUSH_SAMPLES = 800
-
-        /** Base cadence 100 ms. Bigger batches made each native re-decode heavier and the
-         * queue snowballed (0.1.8: batchMs=600, queuedPeak=18, avgMs=91, first preview 2059 ms);
-         * 0.1.6 at ~50-100 ms cadence had first preview 847 ms and avgMs=21. */
-        const val MIN_LIVE_PUSH_SAMPLES = 1_600
-
-        /** Batch when pushes run medium-slow (150 ms) / slow (200 ms): fewer re-decodes, hard cap. */
-        const val MEDIUM_LIVE_PUSH_SAMPLES = 2_400
-        const val MAX_LIVE_PUSH_SAMPLES = 3_200
-        const val MAX_DRAIN_SAMPLES = 3_200
-        const val MEDIUM_PUSH_MS = 25L
-        const val SLOW_PUSH_MS = 50L
-
-        /** Pushes at 50 ms cadence at take start (~2 s) for a fast first preview. */
-        const val EARLY_PUSHES = 12
+        /** Fixed 100 ms live pushes at every stage (measured optimum). */
+        const val FIRST_LIVE_PUSH_SAMPLES = LivePushPolicy.PUSH_SAMPLES
+        const val MIN_LIVE_PUSH_SAMPLES = LivePushPolicy.PUSH_SAMPLES
+        const val MEDIUM_LIVE_PUSH_SAMPLES = LivePushPolicy.PUSH_SAMPLES
+        const val MAX_LIVE_PUSH_SAMPLES = LivePushPolicy.PUSH_SAMPLES
+        const val MAX_DRAIN_SAMPLES = LivePushPolicy.PUSH_SAMPLES
 
         /** Log aggregated partial latency every this many pushes. */
         const val LIVE_LOG_EVERY_PUSHES = 20

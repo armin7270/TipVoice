@@ -287,21 +287,9 @@ class AudioRecorder {
         vadStatsLogged = true
         val s = detector.stats
         lastSpeechToStopMs = s.lastSpeechToStopMs
-        LiveLog.add(
-            "vad",
-            "endpoint=${s.endpointReason.name.lowercase()} autoStop=$endpoint " +
-                "trailingSilenceMs=$vadTrailingSilenceMs " +
-                "speechMs=${s.speechMs} silenceMs=${s.silenceMs} " +
-                "trailingActualMs=${s.trailingSilenceActualMs} " +
-                "lastSpeechToStopMs=${s.lastSpeechToStopMs} blipsIgnored=${s.blipsIgnored} " +
-                "blipMs=${s.blipMs} blipPeakRms=${s.blipPeakRms.toInt()} speechResumes=${s.speechResumes} " +
-                "softTailMs=${s.softTailMs} requiredSilenceMs=${s.requiredSilenceMs} " +
-                "eouP=${"%.2f".format(s.eouP)} " +
-                "initialRms=${s.initialRms.toInt()} firstSpeechAtMs=${s.firstSpeechAtMs} " +
-                "noiseFloor=${s.noiseFloor.toInt()} noiseFloorStart=${s.noiseFloorStart.toInt()} " +
-                "noiseFloorPeak=${s.noiseFloorPeak.toInt()} " +
-                "threshold=${s.threshold.toInt()} thresholdPeak=${s.thresholdPeak.toInt()}"
-        )
+        // Two short lines (VadLog): the old single ~355-char line was cut
+        // by the log cap even after the 0.1.32 raise to 340.
+        VadLog.lines(s, vadTrailingSilenceMs, endpoint).forEach { LiveLog.add("vad", it) }
     }
 
     private fun chunkLevel(chunk: ShortArray, count: Int): Float {

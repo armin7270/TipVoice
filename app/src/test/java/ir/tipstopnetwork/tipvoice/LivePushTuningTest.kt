@@ -1,15 +1,50 @@
 package ir.tipstopnetwork.tipvoice
 
+import ir.tipstopnetwork.tipvoice.engine.LivePushPolicy
 import ir.tipstopnetwork.tipvoice.engine.TinyAsrTranscriber
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LivePushTuningTest {
-    @Test fun liveBatchNeverReturnsToSnowballSizes() {
-        // 0.1.8 regression: batchMs=600, queuedPeak=18, avgMs=91, first preview 2059 ms.
-        assertTrue(TinyAsrTranscriber.FIRST_LIVE_PUSH_SAMPLES <= 800)
-        assertTrue(TinyAsrTranscriber.MIN_LIVE_PUSH_SAMPLES <= 1_600)
-        assertTrue(TinyAsrTranscriber.MAX_LIVE_PUSH_SAMPLES <= 3_200)
-        assertTrue(TinyAsrTranscriber.MAX_DRAIN_SAMPLES <= 3_200)
+    @Test fun fixedMeasuredPushSizeNeverGrowsAfterSlowPush() {
+        // 0.1.33 host benchmark (real pack, 22 s audio): 100 ms pushes had
+        // the lowest total native time and spike (6594 ms / 396 ms) vs
+        // 50 ms (8485 / 881) and 200 ms (8565 / 1503). The old adaptation
+        // grew the batch after a slow push and snowballed the queue.
+        assertEquals(1_600, LivePushPolicy.PUSH_SAMPLES)
+        assertEquals(LivePushPolicy.PUSH_SAMPLES, TinyAsrTranscriber.FIRST_LIVE_PUSH_SAMPLES)
+        assertEquals(LivePushPolicy.PUSH_SAMPLES, TinyAsrTranscriber.MAX_LIVE_PUSH_SAMPLES)
+        assertEquals(LivePushPolicy.PUSH_SAMPLES, TinyAsrTranscriber.MAX_DRAIN_SAMPLES)
+    }
+
+    @Test fun pendingCapBoundsQueuedChunks() {
+        // 0.1.32 phone log queuedPeak=7 behind a 537 ms spike; the 200 ms
+        // pending cap bounds the queue at 4 recorder chunks.
+        assertEquals(3_200, LivePushPolicy.MAX_PENDING_SAMPLES)
+        assertEquals(4, LivePushPolicy.MAX_QUEUED_CHUNKS)
+        assertEquals(0, LivePushPolicy.dropSamples(3_200))
+        assertEquals(2_800, LivePushPolicy.dropSamples(6_000))
+    }
+
+    @Test fun fullPushDrainsImmediatelyPartialWaits() {
+        assertEquals(
+            LivePushPolicy.Action.DRAIN_NOW,
+            LivePushPolicy.decide(pendingSamples = 1_600, drainScheduled = false),
+        )
+        assertEquals(
+            LivePushPolicy.Action.WAIT_FOR_MORE,
+            LivePushPolicy.decide(pendingSamples = 800, drainScheduled = false),
+        )
+        // A drain already running re-checks pending on completion; no
+        // second drain queues behind it.
+        assertEquals(
+            LivePushPolicy.Action.WAIT_FOR_MORE,
+            LivePushPolicy.decide(pendingSamples = 3_200, drainScheduled = true),
+        )
+    }
+
+    @Test fun finalBeamUnchanged() {
+        assertTrue(TinyAsrTranscriber.FINAL_BEAM == 5)
     }
 }

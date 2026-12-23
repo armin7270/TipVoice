@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.1.33 (2026-12-23)
+
+Root-cause fixes from Armin's 0.1.32 phone log (224 chars inserted, stuck
+none, but paste failed sel=-1..-1, speech-end-to-insert 4120 ms, first
+preview 1832 ms, queuedPeak=7, adaptive cut 2.15 s vs 3 s set, VAD line
+still truncated). Each fix measured/tested before release, not retweaked:
+insertion decides from caret + advertised actions — no caret in an
+effectively empty field skips paste entirely and SET_TEXT inserts first
+(paste has nowhere to land without a selection; the 0.1.32 refresh/retry
+could not create a caret), one paste attempt with no blind delays where
+paste can land, decision logged with reason; final whole-decode segments
+are serial again (parallel contended on tinyasr's own thread pool:
+1002+1067+342 ms parallel vs ~463+494+593 ms serial) and the exact same
+whole-decode (FINAL_BEAM=5, exact trimmed-audio match gate) now runs
+speculatively during the trailing silence after 700 ms, discarded if
+speech resumes, so decode overlaps the silence wait instead of stacking
+after it; live pushes are fixed at the host-benchmarked 100 ms optimum
+(50/100/200 ms pushes: total native 8485/6594/8565 ms, spike
+881/396/1503 ms, first text at 1300/1300/1400 ms of audio — first preview
+is bounded by ~0.9 s of speech the model needs, logged speech-relative),
+no batch growth after slow pushes, pending preview audio capped at
+200 ms so queuedPeak cannot exceed 4 chunks; adaptive endpoint honours
+the user's setting — only confident-complete (high EOU, or commit/stable
+text with final punctuation) ends early at 9/10 of the setting, medium/
+weak/stable-alone wait in full; VAD diagnostics split into two lines so
+thresholdPeak survives, log cap 512. Exact Stitch design, manual Persian
+(default) / Azerbaijani in Perso-Arabic script unchanged; no automatic
+mode, no Istanbul Turkish.
+
 ## 0.1.32 (2026-12-23)
 
 Fixes from Armin's 0.1.31 diagnostic log (healthy, 240 chars inserted):

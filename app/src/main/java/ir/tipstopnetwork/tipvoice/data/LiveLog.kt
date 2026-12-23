@@ -22,7 +22,10 @@ object LiveLog {
     const val MAX_LINES = 300
 
     private const val MAX_CATEGORY_CHARS = 24
-    private const val MAX_MESSAGE_CHARS = 340 // 0.1.32: VAD endpoint line was cut at softTailMs (200)
+    // 0.1.33: 340 still cut the ~355-char VAD line after threshold=350
+    // (thresholdPeak lost); that line is split in VadLog and this cap is
+    // the safety margin. Callers log counts/flags only, never user text.
+    const val MAX_MESSAGE_CHARS = 512
     private const val DEFAULT_CATEGORY = "app"
 
     private val timeFormatter: DateTimeFormatter =

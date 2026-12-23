@@ -94,4 +94,19 @@ class InsertionFallbackTest {
             ).isEmpty()
         )
     }
+
+    @Test
+    fun pasteNotPlausible_neverAttemptsPaste() {
+        // 0.1.33: no caret in an empty field — SET_TEXT then clipboard only.
+        assertEquals(
+            listOf(InsertionStep.SET_TEXT, InsertionStep.CLIPBOARD),
+            InsertionFallback.steps(
+                hasFocusedNode = true,
+                isSensitive = false,
+                canSetText = true,
+                preferPaste = false,
+                allowPaste = false,
+            )
+        )
+    }
 }

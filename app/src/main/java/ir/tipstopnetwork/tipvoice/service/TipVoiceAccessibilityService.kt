@@ -714,16 +714,40 @@ class TipVoiceAccessibilityService : AccessibilityService() {
 
         // Web fields (contenteditable, WebView, Chrome inputs) often have a
         // focused node that is not marked editable. Still try SET_TEXT / PASTE.
-        val preferPaste = TextInsertionLogic.chooseStrategy(
+        // 0.1.33: decide from the caret and the actions the node actually
+        // advertises, and log the reason. The 0.1.32 log (sel=-1..-1 in
+        // com.facebook.aura) wasted two paste attempts + 200 ms of delays on
+        // a field with no caret for a paste to land at, then SET_TEXT worked.
+        val actionIds = runCatching { node.actionList.map { it.id } }.getOrDefault(emptyList())
+        val pasteSupported = AccessibilityNodeInfo.ACTION_PASTE in actionIds
+        val setTextSupported = AccessibilityNodeInfo.ACTION_SET_TEXT in actionIds || node.isEditable
+        val decision = TextInsertionLogic.decide(
             text = rawTextBefore,
+            hintText = hintText,
+            isShowingHintText = isShowingHint,
+            contentDescription = contentDesc,
             selectionStart = selStart,
-            selectionEnd = selEnd
-        ) == InsertionStrategy.PASTE
+            selectionEnd = selEnd,
+            pasteSupported = pasteSupported,
+            setTextSupported = setTextSupported,
+            isEditable = node.isEditable,
+        )
+        LiveLog.add(
+            "insert",
+            "decision path=${decision.strategy.name.lowercase()} reason=${decision.reason} " +
+                "sel=$selStart..$selEnd editable=${node.isEditable} " +
+                "pasteSupported=$pasteSupported setTextSupported=$setTextSupported " +
+                "focused=${runCatching { node.isFocused }.getOrDefault(false)} " +
+                "textChars=${rawTextBefore?.length ?: -1}"
+        )
         val steps = InsertionFallback.steps(
             hasFocusedNode = true,
             isSensitive = false,
+            // Always try SET_TEXT once even when not advertised (web fields
+            // often accept it without listing the action); it is verified.
             canSetText = true,
-            preferPaste = preferPaste
+            preferPaste = decision.strategy == InsertionStrategy.PASTE,
+            allowPaste = decision.pastePlausible,
         )
 
         // 0.1.31: run the steps in order (paste first when the caret is known,
@@ -874,43 +898,31 @@ class TipVoiceAccessibilityService : AccessibilityService() {
             )
         }
         val copied = copyToClipboard(textToInsert)
-        // 0.1.32: paste failed on device (com.facebook.aura) while set_text
-        // worked. Likely causes: stale captured node / lost input focus after
-        // the recording overlay, and clipboard read racing the paste. Refresh,
-        // re-focus, restore the caret selection, give the clipboard a beat,
-        // paste on a fresh focused node of the same package when available,
-        // and retry once before giving up to the set_text fallback.
+        // 0.1.33: one paste attempt on a fresh focused node of the same
+        // package, no pre-delay and no blind retry. The 0.1.32 refresh /
+        // re-focus / 80 ms clipboard wait / second attempt after 120 ms did
+        // not land a single paste on the phone (sel=-1..-1: no caret to
+        // paste at) and only added ~200 ms before the SET_TEXT fallback.
+        // Paste is only attempted at all when the decision says it can land.
         var pasteActionOk = false
         if (copied) {
-            delay(80)
-            repeat(2) { attempt ->
-                if (pasteActionOk) return@repeat
-                val target = runCatching { findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
-                    ?.takeIf { it.packageName == node.packageName } ?: node
-                runCatching { target.refresh() }
-                if (!target.isFocused) {
-                    runCatching { target.performAction(AccessibilityNodeInfo.ACTION_FOCUS) }
-                }
-                val selStart = target.textSelectionStart
-                val selEnd = target.textSelectionEnd
-                if (selStart >= 0 && selEnd >= 0) {
-                    val selArgs = Bundle().apply {
-                        putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, selStart)
-                        putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, selEnd)
-                    }
-                    runCatching { target.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selArgs) }
-                }
-                pasteActionOk = runCatching {
-                    target.performAction(AccessibilityNodeInfo.ACTION_PASTE)
-                }.getOrDefault(false)
-                LiveLog.add(
-                    "insert",
-                    "paste attempt=${attempt + 1} actionOk=$pasteActionOk " +
-                        "focused=${runCatching { target.isFocused }.getOrDefault(false)} " +
-                        "sel=$selStart..$selEnd"
-                )
-                if (!pasteActionOk) delay(120)
+            val target = runCatching { findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
+                ?.takeIf { it.packageName == node.packageName } ?: node
+            runCatching { target.refresh() }
+            if (!target.isFocused) {
+                runCatching { target.performAction(AccessibilityNodeInfo.ACTION_FOCUS) }
             }
+            val selStart = target.textSelectionStart
+            val selEnd = target.textSelectionEnd
+            pasteActionOk = runCatching {
+                target.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+            }.getOrDefault(false)
+            LiveLog.add(
+                "insert",
+                "paste attempt=1 actionOk=$pasteActionOk " +
+                    "focused=${runCatching { target.isFocused }.getOrDefault(false)} " +
+                    "sel=$selStart..$selEnd"
+            )
         }
 
         var textAfterPaste: String? = null
