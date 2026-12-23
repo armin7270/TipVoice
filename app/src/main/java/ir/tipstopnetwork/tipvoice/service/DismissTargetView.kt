@@ -68,7 +68,7 @@ class DismissTargetView(context: Context) : View(context) {
     companion object {
         private const val GLASS_TOP = 0xE61B2A4A.toInt()
         private const val GLASS_BOTTOM = 0xE6071A3A.toInt()
-        private const val ACCENT_COLOR = 0xFF2196F3.toInt()
+        private const val ACCENT_COLOR = 0xFF2563EB.toInt()
         private const val CYAN_COLOR = 0xFF22D3EE.toInt()
         private const val GLOW_COLOR = 0x6638BDF8
         private const val ERROR_COLOR = 0xFFFF3344.toInt()

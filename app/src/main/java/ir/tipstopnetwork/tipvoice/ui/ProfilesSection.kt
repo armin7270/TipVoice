@@ -42,7 +42,7 @@ fun ProfilesSection(
         val label = Languages.summary(only.languageCodes)
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(t("قفل‌شده روی $label", "Locked to $label"), style = MaterialTheme.typography.titleMedium, color = Hd.colors.accent)
+                Text(t("قفل‌شده روی $label", "Locked to $label"), style = MaterialTheme.typography.titleMedium, color = Hd.colors.primary)
                 Text(
                     t("زبان دستی انتخاب می‌شود؛ فارسی پیش‌فرض است و آذربایجانی با سوییچ دستی فعال می‌شود.", "Language is chosen manually; Persian is the default and Azerbaijani is a manual switch."),
                     style = MaterialTheme.typography.bodySmall,
@@ -142,8 +142,8 @@ fun LanguageChips(codes: Set<String>) {
 
 @Composable
 fun StatusPill(text: String, accent: Boolean = true) {
-    val bg = if (accent) Hd.colors.accent.copy(alpha = 0.16f) else Hd.colors.divider
-    val fg = if (accent) Hd.colors.accent else Hd.colors.textSecondary
+    val bg = if (accent) Hd.colors.primary.copy(alpha = 0.16f) else Hd.colors.divider
+    val fg = if (accent) Hd.colors.primary else Hd.colors.textSecondary
     Text(
         text = text,
         style = MaterialTheme.typography.labelMedium,
@@ -203,7 +203,7 @@ fun SettingsProfilesPreview(expandedFirst: Boolean = false) {
 @Composable
 private fun SectionTitle(title: String, subtitle: String) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(title, style = MaterialTheme.typography.titleLarge, color = Hd.colors.accent)
+        Text(title, style = MaterialTheme.typography.titleLarge, color = Hd.colors.primary)
         Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Hd.colors.textSecondary)
     }
 }

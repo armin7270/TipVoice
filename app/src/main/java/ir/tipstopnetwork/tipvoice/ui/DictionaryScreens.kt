@@ -161,7 +161,7 @@ fun SnippetsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text(snippet.trigger, style = MaterialTheme.typography.titleMedium, color = Hd.colors.accent)
+                            Text(snippet.trigger, style = MaterialTheme.typography.titleMedium, color = Hd.colors.primary)
                             Text(
                                 snippet.expansion,
                                 style = MaterialTheme.typography.bodyMedium,

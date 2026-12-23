@@ -117,7 +117,7 @@ private fun SliderRow(
     Column {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(label, style = MaterialTheme.typography.titleMedium)
-            Text(valueText, style = MaterialTheme.typography.bodyMedium, color = Hd.colors.accent)
+            Text(valueText, style = MaterialTheme.typography.bodyMedium, color = Hd.colors.primary)
         }
         Slider(value = value, onValueChange = onValue, valueRange = range, onValueChangeFinished = onFinished)
     }

@@ -55,7 +55,7 @@ fun HistoryScreen(
             Text(
                 t("$totalWords واژه در ${entries.size} دیکته", "$totalWords words in ${entries.size} dictations"),
                 style = MaterialTheme.typography.titleMedium,
-                color = Hd.colors.accent,
+                color = Hd.colors.primary,
             )
         }
         if (entries.isEmpty()) {

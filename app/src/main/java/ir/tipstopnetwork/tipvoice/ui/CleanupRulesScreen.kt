@@ -43,7 +43,7 @@ fun CleanupRulesScreen(options: CleanupOptions, onChange: (CleanupOptions) -> Un
             style = MaterialTheme.typography.bodyMedium,
             color = Hd.colors.textSecondary,
         )
-        Text(t("زبان‌ها", "Languages"), style = MaterialTheme.typography.titleLarge, color = Hd.colors.accent)
+        Text(t("زبان‌ها", "Languages"), style = MaterialTheme.typography.titleLarge, color = Hd.colors.primary)
         Card(Modifier.fillMaxWidth()) {
             SwitchRow(t("انگلیسی", "English"), t("پاک‌سازی دیکتهٔ انگلیسی.", "Clean up English dictation."), "en" in options.languages) {
                 onChange(options.withLanguage("en", it))
@@ -55,7 +55,7 @@ fun CleanupRulesScreen(options: CleanupOptions, onChange: (CleanupOptions) -> Un
                 "fa" in options.languages,
             ) { onChange(options.withLanguage("fa", it)) }
         }
-        Text(t("قوانین", "Rules"), style = MaterialTheme.typography.titleLarge, color = Hd.colors.accent)
+        Text(t("قوانین", "Rules"), style = MaterialTheme.typography.titleLarge, color = Hd.colors.primary)
         Card(Modifier.fillMaxWidth()) {
             SwitchRow(
                 t("خوداصلاحی", "Self-correction"),

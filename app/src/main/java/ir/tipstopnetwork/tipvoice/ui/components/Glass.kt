@@ -27,8 +27,8 @@ import ir.tipstopnetwork.tipvoice.ui.theme.HdGlass
 import ir.tipstopnetwork.tipvoice.ui.theme.HdMotion
 
 /**
- * Glass surface: translucent fill, 1dp light gradient border, soft shadow. No backdrop blur
- * (keeps the app free of extra dependencies); the fill is dense enough to read over any content.
+ * Stitch frosted-glass surface: translucent fill, 1dp specular top border and
+ * layered soft shadow. No backdrop-blur dependency; the fill stays readable.
  */
 @Composable
 fun Modifier.glass(
@@ -39,7 +39,7 @@ fun Modifier.glass(
     val c = Hd.colors
     val border = Brush.verticalGradient(listOf(c.glassBorderTop, c.glassBorderBottom))
     return this
-        .shadow(elevation, shape, clip = false, ambientColor = c.shadow, spotColor = c.shadow)
+        .shadow(elevation, shape, clip = false, ambientColor = c.shadow.copy(alpha = if (c.isDark) 0.45f else 0.08f), spotColor = c.shadow.copy(alpha = if (c.isDark) 0.45f else 0.08f))
         .clip(shape)
         .background(fill)
         .border(HdGlass.border, border, shape)
@@ -51,7 +51,7 @@ fun Modifier.chromeGlass(shape: Shape, elevation: Dp = HdGlass.shadow): Modifier
     val c = Hd.colors
     val border = Brush.verticalGradient(listOf(c.glassBorderTop, c.glassBorderBottom))
     return this
-        .shadow(elevation, shape, clip = false, ambientColor = c.shadow, spotColor = c.shadow)
+        .shadow(elevation, shape, clip = false, ambientColor = c.shadow.copy(alpha = if (c.isDark) 0.45f else 0.08f), spotColor = c.shadow.copy(alpha = if (c.isDark) 0.45f else 0.08f))
         .clip(shape)
         .background(c.chrome)
         .border(HdGlass.border, border, shape)
@@ -63,7 +63,7 @@ fun Modifier.cardSurface(shape: Shape): Modifier {
     val c = Hd.colors
     val border = Brush.verticalGradient(listOf(c.glassBorderTop, c.glassBorderBottom))
     return this
-        .shadow(if (c.isDark) 0.dp else 3.dp, shape, clip = false, ambientColor = c.shadow.copy(alpha = 0.12f), spotColor = c.shadow.copy(alpha = 0.12f))
+        .shadow(if (c.isDark) 10.dp else 8.dp, shape, clip = false, ambientColor = c.shadow.copy(alpha = if (c.isDark) 0.45f else 0.08f), spotColor = c.shadow.copy(alpha = if (c.isDark) 0.45f else 0.08f))
         .clip(shape)
         .background(c.surface)
         .border(HdGlass.border, border, shape)

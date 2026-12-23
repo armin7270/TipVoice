@@ -8,6 +8,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -38,6 +39,12 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.Text
@@ -64,8 +71,8 @@ import androidx.compose.material3.OutlinedButton as M3OutlinedButton
 import androidx.compose.material3.Switch as M3Switch
 import androidx.compose.material3.TextButton as M3TextButton
 
-// Drop-in replacements for the Material controls: same call shape, Scrollback look and feel
-// (pill buttons, spring press scale, haptic tick, themed colors).
+// Drop-in replacements for the Material controls with the approved Stitch look:
+// raised glossy pills/discs, frosted cards, spring press scale and haptic ticks.
 
 @Composable
 fun Card(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
@@ -83,21 +90,28 @@ fun Button(
 ) {
     val haptics = rememberHaptics()
     val interaction = remember { MutableInteractionSource() }
-    M3Button(
-        onClick = { haptics.press(); onClick() },
-        modifier = modifier.pressable(interaction),
-        enabled = enabled,
-        shape = HdRadius.Pill,
-        interactionSource = interaction,
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = Hd.colors.accent,
-            contentColor = Hd.colors.onAccent,
-            disabledContainerColor = Hd.colors.surfaceHigh,
-            disabledContentColor = Hd.colors.textTertiary,
-        ),
-        content = content,
-    )
+    val c = Hd.colors
+    val shape = HdRadius.Pill
+    Row(
+        modifier
+            .pressable(interaction)
+            .shadow(if (enabled) 8.dp else 0.dp, shape, clip = false, ambientColor = c.brandGlow.copy(alpha = 0.35f), spotColor = c.brandGlow.copy(alpha = 0.35f))
+            .clip(shape)
+            .background(
+                if (enabled) Brush.verticalGradient(listOf(Color(0xFF3B82F6), c.primaryContainer, c.brandDeep))
+                else Brush.verticalGradient(listOf(c.surfaceHigh, c.surfaceHigh))
+            )
+            .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.35f), Color.White.copy(alpha = 0.08f))), shape)
+            .clickable(interaction, null, enabled = enabled) { haptics.press(); onClick() }
+            .defaultMinSize(minHeight = 48.dp)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CompositionLocalProvider(LocalContentColor provides if (enabled) c.onAccent else c.textTertiary) {
+            content()
+        }
+    }
 }
 
 @Composable
@@ -118,6 +132,7 @@ fun OutlinedButton(
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
         border = BorderStroke(1.dp, Hd.colors.divider),
         colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = Hd.colors.surface,
             contentColor = Hd.colors.textPrimary,
             disabledContentColor = Hd.colors.textTertiary,
         ),
@@ -180,11 +195,11 @@ fun Switch(
         enabled = enabled,
         colors = SwitchDefaults.colors(
             checkedThumbColor = c.onAccent,
-            checkedTrackColor = c.accent,
-            checkedBorderColor = c.accent,
-            uncheckedThumbColor = c.textSecondary,
-            uncheckedTrackColor = c.surfaceHigh,
-            uncheckedBorderColor = c.divider,
+            checkedTrackColor = c.primaryContainer,
+            checkedBorderColor = c.primaryContainer,
+            uncheckedThumbColor = Color.White,
+            uncheckedTrackColor = if (c.isDark) Color(0xFF3A3F4B) else Color(0xFFD1D5DB),
+            uncheckedBorderColor = if (c.isDark) Color(0xFF3A3F4B) else Color(0xFFD1D5DB),
         ),
     )
 }
@@ -207,14 +222,14 @@ fun FilterChip(
         colors = FilterChipDefaults.filterChipColors(
             containerColor = c.surface,
             labelColor = c.textSecondary,
-            selectedContainerColor = c.accent,
+            selectedContainerColor = c.primaryContainer,
             selectedLabelColor = c.onAccent,
         ),
         border = FilterChipDefaults.filterChipBorder(
             enabled = true,
             selected = selected,
             borderColor = c.divider,
-            selectedBorderColor = c.accent,
+            selectedBorderColor = c.primaryContainer,
         ),
     )
 }
@@ -225,7 +240,7 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
         modifier = modifier.padding(top = HdSpace.s, start = HdSpace.xs),
-        style = MaterialTheme.typography.titleLarge,
+        style = MaterialTheme.typography.headlineSmall,
         color = Hd.colors.textPrimary,
     )
 }
@@ -241,84 +256,60 @@ fun GlassScreen(
     scrollState: ScrollState = rememberScrollState(),
     onBack: (() -> Unit)? = null,
     floatingAction: (@Composable () -> Unit)? = null,
+    subtitle: String? = null,
     actions: @Composable RowScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val collapsed by remember(scrollState) { derivedStateOf { scrollState.value > 150 } }
     CompositionLocalProvider(LocalContentColor provides Hd.colors.textPrimary) {
-    Box(modifier.fillMaxSize().background(Hd.colors.background)) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(scrollState)
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .padding(horizontal = HdSpace.screenH),
-            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(HdSpace.l),
-        ) {
-            Row(
-                Modifier.fillMaxWidth().padding(top = HdSpace.s).height(56.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End,
-            ) {
-                if (onBack != null) {
-                    BackButton(onBack)
-                    Spacer(Modifier.weight(1f))
-                }
-                actions()
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.displaySmall,
-                    color = Hd.colors.textPrimary,
-                    modifier = Modifier.weight(1f).graphicsLayer {
-                        alpha = (1f - scrollState.value / 220f).coerceIn(0f, 1f)
-                    },
-                )
-                BrandMark(compact = true)
-            }
-            content()
-            Box(Modifier.height(HdSpace.xxl))
-        }
-        if (floatingAction != null) {
-            Box(
+        Box(modifier.fillMaxSize().background(Hd.colors.background)) {
+            Column(
                 Modifier
-                    .align(Alignment.BottomEnd)
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(HdSpace.xl)
-            ) { floatingAction() }
-        }
-        // Compact glass bar
-        AnimatedVisibility(
-            visible = collapsed,
-            modifier = Modifier.align(Alignment.TopCenter),
-            enter = fadeIn(tween(180)) + slideInVertically(HdMotion.gentle()) { -it / 2 },
-            exit = fadeOut(tween(140)) + slideOutVertically(HdMotion.gentle()) { -it / 2 },
-        ) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .chromeGlass(androidx.compose.ui.graphics.RectangleShape, elevation = 6.dp)
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
                     .windowInsetsPadding(WindowInsets.statusBars)
-                    .height(56.dp)
                     .padding(horizontal = HdSpace.screenH),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (onBack != null) BackButton(onBack)
-                PeakMark(size = 24.dp)
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = Hd.colors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                actions()
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp).defaultMinSize(minHeight = 56.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (onBack != null) {
+                        BackButton(onBack)
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            title,
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = Hd.colors.textPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (subtitle != null) {
+                            Text(
+                                subtitle,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Hd.colors.textSecondary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    actions()
+                }
+                content()
+                Box(Modifier.height(28.dp))
+            }
+            if (floatingAction != null) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .windowInsetsPadding(WindowInsets.navigationBars)
+                        .padding(HdSpace.xl)
+                ) { floatingAction() }
             }
         }
-    }
     }
 }
 
@@ -348,9 +339,9 @@ fun Slider(
         steps = steps,
         onValueChangeFinished = onValueChangeFinished,
         colors = SliderDefaults.colors(
-            thumbColor = c.accent,
-            activeTrackColor = c.accent,
-            inactiveTrackColor = c.surfaceHigh,
+            thumbColor = Color.White,
+            activeTrackColor = c.primaryContainer,
+            inactiveTrackColor = if (c.isDark) Color(0xFF3A3F4B) else Color(0xFFD1D5DB),
             activeTickColor = c.onAccent,
             inactiveTickColor = c.textTertiary,
         ),
@@ -376,10 +367,10 @@ fun NavRow(
     ) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = Hd.colors.textPrimary)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Hd.colors.textSecondary)
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Hd.colors.textSecondary)
         }
         if (trailing != null) {
-            Text(trailing, style = MaterialTheme.typography.bodyMedium, color = Hd.colors.accent)
+            Text(trailing, style = MaterialTheme.typography.bodyMedium, color = Hd.colors.primary)
             Spacer(Modifier.width(4.dp))
         }
         Icon(

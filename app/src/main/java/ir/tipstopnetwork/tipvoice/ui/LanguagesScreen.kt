@@ -80,7 +80,7 @@ fun LanguagesScreen(
                     Checkbox(
                         checked = on,
                         onCheckedChange = null,
-                        colors = CheckboxDefaults.colors(checkedColor = Hd.colors.accent, checkmarkColor = Hd.colors.onAccent, uncheckedColor = Hd.colors.textTertiary),
+                        colors = CheckboxDefaults.colors(checkedColor = Hd.colors.primary, checkmarkColor = Hd.colors.onAccent, uncheckedColor = Hd.colors.textTertiary),
                     )
                 }
             }

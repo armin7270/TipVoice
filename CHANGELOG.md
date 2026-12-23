@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.1.30 (2026-12-23)
+
+Exact implementation of Armin's approved Google Stitch design
+(28 frames: 7 screens, Persian/English, light/dark), UI layer only.
+The app now opens on the Stitch five-tab shell — تنظیمات / دسترسی /
+بسته‌ها / تشخیص / درباره (Settings / Access / Packs / Logs / About) —
+with the Stitch design system throughout: `#F4F5F7` / `#16181D`
+surfaces, `#004AC6` primary, `#2563EB` primary container, `#3B82F6`
+halo, frosted-glass cards, glossy raised pill buttons and the single
+TipsTopNetwork logo disc, Vazirmatn in both languages. Home carries
+the exact Stitch cards wired to the real settings (floating bubble,
+manual dictation language — Persian default, Azerbaijani in
+Perso-Arabic script, no automatic mode, no Istanbul Turkish — silence
+timeout slider, adaptive endpoint, auto-stop on silence,
+sensitive-field protection); every pre-existing feature (profiles and
+own-server/cleanup, files, history, dictionary, snippets, writing
+styles, cleanup rules, backup, bubble appearance, packs) stays under
+«امکانات بیشتر / More» and the sub-screens. Accessibility gets the
+Stitch status screen with the real three-state segment
+(connected / enabled-but-not-connected / disabled) and the matching
+state card,
+the repair steps and the «درستش کن» button straight to system
+settings. Language packs show the featured Persian (en-fa) and
+Azerbaijani (tr-az, Persian script) cards with real installed size,
+download progress/cancel/retry/remove and real storage used; all other
+packs remain under «بسته‌های دیگر / More packs». Diagnostics is the
+Stitch «گزارش تشخیصی برای آنا» screen with the real masked,
+text-free report (copy/share/save), real device/version/pack/access
+state and the live log. About shows the real version and the real
+update check (official download opens in the browser). The bubble is
+the glossy Stitch disc with blue halo and white waveform; listening
+shows the «در حال گوش دادن...» live-preview card (preview only),
+processing/inserted/error show the Stitch status cards with real
+values (no fabricated percentage), pending keeps «متن آماده است اما
+درج نشد» with «دوباره درج کن» / «کپی متن», and long-press opens the
+exact Stitch quick language switch with the profile list kept below.
+Dictation engine untouched: whole-decode final text at FINAL_BEAM=5,
+live preview only, pending guards and accessibility recovery exactly
+as 0.1.29; no new permission. Device test is Armin's: install over
+0.1.29 and judge every tab and bubble state against the approved
+preview in Persian/English and light/dark.
+
 ## 0.1.29 (2026-12-21)
 
 Accessibility recovery, from Armin's 0.1.28 device report (17:54): the

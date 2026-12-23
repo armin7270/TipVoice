@@ -77,7 +77,7 @@ private fun TabItem(label: String, icon: ImageVector, selected: Boolean, modifie
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        val tint = if (selected) Hd.colors.accent else Hd.colors.textSecondary
+        val tint = if (selected) Hd.colors.primary else Hd.colors.textSecondary
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
         Text(label, style = MaterialTheme.typography.labelMedium, color = tint)
     }
@@ -103,9 +103,10 @@ fun FilesScreen(
     onDraftChange: (NewJobDraft) -> Unit,
     onDraftConfirm: () -> Unit,
     onDraftDismiss: () -> Unit,
+    onBack: (() -> Unit)? = null,
 ) {
     Box(Modifier.fillMaxSize()) {
-        GlassScreen(title = t("فایل‌ها", "Files")) {
+        GlassScreen(title = t("فایل‌ها", "Files"), onBack = onBack) {
             Text(
                 t("ویس، جلسه یا سخنرانی آماده را همین‌جا روی گوشی و آفلاین به متن تبدیل کن؛ چیزی آپلود نمی‌شود. فرمت‌ها: m4a، mp3، ogg، opus، wav، aac و flac. فایل را انتخاب کن یا از برنامهٔ ضبط صدا به TipVoice اشتراک بگذار.", "Turn a voice note, meeting or lecture into text on this phone, offline; nothing is uploaded. Formats: m4a, mp3, ogg, opus, wav, aac and flac. Pick a file here, or share one to TipVoice."),
                 style = MaterialTheme.typography.bodyMedium,
@@ -161,7 +162,7 @@ private fun JobRow(job: FileJob, onClick: () -> Unit) {
             LinearProgressIndicator(
                 progress = { job.progress },
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                color = Hd.colors.accent,
+                color = Hd.colors.primary,
                 trackColor = Hd.colors.surfaceHigh,
             )
         } else if (job.status == JobStatus.DONE) {

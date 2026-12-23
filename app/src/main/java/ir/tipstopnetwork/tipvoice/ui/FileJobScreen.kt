@@ -89,7 +89,7 @@ fun FileJobScreen(
                         Text(statusLabel(job), style = MaterialTheme.typography.titleMedium,
                             color = if (job.status == JobStatus.FAILED) Hd.colors.danger else Hd.colors.textPrimary)
                         if (job.status.isActive) {
-                            LinearProgressIndicator(progress = { job.progress }, modifier = Modifier.fillMaxWidth(), color = Hd.colors.accent, trackColor = Hd.colors.surfaceHigh)
+                            LinearProgressIndicator(progress = { job.progress }, modifier = Modifier.fillMaxWidth(), color = Hd.colors.primary, trackColor = Hd.colors.surfaceHigh)
                         }
                         job.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Hd.colors.textSecondary) }
                         if (job.status == JobStatus.INTERRUPTED) {
@@ -128,7 +128,7 @@ fun FileJobScreen(
                             first = false
                             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 if (timestamps) {
-                                    Text(TranscriptExport.stamp(seg.span.startMs), style = MaterialTheme.typography.labelMedium, color = Hd.colors.accent)
+                                    Text(TranscriptExport.stamp(seg.span.startMs), style = MaterialTheme.typography.labelMedium, color = Hd.colors.primary)
                                 }
                                 val style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content)
                                 if (editing) {

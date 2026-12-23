@@ -37,6 +37,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ir.tipstopnetwork.tipvoice.data.AppSettings
 import ir.tipstopnetwork.tipvoice.ui.OnboardingScreen
 import ir.tipstopnetwork.tipvoice.ui.SettingsScreen
+import ir.tipstopnetwork.tipvoice.ui.AccessibilityStitchScreen
+import ir.tipstopnetwork.tipvoice.ui.AboutStitchScreen
+import ir.tipstopnetwork.tipvoice.ui.DiagnosticsStitchScreen
+import ir.tipstopnetwork.tipvoice.ui.components.PrimaryTab
+import ir.tipstopnetwork.tipvoice.ui.components.StitchBottomNav
 import ir.tipstopnetwork.tipvoice.ui.theme.TipVoiceTheme
 import kotlinx.coroutines.launch
 
@@ -111,6 +116,7 @@ class MainActivity : ComponentActivity() {
                 var languagesProfileId by rememberSaveable { mutableStateOf<String?>(null) }
                 var packsProfileId by rememberSaveable { mutableStateOf<String?>(null) }
                 var homeTab by rememberSaveable { mutableStateOf(ir.tipstopnetwork.tipvoice.ui.HomeTab.DICTATION) }
+                var primaryTab by rememberSaveable { mutableStateOf(PrimaryTab.SETTINGS) }
                 var fileJobId by rememberSaveable { mutableStateOf<String?>(null) }
                 val incoming by incomingFiles
                 val jobRequest by openJobRequest
@@ -125,7 +131,8 @@ class MainActivity : ComponentActivity() {
                     if (packsRequest) {
                         homeTab = ir.tipstopnetwork.tipvoice.ui.HomeTab.DICTATION
                         packsProfileId = null
-                        route = Route.PACKS
+                        primaryTab = PrimaryTab.PACKS
+                        route = Route.HOME
                         openPacksRequest.value = false
                     }
                 }
@@ -325,6 +332,9 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onBack = { route = Route.HOME },
                                 selectedPackId = profile?.packId,
+                                activePackId = ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.packFor(
+                                    ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.currentCode(settings.profiles, settings.activeProfileId) ?: "fa"
+                                ),
                                 onSelect = profile?.let { p -> { pack -> scope.launch { repository.setProfilePack(p.id, pack.id) } } },
                             )
                         }
@@ -410,26 +420,86 @@ class MainActivity : ComponentActivity() {
                             jobId = fileJobId.orEmpty(),
                             onBack = { route = Route.HOME }
                         )
-                        else -> androidx.compose.foundation.layout.Column {
-                            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(1f)) {
-                                if (homeTab == ir.tipstopnetwork.tipvoice.ui.HomeTab.FILES) {
-                                    ir.tipstopnetwork.tipvoice.ui.FilesTabRoute(
-                                        settings = settings,
-                                        incoming = incoming,
-                                        onIncomingConsumed = { incomingFiles.value = null },
-                                        onOpenJob = { id -> fileJobId = id; route = Route.FILE_JOB }
-                                    )
-                                } else {
-                                    SettingsScreen(
-                                        repository = repository,
-                                        onOpenOnboarding = { forceOnboarding = true },
-                                        onNavigate = { route = it },
-                                        onEditLanguages = { id -> languagesProfileId = id; route = Route.LANGUAGES },
-                                        onOpenPacks = { id -> packsProfileId = id; route = Route.PACKS }
+                        else -> {
+                            if (homeTab == ir.tipstopnetwork.tipvoice.ui.HomeTab.FILES) {
+                                androidx.compose.foundation.layout.Column {
+                                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(1f)) {
+                                        ir.tipstopnetwork.tipvoice.ui.FilesTabRoute(
+                                            settings = settings,
+                                            incoming = incoming,
+                                            onIncomingConsumed = { incomingFiles.value = null },
+                                            onOpenJob = { id -> fileJobId = id; route = Route.FILE_JOB },
+                                            onBack = { homeTab = ir.tipstopnetwork.tipvoice.ui.HomeTab.DICTATION },
+                                        )
+                                    }
+                                    StitchBottomNav(
+                                        selected = PrimaryTab.SETTINGS,
+                                        onSelect = {
+                                            homeTab = ir.tipstopnetwork.tipvoice.ui.HomeTab.DICTATION
+                                            primaryTab = it
+                                        },
                                     )
                                 }
+                            } else when (primaryTab) {
+                                PrimaryTab.SETTINGS -> SettingsScreen(
+                                    repository = repository,
+                                    onOpenOnboarding = { forceOnboarding = true },
+                                    onNavigate = { route = it },
+                                    onEditLanguages = { id -> languagesProfileId = id; route = Route.LANGUAGES },
+                                    onOpenPacks = { id ->
+                                        if (id == null) {
+                                            packsProfileId = null
+                                            primaryTab = PrimaryTab.PACKS
+                                        } else {
+                                            packsProfileId = id
+                                            route = Route.PACKS
+                                        }
+                                    },
+                                    selectedTab = primaryTab,
+                                    onSelectTab = { primaryTab = it },
+                                    onOpenFiles = { homeTab = ir.tipstopnetwork.tipvoice.ui.HomeTab.FILES },
+                                )
+                                PrimaryTab.ACCESS -> AccessibilityStitchScreen(
+                                    selected = primaryTab,
+                                    onSelect = { primaryTab = it },
+                                    onOpenOnboarding = { forceOnboarding = true },
+                                )
+                                PrimaryTab.PACKS -> {
+                                    var used by remember { mutableStateOf(packStore.usedBytes()) }
+                                    androidx.compose.runtime.LaunchedEffect(packStatus) { used = packStore.usedBytes() }
+                                    PacksScreen(
+                                        status = packStatus,
+                                        usedBytes = used,
+                                        onDownload = { pack ->
+                                            packStore.download(pack)
+                                            scope.launch {
+                                                val have = repository.getSettings().profiles.any { it.isOnDevice && it.packId == pack.id }
+                                                if (!have) repository.addOnDeviceProfiles(listOf(pack to emptySet()))
+                                            }
+                                        },
+                                        onCancel = { packStore.cancel(it) },
+                                        onDelete = { pack ->
+                                            packStore.delete(pack)
+                                            scope.launch { (application as TipVoiceApp).onDeviceEngine.release() }
+                                        },
+                                        activePackId = ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.packFor(
+                                            ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch.currentCode(settings.profiles, settings.activeProfileId) ?: "fa"
+                                        ),
+                                        selectedTab = primaryTab,
+                                        onSelectTab = { primaryTab = it },
+                                    )
+                                }
+                                PrimaryTab.DIAGNOSTICS -> DiagnosticsStitchScreen(
+                                    repository = repository,
+                                    selected = primaryTab,
+                                    onSelect = { primaryTab = it },
+                                )
+                                PrimaryTab.ABOUT -> AboutStitchScreen(
+                                    selected = primaryTab,
+                                    onSelect = { primaryTab = it },
+                                    onOpenOnboarding = { forceOnboarding = true },
+                                )
                             }
-                            ir.tipstopnetwork.tipvoice.ui.HomeTabsBar(tab = homeTab, onTab = { homeTab = it })
                         }
                     }
                 }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -17,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -84,40 +86,46 @@ fun PeakMark(modifier: Modifier = Modifier, size: Dp = 28.dp) {
 }
 
 /**
- * Full brand lockup: peak on a deep-blue Liquid Glass tile next to the wordmarks.
- * [compact] shows only "TipVoice" (headers); the full form adds "TipsTopNetwork".
+ * Full brand lockup: the unified peak on the raised glossy blue disc from the
+ * approved Stitch design, next to the wordmarks. [compact] is for headers.
  */
 @Composable
 fun BrandMark(modifier: Modifier = Modifier, compact: Boolean = false) {
-    val tile = if (compact) 34.dp else 44.dp
+    val tile = if (compact) 44.dp else 96.dp
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier
-                .size(tile)
-                .clip(RoundedCornerShape(12.dp))
-                .background(Brush.verticalGradient(listOf(BrandColors.DeepTop, BrandColors.DeepBottom)))
-                .border(1.dp, BrandColors.Glow.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                .padding(tile * 0.16f),
-            contentAlignment = Alignment.Center,
-        ) {
-            PeakMark(size = tile * 0.68f)
-        }
-        Spacer(Modifier.width(10.dp))
+        BrandDisc(size = tile)
+        Spacer(Modifier.width(if (compact) 12.dp else 16.dp))
         Column {
             Text(
                 "TipVoice",
-                style = if (compact) MaterialTheme.typography.titleMedium
-                        else MaterialTheme.typography.titleLarge,
+                style = if (compact) MaterialTheme.typography.headlineSmall
+                        else MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.Bold,
                 color = Hd.colors.textPrimary,
             )
-            if (!compact) {
-                Text(
-                    "TipsTopNetwork",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Hd.colors.textSecondary,
-                )
-            }
+            Text(
+                if (compact) ir.tipstopnetwork.tipvoice.ui.t("ساخته TipsTopNetwork", "by TipsTopNetwork")
+                else ir.tipstopnetwork.tipvoice.ui.t("از مجموعه TipsTopNetwork", "by TipsTopNetwork"),
+                style = MaterialTheme.typography.bodyMedium,
+                color = Hd.colors.textSecondary,
+            )
         }
+    }
+}
+
+/** Raised glossy blue disc carrying the one TipsTopNetwork peak. */
+@Composable
+fun BrandDisc(size: androidx.compose.ui.unit.Dp = 44.dp, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .size(size)
+            .shadow(10.dp, CircleShape, clip = false, ambientColor = Color(0xFF3B82F6).copy(alpha = 0.35f), spotColor = Color(0xFF3B82F6).copy(alpha = 0.35f))
+            .clip(CircleShape)
+            .background(Brush.verticalGradient(listOf(Color(0xFF3B82F6), Color(0xFF2563EB), Color(0xFF004AC6))))
+            .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.35f), Color.White.copy(alpha = 0.08f))), CircleShape)
+            .padding(size * 0.18f),
+        contentAlignment = Alignment.Center,
+    ) {
+        PeakMark(size = size * 0.64f)
     }
 }

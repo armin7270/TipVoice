@@ -1,3 +1,40 @@
+## TipVoice 0.1.30 — exact Stitch design (device)
+
+1. Install 0.1.30 over 0.1.29. The app must open on the Stitch home:
+   logo disc + TipVoice + «ساخته TipsTopNetwork» + «آماده» pill (or
+   «نیازمند توجه» if accessibility is not connected), then the exact
+   cards — حباب شناور, زبان گفتار (فارسی (پیش‌فرض) selected,
+   آذربایجان تورکجه‌سی), زمان مکث سکوت slider, تشخیص هوشمند پایان
+   جمله, توقف خودکار در سکوت, محافظت از فیلدهای حساس — and the
+   five-tab bar تنظیمات / دسترسی / بسته‌ها / تشخیص / درباره. Judge it
+   against the approved preview; nothing may be clipped or recolored.
+2. Every tab in Persian and English, light and dark: دسترسی (segment
+   must show the real state with its matching card; «درستش کن» opens
+   system accessibility settings), بسته‌ها (real pack sizes/state,
+   download/cancel/retry/remove, real storage used, other packs under
+   «بسته‌های دیگر»), تشخیص («گزارش تشخیصی برای آنا» copy/share/save,
+   real version/device/pack, live log, no dictated text), درباره
+   (real version, update check opens the official download in the
+   browser only when a newer version exists).
+3. «امکانات بیشتر / More» on home: profiles/own-server/cleanup, files
+   (transcribe one file, manual language only), history, dictionary,
+   snippets, styles, cleanup rules, backup export/import, bubble
+   appearance — all must still open and work; back returns to home.
+4. Bubble beside Gboard: ready disc with blue halo; tap and dictate
+   «کی میای تقریباً» — listening card «در حال گوش دادن...» with live
+   preview, then «در حال تبدیل دقیق متن...», then «متن با موفقیت درج
+   شد» and the text inserted exactly as 0.1.29 (whole-decode). Long-
+   press: exact «تغییر سریع زبان حباب» card, switch to Azerbaijani,
+   dictate «آنا حالین نئجه‌دی، نه خبر؟» (Perso-Arabic script), switch
+   back to Persian. No automatic choice and no Istanbul Turkish
+   anywhere.
+5. Pending/error: with accessibility disconnected, tap the bubble —
+   repair card, no recording. If a pending card appears it must read
+   «متن آماده است اما درج نشد» with «دوباره درج کن» / «کپی متن».
+6. Send the diagnostic report: version 0.1.30 (130),
+   `final source=whole-decode outcome=success`, no dictated text.
+   Real look/feel only proven here.
+
 ## TipVoice 0.1.29 — accessibility recovery (device)
 
 1. Install 0.1.29 over 0.1.28; dictation, whole-decode final text,

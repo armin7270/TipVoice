@@ -86,7 +86,7 @@ fun StylesScreen(
                                 Text(category.label, style = MaterialTheme.typography.titleMedium)
                                 Text(category.mechanic, style = MaterialTheme.typography.bodySmall, color = Hd.colors.textSecondary)
                             }
-                            Text(style.label, style = MaterialTheme.typography.bodyMedium, color = Hd.colors.accent)
+                            Text(style.label, style = MaterialTheme.typography.bodyMedium, color = Hd.colors.primary)
                         }
                         ExampleBox(StyleExamples.english(style), rtl = false)
                         if (category != AppCategory.OTHER) {
@@ -188,7 +188,7 @@ fun StylePickerDialog(category: AppCategory, current: WritingStyle, onSave: (Wri
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .border(BorderStroke(1.dp, if (isSelected) Hd.colors.accent else Hd.colors.divider), HdRadius.Card)
+                        .border(BorderStroke(1.dp, if (isSelected) Hd.colors.primary else Hd.colors.divider), HdRadius.Card)
                         .selectable(selected = isSelected, role = Role.RadioButton, onClick = { selected = style })
                         .padding(10.dp),
                     verticalAlignment = Alignment.Top,
@@ -196,7 +196,7 @@ fun StylePickerDialog(category: AppCategory, current: WritingStyle, onSave: (Wri
                     RadioButton(
                         selected = isSelected,
                         onClick = null,
-                        colors = RadioButtonDefaults.colors(selectedColor = Hd.colors.accent, unselectedColor = Hd.colors.textTertiary),
+                        colors = RadioButtonDefaults.colors(selectedColor = Hd.colors.primary, unselectedColor = Hd.colors.textTertiary),
                     )
                     Column(Modifier.padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(style.label, style = MaterialTheme.typography.titleSmall)

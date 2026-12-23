@@ -32,11 +32,10 @@ import kotlin.math.sin
  * peak and live waveform bars inside. Drawn by hand so every state animates smoothly. Pure
  * presentation: the service owns all behavior (drag, tap, long-press).
  *
- * Visual states: idle (calm bars), recording (disc stays brand blue; an amber ring/wave and
- * the bars follow the mic level), processing (shimmering wave across the bars), and
- * short-lived done / error flashes. The 0.1.2 device screenshot showed the old droplet
- * silhouette stretched into an amber egg while recording, so the shape no longer changes
- * with state — only the ring and bars do.
+ * Visual states follow Armin's approved Stitch frames: idle (calm bars),
+ * recording (glossy blue disc, blue halo and bars following the mic level),
+ * processing (shimmering wave), and short-lived done / error flashes. The
+ * shape never changes with state — only the halo, tint and bars do.
  */
 class BubbleView(context: Context) : View(context) {
 
@@ -202,7 +201,7 @@ class BubbleView(context: Context) : View(context) {
         }
         val tintTarget = when (next) {
             Visual.DONE, Visual.ERROR -> 1f
-            Visual.RECORDING -> 0.22f
+            Visual.RECORDING -> 0.12f
             Visual.PROCESSING -> 0.55f
             Visual.IDLE -> 0f
         }
@@ -245,7 +244,7 @@ class BubbleView(context: Context) : View(context) {
         }
         colorMix = when (next) {
             Visual.DONE, Visual.ERROR -> 1f
-            Visual.RECORDING -> 0.22f
+            Visual.RECORDING -> 0.12f
             Visual.PROCESSING -> 0.55f
             Visual.IDLE -> 0f
         }
@@ -336,7 +335,7 @@ class BubbleView(context: Context) : View(context) {
 
         // Ripple rings that follow the droplet silhouette (recording)
         if (ringAlpha > 0.01f) {
-            val ringColor = if (visual == Visual.RECORDING) RECORDING_AMBER else BRAND_GLOW
+            val ringColor = BRAND_GLOW
             for (k in 1..2) {
                 val grow = 1f + (ringMax * (0.35f + level) * k * 0.55f) / dropW
                 m.setScale(grow, grow)
@@ -346,16 +345,23 @@ class BubbleView(context: Context) : View(context) {
             }
         }
 
-        // Glass droplet body: brand-blue gradient #2196F3 -> #0B2A5B.
-        val top = 0xFF2196F3.toInt()
-        val bottom = 0xFF0B2A5B.toInt()
+        // Raised glossy Stitch disc: #3B82F6 -> #2563EB -> #004AC6.
+        val top = 0xFF3B82F6.toInt()
+        val middle = 0xFF2563EB.toInt()
+        val bottom = 0xFF004AC6.toInt()
         val tintTop = ColorUtils.blendARGB(top, tintColor, colorMix)
+        val tintMiddle = ColorUtils.blendARGB(middle, tintColor, colorMix)
         val tintBottom = ColorUtils.blendARGB(bottom, tintColor, colorMix)
-        fillPaint.shader = LinearGradient(0f, -dropH / 2, 0f, dropH / 2, tintTop, tintBottom, Shader.TileMode.CLAMP)
+        fillPaint.shader = LinearGradient(
+            0f, -dropH / 2, 0f, dropH / 2,
+            intArrayOf(tintTop, tintMiddle, tintBottom),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP,
+        )
         canvas.drawPath(dropPath, fillPaint)
         borderPaint.shader = LinearGradient(
             0f, -dropH / 2, 0f, dropH / 2,
-            0xCC38BDF8.toInt(), 0x5538BDF8, Shader.TileMode.CLAMP
+            0x59FFFFFF, 0x14FFFFFF, Shader.TileMode.CLAMP
         )
         canvas.drawPath(dropPath, borderPaint)
 
@@ -433,16 +439,14 @@ class BubbleView(context: Context) : View(context) {
         const val WINDOW_H_DP = DROP_H_DP + 2 * PAD_DP
         private const val IDLE_SCALE = 0.6f
         /** Icy glow / ring color of the TipsTopNetwork double peak. */
-        private const val BRAND_GLOW = 0xFF38BDF8.toInt()
+        private const val BRAND_GLOW = 0xFF3B82F6.toInt()
 
-        /** Brand connecting/recording amber, used for the ring only — never the whole disc. */
-        private const val RECORDING_AMBER = 0xFFF59E0B.toInt()
 
         /** Relative heights of the 7 bars, same pattern as the app icon. */
         val BAR_BASE = floatArrayOf(0.25f, 0.43f, 0.68f, 1f, 0.68f, 0.43f, 0.25f)
         private val BAR_COLORS = intArrayOf(
-            0xFF22D3EE.toInt(), 0xFF38BDF8.toInt(), 0xFF7EE4FF.toInt(), 0xFFFFFFFF.toInt(),
-            0xFF7EE4FF.toInt(), 0xFF38BDF8.toInt(), 0xFF22D3EE.toInt(),
+            0xFFBFDBFE.toInt(), 0xFFDBEAFE.toInt(), 0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt(),
+            0xFFFFFFFF.toInt(), 0xFFDBEAFE.toInt(), 0xFFBFDBFE.toInt(),
         )
 
         /** Round disc silhouette centered on the origin; same shape in every state. */

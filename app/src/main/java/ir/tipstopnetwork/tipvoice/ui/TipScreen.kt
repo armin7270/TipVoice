@@ -38,7 +38,7 @@ fun TipScreen(onDone: () -> Unit) {
 @Composable
 private fun TipStep(number: String, title: String, body: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top) {
-        Text(number, style = MaterialTheme.typography.titleLarge, color = Hd.colors.accent)
+        Text(number, style = MaterialTheme.typography.titleLarge, color = Hd.colors.primary)
         Column {
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(body, style = MaterialTheme.typography.bodyMedium, color = Hd.colors.textSecondary)

@@ -41,24 +41,33 @@ fun DropletMark(
             // Same round disc as BubbleView.buildDrop, in a 100 x 100 box.
             addOval(androidx.compose.ui.geometry.Rect(2f, 2f, 98f, 98f))
         }
-        // Brand-blue gradient #2196F3 -> #0B2A5B, icy #38BDF8 ring.
-        val top = Color(0xFF2196F3)
-        val bottom = Color(0xFF0B2A5B)
+        // Raised glossy Stitch disc: #3B82F6 -> #2563EB -> #004AC6.
+        val top = Color(0xFF3B82F6)
+        val middle = Color(0xFF2563EB)
+        val bottom = Color(0xFF004AC6)
         withTransform({
             translate(cx, cy)
             scale(dw / 96f, dh / 96f, pivot = Offset.Zero)
             translate(-50f, -50f)
         }) {
-            drawPath(path, Brush.verticalGradient(listOf(top, bottom), startY = 2f, endY = 98f), alpha = alpha)
+            drawPath(path, Brush.verticalGradient(listOf(top, middle, bottom), startY = 2f, endY = 98f), alpha = alpha)
             drawPath(
                 path,
                 Brush.verticalGradient(
-                    listOf(Color(0xCC38BDF8), Color(0x5538BDF8)),
+                    listOf(Color(0x59FFFFFF), Color(0x14FFFFFF)),
                     startY = 2f, endY = 98f
                 ),
                 alpha = alpha,
                 style = Stroke(width = 1.2f * 96f / dw * density)
             )
+        }
+        if (dot < 0.5f) {
+            val u = dw / 100f
+            val peak = Path().apply {
+                moveTo(cx - 22f * u, cy - 16f * u); lineTo(cx - 10f * u, cy - 34f * u); lineTo(cx, cy - 16f * u); close()
+                moveTo(cx - 4f * u, cy - 16f * u); lineTo(cx + 12f * u, cy - 42f * u); lineTo(cx + 26f * u, cy - 16f * u); close()
+            }
+            drawPath(peak, Color(0xFFC9EFFF).copy(alpha = alpha * (1f - dot)))
         }
         val barAlpha = alpha * (1f - dot)
         if (barAlpha > 0.01f) {

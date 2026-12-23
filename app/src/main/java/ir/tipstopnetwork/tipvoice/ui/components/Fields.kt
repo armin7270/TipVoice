@@ -29,10 +29,10 @@ import ir.tipstopnetwork.tipvoice.ui.theme.HdRadius
 fun themedFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedTextColor = Hd.colors.textPrimary,
     unfocusedTextColor = Hd.colors.textPrimary,
-    focusedBorderColor = Hd.colors.accent,
+    focusedBorderColor = Hd.colors.primary,
     unfocusedBorderColor = Hd.colors.divider,
-    cursorColor = Hd.colors.accent,
-    focusedLabelColor = Hd.colors.accent,
+    cursorColor = Hd.colors.primary,
+    focusedLabelColor = Hd.colors.primary,
     unfocusedLabelColor = Hd.colors.textSecondary,
     focusedContainerColor = Color.Transparent,
     unfocusedContainerColor = Color.Transparent,
@@ -70,7 +70,7 @@ fun AddFab(onClick: () -> Unit, contentDescription: String) {
         modifier = Modifier.pressable(interaction),
         interactionSource = interaction,
         shape = androidx.compose.foundation.shape.CircleShape,
-        containerColor = Hd.colors.accent,
+        containerColor = Hd.colors.primary,
         contentColor = Hd.colors.onAccent,
     ) {
         Icon(Icons.Default.Add, contentDescription = contentDescription, modifier = Modifier.size(26.dp))

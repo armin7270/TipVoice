@@ -9,10 +9,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 /**
- * TipVoice design tokens: the single TipsTopNetwork brand language. Icy-blue double peak
- * (#9BE7FB->#35B6E9 small, #FFFFFF->#C9EFFF large, glow #38BDF8) on deep brand blue
- * (#0B2A5B->#071A3A), mild Liquid Glass surfaces, 20dp card radius, light and dark
- * palettes that follow the system. No second logo, no icon fonts.
+ * TipVoice design tokens from Armin's approved Stitch export (0.1.30): tactile
+ * frosted-glass cards, raised glossy blue discs/pills and a gentle blue halo.
+ * Light is clean #F4F5F7; dark is charcoal #16181D. Persian RTL is default and
+ * English mirrors the same hierarchy. The unified TipsTopNetwork peak remains
+ * the only logo mark.
  */
 @Immutable
 class HdColors(
@@ -39,48 +40,88 @@ class HdColors(
     /** Deep brand blue (logo tile / bubble gradient foot). */
     val brandDeep: Color = Color(0xFF0B2A5B),
     /** Icy glow / ring color of the double peak. */
-    val brandGlow: Color = Color(0xFF38BDF8),
+    val brandGlow: Color = Color(0xFF3B82F6),
+    val primary: Color = accent,
+    val primaryContainer: Color = Color(0xFF2563EB),
+    val onPrimaryContainer: Color = Color(0xFFFFFFFF),
+    val secondaryContainer: Color = surfaceHigh,
+    val onSecondaryContainer: Color = textPrimary,
+    val successContainer: Color = surfaceHigh,
+    val onSuccessContainer: Color = success,
+    val warningContainer: Color = surfaceHigh,
+    val onWarningContainer: Color = connecting,
+    val errorContainer: Color = surfaceHigh,
+    val onErrorContainer: Color = danger,
+    val outline: Color = textTertiary,
 ) {
     companion object {
         val Dark = HdColors(
             isDark = true,
-            background = Color(0xFF0A1F44),
-            surface = Color(0xFF163468),
-            surfaceHigh = Color(0xFF26508F),
-            textPrimary = Color(0xFFE8EEF7),
-            textSecondary = Color(0xFF8CA3BF),
-            textTertiary = Color(0xFF5F7794),
-            divider = Color(0x1FE8EEF7),
-            accent = Color(0xFF2196F3),
+            background = Color(0xFF16181D),
+            surface = Color(0xFF1E2028),
+            surfaceHigh = Color(0xFF2E323C),
+            textPrimary = Color(0xFFF3F4F6),
+            textSecondary = Color(0xFF9CA3AF),
+            textTertiary = Color(0xFF6B7280),
+            divider = Color(0xFF374151),
+            accent = Color(0xFF2563EB),
             onAccent = Color(0xFFFFFFFF),
-            danger = Color(0xFFFF3344),
-            success = Color(0xFF22C55E),
-            glassFill = Color(0xCC163468),
-            glassBorderTop = Color(0x4038BDF8),
-            glassBorderBottom = Color(0x1438BDF8),
-            chrome = Color(0xF0163468),
-            shadow = Color(0xFF071A3A),
-            connecting = Color(0xFFF59E0B),
+            danger = Color(0xFFF87171),
+            success = Color(0xFF34D399),
+            glassFill = Color(0xE61E2028),
+            glassBorderTop = Color(0x1AFFFFFF),
+            glassBorderBottom = Color(0x0DFFFFFF),
+            chrome = Color(0xF216181D),
+            shadow = Color(0xFF000000),
+            connecting = Color(0xFFFBBF24),
+            brandDeep = Color(0xFF004AC6),
+            brandGlow = Color(0xFF3B82F6),
+            primary = Color(0xFF60A5FA),
+            primaryContainer = Color(0xFF2563EB),
+            onPrimaryContainer = Color(0xFFFFFFFF),
+            secondaryContainer = Color(0xFF1E3A8A),
+            onSecondaryContainer = Color(0xFFDBEAFE),
+            successContainer = Color(0xFF064E3B),
+            onSuccessContainer = Color(0xFFD1FAE5),
+            warningContainer = Color(0xFF78350F),
+            onWarningContainer = Color(0xFFFEF3C7),
+            errorContainer = Color(0xFF7F1D1D),
+            onErrorContainer = Color(0xFFFEE2E2),
+            outline = Color(0xFF6B7280),
         )
         val Light = HdColors(
             isDark = false,
-            background = Color(0xFFF6F8FB),
+            background = Color(0xFFF4F5F7),
             surface = Color(0xFFFFFFFF),
-            surfaceHigh = Color(0xFFE8EEF7),
-            textPrimary = Color(0xFF0E1A2B),
-            textSecondary = Color(0xFF5B718C),
-            textTertiary = Color(0xFF8CA3BF),
-            divider = Color(0x1A0E1A2B),
-            accent = Color(0xFF2196F3),
+            surfaceHigh = Color(0xFFECEEF2),
+            textPrimary = Color(0xFF111827),
+            textSecondary = Color(0xFF4B5563),
+            textTertiary = Color(0xFF6B7280),
+            divider = Color(0xFFD1D5DB),
+            accent = Color(0xFF2563EB),
             onAccent = Color(0xFFFFFFFF),
-            danger = Color(0xFFFF3344),
-            success = Color(0xFF16A34A),
-            glassFill = Color(0xCCFFFFFF),
-            glassBorderTop = Color(0xFFFFFFFF),
-            glassBorderBottom = Color(0x1A2196F3),
-            chrome = Color(0xF0FFFFFF),
-            shadow = Color(0xFF0B2A5B),
-            connecting = Color(0xFFF59E0B),
+            danger = Color(0xFFBA1A1A),
+            success = Color(0xFF047857),
+            glassFill = Color(0xE6FFFFFF),
+            glassBorderTop = Color(0x99FFFFFF),
+            glassBorderBottom = Color(0x1A111827),
+            chrome = Color(0xF2F4F5F7),
+            shadow = Color(0xFF0F172A),
+            connecting = Color(0xFFB45309),
+            brandDeep = Color(0xFF004AC6),
+            brandGlow = Color(0xFF3B82F6),
+            primary = Color(0xFF004AC6),
+            primaryContainer = Color(0xFF2563EB),
+            onPrimaryContainer = Color(0xFFFFFFFF),
+            secondaryContainer = Color(0xFFE0E7FF),
+            onSecondaryContainer = Color(0xFF1E3A8A),
+            successContainer = Color(0xFFD1FAE5),
+            onSuccessContainer = Color(0xFF065F46),
+            warningContainer = Color(0xFFFEF3C7),
+            onWarningContainer = Color(0xFF92400E),
+            errorContainer = Color(0xFFFEE2E2),
+            onErrorContainer = Color(0xFF991B1B),
+            outline = Color(0xFF6B7280),
         )
     }
 }
@@ -88,9 +129,9 @@ class HdColors(
 val LocalHdColors = staticCompositionLocalOf { HdColors.Dark }
 
 object HdRadius {
-    val Small = RoundedCornerShape(14.dp)
-    val Card = RoundedCornerShape(20.dp)
-    val Large = RoundedCornerShape(24.dp)
+    val Small = RoundedCornerShape(12.dp)
+    val Card = RoundedCornerShape(24.dp)
+    val Large = RoundedCornerShape(28.dp)
     val Sheet = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     val Pill = RoundedCornerShape(percent = 50)
 }
@@ -102,12 +143,12 @@ object HdSpace {
     val l = 16.dp
     val xl = 24.dp
     val xxl = 32.dp
-    val screenH = 20.dp
+    val screenH = 16.dp
 }
 
 object HdGlass {
     val border = 1.dp
-    val shadow = 14.dp
+    val shadow = 8.dp
 }
 
 object HdMotion {
@@ -118,5 +159,5 @@ object HdMotion {
         stiffness = Spring.StiffnessMediumLow,
     )
 
-    const val PRESS_SCALE = 0.96f
+    const val PRESS_SCALE = 0.97f
 }

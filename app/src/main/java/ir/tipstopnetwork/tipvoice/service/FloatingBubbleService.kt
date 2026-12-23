@@ -88,7 +88,11 @@ class FloatingBubbleService : Service() {
 
     // Live preview (on-device profiles only): partial text in a small card above the bubble while recording.
     // Display only — partials are never inserted; the final text still comes from pipeline.processPcm.
-    private var livePreviewView: TextView? = null
+    private var livePreviewView: LinearLayout? = null
+    private var livePreviewTextView: TextView? = null
+    private var statusCardView: View? = null
+    private var statusCardParams: WindowManager.LayoutParams? = null
+    private var statusDismissRunnable: Runnable? = null
     private var livePreviewParams: WindowManager.LayoutParams? = null
     private var liveEngine: TinyAsrTranscriber? = null
     @Volatile private var livePreviewActive = false
@@ -194,6 +198,7 @@ class FloatingBubbleService : Service() {
             audioRecorder.stopAndGetPcm()
         }
         dismissProfilePicker()
+        dismissStatusCard()
         dismissRepairCard()
         dismissPendingCard()
         removeBubbleOverlay()
@@ -484,8 +489,8 @@ class FloatingBubbleService : Service() {
             val hd = if (night) HdColors.Dark else HdColors.Light
             val cardBg = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 22 * density
-                setColor(hd.chrome.toArgb())
+                cornerRadius = 24 * density
+                setColor(hd.surface.copy(alpha = 0.96f).toArgb())
                 setStroke((1 * density).toInt(), hd.glassBorderTop.toArgb())
             }
 
@@ -496,13 +501,34 @@ class FloatingBubbleService : Service() {
                 setPadding(pad, pad, pad, pad)
             }
 
+            listLayout.layoutDirection = View.LAYOUT_DIRECTION_RTL
             val titleView = TextView(this@FloatingBubbleService).apply {
-                text = "زبان دیکته"
-                setTextColor(hd.textSecondary.toArgb())
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                setPadding((8 * density).toInt(), 0, 0, (8 * density).toInt())
+                text = "تغییر سریع زبان حباب"
+                setTextColor(hd.textPrimary.toArgb())
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setPadding((8 * density).toInt(), 0, (8 * density).toInt(), (2 * density).toInt())
             }
             listLayout.addView(titleView)
+            listLayout.addView(TextView(this@FloatingBubbleService).apply {
+                text = "با نگه داشتن حباب باز می‌شود"
+                setTextColor(hd.textSecondary.toArgb())
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setPadding((8 * density).toInt(), 0, (8 * density).toInt(), (8 * density).toInt())
+            })
+            listLayout.addView(TextView(this@FloatingBubbleService).apply {
+                text = "برای جابه‌جایی بین فارسی و آذربایجان تورکجه‌سی، حباب را ۱ ثانیه نگه دارید."
+                setTextColor(hd.textSecondary.toArgb())
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setPadding((8 * density).toInt(), 0, (8 * density).toInt(), (10 * density).toInt())
+            })
+            listLayout.addView(TextView(this@FloatingBubbleService).apply {
+                text = "زبان گفتار · انتخاب دستی"
+                setTextColor(hd.textPrimary.toArgb())
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setPadding((8 * density).toInt(), 0, (8 * density).toInt(), (6 * density).toInt())
+            })
 
             // Quick dictation-language switch on the bubble card: Persian (default)
             // or Azerbaijani Turkish in Perso-Arabic script. Switching is refused
@@ -510,16 +536,47 @@ class FloatingBubbleService : Service() {
             val currentLang = ir.tipstopnetwork.tipvoice.data.DictationLanguageSwitch
                 .currentCode(settings.profiles, settings.activeProfileId)
             listOf(
-                "fa" to "فارسی",
-                "az" to "ترکی آذربایجانی (خط فارسی)",
-            ).forEach { (code, label) ->
+                Triple("fa", "فارسی (پیش‌فرض)", "تایپ محاوره‌ای و رسمی • آفلاین"),
+                Triple("az", "آذربایجان تورکجه‌سی", "فقط با خط فارسی • آفلاین"),
+            ).forEach { (code, label, subtitle) ->
                 val selected = code == currentLang
-                val row = TextView(this@FloatingBubbleService).apply {
-                    text = if (selected) "✓ $label" else "   $label"
-                    setTextColor(if (selected) hd.textPrimary.toArgb() else hd.textSecondary.toArgb())
-                    if (selected) typeface = android.graphics.Typeface.DEFAULT_BOLD
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-                    setPadding((8 * density).toInt(), (10 * density).toInt(), (16 * density).toInt(), (10 * density).toInt())
+                val row = LinearLayout(this@FloatingBubbleService).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    layoutDirection = View.LAYOUT_DIRECTION_RTL
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = 16 * density
+                        setColor(if (selected) hd.secondaryContainer.toArgb() else hd.surface.toArgb())
+                        setStroke((1 * density).toInt(), if (selected) hd.primaryContainer.toArgb() else hd.divider.toArgb())
+                    }
+                    setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply { bottomMargin = (8 * density).toInt() }
+                    addView(TextView(this@FloatingBubbleService).apply {
+                        text = if (selected) "●" else "○"
+                        setTextColor(if (selected) hd.success.toArgb() else hd.textTertiary.toArgb())
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                        gravity = Gravity.CENTER
+                        layoutParams = LinearLayout.LayoutParams((32 * density).toInt(), (32 * density).toInt())
+                    })
+                    addView(LinearLayout(this@FloatingBubbleService).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                        addView(TextView(this@FloatingBubbleService).apply {
+                            text = label
+                            setTextColor(hd.textPrimary.toArgb())
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                            typeface = android.graphics.Typeface.DEFAULT_BOLD
+                        })
+                        addView(TextView(this@FloatingBubbleService).apply {
+                            text = subtitle
+                            setTextColor(hd.textSecondary.toArgb())
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                        })
+                    })
                     setOnClickListener {
                         dismissProfilePicker()
                         if (currentState == BubbleState.RECORDING) {
@@ -544,6 +601,13 @@ class FloatingBubbleService : Service() {
                 listLayout.addView(row)
             }
 
+            listLayout.addView(TextView(this@FloatingBubbleService).apply {
+                text = "پروفایل‌ها"
+                setTextColor(hd.textPrimary.toArgb())
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setPadding((8 * density).toInt(), (4 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
+            })
             profiles.filter { it.enabled }.forEach { profile: ServerProfile ->
                 val isSelected = profile.id == settings.activeProfile?.id
                 val itemView = TextView(this@FloatingBubbleService).apply {
@@ -572,7 +636,7 @@ class FloatingBubbleService : Service() {
             }
 
             val cancelView = TextView(this@FloatingBubbleService).apply {
-                text = "Cancel"
+                text = "بستن"
                 setTextColor(hd.textTertiary.toArgb())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 setPadding((8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt(), (4 * density).toInt())
@@ -581,7 +645,8 @@ class FloatingBubbleService : Service() {
             listLayout.addView(cancelView)
 
             val pickerParams = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.WRAP_CONTENT,
+                minOf((340 * density).toInt(), resources.displayMetrics.widthPixels - (32 * density).toInt()),
+
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
@@ -996,6 +1061,7 @@ class FloatingBubbleService : Service() {
             val pcmSamples = audioRecorder.stopAndGetPcm()
             if (pcmSamples.isEmpty()) {
                 finishingEngine?.cancelLive()
+                dismissStatusCard()
                 setBubbleState(BubbleState.IDLE)
                 showToast("No speech detected")
                 return@launch
@@ -1028,11 +1094,18 @@ class FloatingBubbleService : Service() {
 
             when (result) {
                 is PipelineResult.NoSpeech -> {
+                    dismissStatusCard()
                     showToast("No speech detected")
                 }
 
                 is PipelineResult.Error -> {
                     bubbleView?.flash(BubbleView.Visual.ERROR)
+                    showStatusCard(
+                        title = "خطا / معلق",
+                        subtitle = result.message,
+                        accent = HdColors.Dark.danger.toArgb(),
+                        autoDismissMs = 2_400L,
+                    )
                     showToast(result.message)
                 }
 
@@ -1059,6 +1132,14 @@ class FloatingBubbleService : Service() {
                     )
                     LiveLog.add("dictation", "inserted=${outcome.inserted} path=${outcome.nodeInfo?.insertionPath.orEmpty()} chars=${result.finalText.length}")
                     bubbleView?.flash(if (outcome.inserted) BubbleView.Visual.DONE else BubbleView.Visual.ERROR)
+                    if (outcome.inserted) {
+                        showStatusCard(
+                            title = "متن با موفقیت درج شد",
+                            subtitle = String.format(java.util.Locale.US, "%.1f", finalMs / 1000f) + " ثانیه",
+                            accent = HdColors.Dark.success.toArgb(),
+                            autoDismissMs = 1_600L,
+                        )
+                    }
                     if (!outcome.inserted) {
                         // Never lose the text: keep it on a card with retry/copy. The accessibility
                         // service already used the clipboard only as the logged last resort.
@@ -1109,6 +1190,12 @@ class FloatingBubbleService : Service() {
             BubbleState.PROCESSING -> {
                 bubbleView?.setVisual(BubbleView.Visual.PROCESSING)
                 updateNotification(getString(R.string.notification_processing))
+                showStatusCard(
+                    title = "در حال تبدیل دقیق متن...",
+                    subtitle = "پردازش کامل روی گوشی (آفلاین)",
+                    accent = HdColors.Dark.primaryContainer.toArgb(),
+                    autoDismissMs = null,
+                )
             }
         }
     }
@@ -1183,6 +1270,108 @@ class FloatingBubbleService : Service() {
 
 
     /**
+     * Stitch state card for processing / inserted / error. Presentation only:
+     * it never touches recording, decoding or insertion, and it is not
+     * touchable so it cannot block the keyboard or target field.
+     */
+    private fun showStatusCard(title: String, subtitle: String, accent: Int, autoDismissMs: Long?) {
+        dismissStatusCard()
+        val wm = windowManager ?: return
+        val density = resources.displayMetrics.density
+        val night = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val hd = if (night) HdColors.Dark else HdColors.Light
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 24 * density
+                setColor(hd.surface.copy(alpha = 0.96f).toArgb())
+                setStroke((1 * density).toInt(), hd.glassBorderTop.toArgb())
+            }
+            elevation = 12 * density
+            setPadding((16 * density).toInt(), (14 * density).toInt(), (16 * density).toInt(), (14 * density).toInt())
+            addView(TextView(this@FloatingBubbleService).apply {
+                text = "●"
+                setTextColor(accent)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams((36 * density).toInt(), (36 * density).toInt())
+            })
+            addView(LinearLayout(this@FloatingBubbleService).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                addView(TextView(this@FloatingBubbleService).apply {
+                    text = title
+                    setTextColor(hd.textPrimary.toArgb())
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                })
+                addView(TextView(this@FloatingBubbleService).apply {
+                    text = subtitle
+                    setTextColor(hd.textSecondary.toArgb())
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                })
+            })
+        }
+        val width = minOf((340 * density).toInt(), resources.displayMetrics.widthPixels - (32 * density).toInt())
+            .coerceAtLeast((220 * density).toInt())
+        val params = WindowManager.LayoutParams(
+            width,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            PixelFormat.TRANSLUCENT,
+        ).apply { gravity = Gravity.TOP or Gravity.START }
+        statusCardView = card
+        statusCardParams = params
+        positionStatusCard(card, params)
+        runCatching { wm.addView(card, params) }.onFailure {
+            statusCardView = null
+            statusCardParams = null
+        }
+        if (autoDismissMs != null) {
+            val runnable = Runnable { dismissStatusCard() }
+            statusDismissRunnable = runnable
+            mainHandler.postDelayed(runnable, autoDismissMs)
+        }
+    }
+
+    private fun positionStatusCard(card: View, params: WindowManager.LayoutParams) {
+        val bubble = layoutParams ?: return
+        val density = resources.displayMetrics.density
+        val margin = (16 * density).toInt()
+        val gap = (12 * density).toInt()
+        card.measure(
+            View.MeasureSpec.makeMeasureSpec(params.width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        )
+        val cardHeight = card.measuredHeight
+        val screenWidth = resources.displayMetrics.widthPixels
+        val bubbleCentreX = bubble.x + bubble.width / 2
+        params.x = if (bubbleCentreX < screenWidth / 2) {
+            (bubble.x - (8 * density).toInt())
+                .coerceIn(margin, (screenWidth - params.width - margin).coerceAtLeast(margin))
+        } else {
+            (bubble.x + bubble.width - params.width + (8 * density).toInt())
+                .coerceIn(margin, (screenWidth - params.width - margin).coerceAtLeast(margin))
+        }
+        val above = bubble.y - cardHeight - gap
+        params.y = if (above >= margin) above else bubble.y + bubble.height + gap
+    }
+
+    private fun dismissStatusCard() {
+        statusDismissRunnable?.let { mainHandler.removeCallbacks(it) }
+        statusDismissRunnable = null
+        val view = statusCardView ?: return
+        runCatching { windowManager?.removeView(view) }
+        statusCardView = null
+        statusCardParams = null
+    }
+
+    /**
      * Plain Persian repair card for enabled-but-not-connected (or disabled)
      * accessibility (0.1.29). Android cannot let the app toggle its own
      * accessibility service, so one button goes straight to the system
@@ -1206,8 +1395,8 @@ class FloatingBubbleService : Service() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 20 * density
-                setColor(hd.chrome.toArgb())
+                cornerRadius = 24 * density
+                setColor(hd.surface.copy(alpha = 0.96f).toArgb())
                 setStroke((1 * density).toInt(), hd.glassBorderTop.toArgb())
             }
             elevation = 12 * density
@@ -1239,7 +1428,7 @@ class FloatingBubbleService : Service() {
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 14 * density
+                cornerRadius = 999 * density
                 setColor(if (primary) hd.accent.toArgb() else hd.surfaceHigh.toArgb())
             }
             setPadding((16 * density).toInt(), (10 * density).toInt(), (16 * density).toInt(), (10 * density).toInt())
@@ -1288,6 +1477,7 @@ class FloatingBubbleService : Service() {
      * The text itself is shown only here (the user's own dictation); it never goes to the log.
      */
     private fun showPendingCard(newText: String, targetPackage: String?) {
+        dismissStatusCard()
         // Never lose an earlier pending text: a second failed insert appends.
         val previous = pendingState?.takeIf {
             it.status == ir.tipstopnetwork.tipvoice.text.PendingInsertState.Status.ACTIVE
@@ -1317,8 +1507,8 @@ class FloatingBubbleService : Service() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 20 * density
-                setColor(hd.chrome.toArgb())
+                cornerRadius = 24 * density
+                setColor(hd.surface.copy(alpha = 0.96f).toArgb())
                 setStroke((1 * density).toInt(), hd.glassBorderTop.toArgb())
             }
             elevation = 12 * density
@@ -1326,9 +1516,10 @@ class FloatingBubbleService : Service() {
         }
         val pendingHealth = AccessibilityStatus.health(this)
         card.addView(TextView(this).apply {
-            this.text = "درج نشد؛ متن گم نشده است:"
+            this.text = "متن آماده است اما درج نشد"
             setTextColor(hd.textSecondary.toArgb())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
         })
         // Say why it is waiting and how to get out (0.1.29): a dead
         // accessibility binding or an unknown target must never look like
@@ -1367,7 +1558,7 @@ class FloatingBubbleService : Service() {
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 14 * density
+                cornerRadius = 999 * density
                 setColor(if (primary) hd.accent.toArgb() else hd.surfaceHigh.toArgb())
             }
             setPadding((16 * density).toInt(), (10 * density).toInt(), (16 * density).toInt(), (10 * density).toInt())
@@ -1596,9 +1787,9 @@ class FloatingBubbleService : Service() {
         val wm = windowManager ?: return
         val density = resources.displayMetrics.density
         val cardWidth = minOf(
-            (264 * density).toInt(),
+            (340 * density).toInt(),
             resources.displayMetrics.widthPixels - (32 * density).toInt()
-        ).coerceAtLeast((160 * density).toInt())
+        ).coerceAtLeast((220 * density).toInt())
         // Keep only the tail; maxLines + ellipsize-start shows the last lines of it.
         val shownStart = (text.length - LIVE_PREVIEW_MAX_CHARS).coerceAtLeast(0)
         val shown = text.substring(shownStart)
@@ -1617,45 +1808,81 @@ class FloatingBubbleService : Service() {
 
         var view = livePreviewView
         if (view == null) {
-            view = TextView(this).apply {
+            val night = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+            val hd = if (night) HdColors.Dark else HdColors.Light
+            val body = TextView(this).apply {
                 layoutDirection = View.LAYOUT_DIRECTION_RTL
                 textDirection = View.TEXT_DIRECTION_RTL
                 textAlignment = View.TEXT_ALIGNMENT_VIEW_START
                 gravity = Gravity.START
-                setTextColor(LIVE_PREVIEW_TEXT_COLOR)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
-                setLineSpacing(0f, 1.25f)
+                setTextColor(hd.textPrimary.toArgb())
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                setLineSpacing(0f, 1.3f)
                 maxLines = 3
                 ellipsize = android.text.TextUtils.TruncateAt.START
+            }
+            livePreviewTextView = body
+            view = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = 20 * density
-                    setColor(LIVE_PREVIEW_BG_COLOR)
-                    setStroke((1 * density).toInt(), LIVE_PREVIEW_BORDER_COLOR)
+                    cornerRadius = 24 * density
+                    setColor(hd.surface.copy(alpha = 0.96f).toArgb())
+                    setStroke((1 * density).toInt(), hd.glassBorderTop.toArgb())
                 }
                 elevation = 12 * density
                 setPadding(
-                    (12 * density).toInt(), (8 * density).toInt(),
-                    (12 * density).toInt(), (8 * density).toInt()
+                    (16 * density).toInt(), (14 * density).toInt(),
+                    (16 * density).toInt(), (14 * density).toInt(),
                 )
+                addView(LinearLayout(this@FloatingBubbleService).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    layoutDirection = View.LAYOUT_DIRECTION_RTL
+                    addView(TextView(this@FloatingBubbleService).apply {
+                        this.text = "●"
+                        setTextColor(hd.danger.toArgb())
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                        gravity = Gravity.CENTER
+                        layoutParams = LinearLayout.LayoutParams((24 * density).toInt(), (24 * density).toInt())
+                    })
+                    addView(TextView(this@FloatingBubbleService).apply {
+                        this.text = "در حال گوش دادن..."
+                        setTextColor(hd.textPrimary.toArgb())
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                        typeface = android.graphics.Typeface.DEFAULT_BOLD
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    })
+                    addView(TextView(this@FloatingBubbleService).apply {
+                        this.text = "▂▅▇▅▂"
+                        setTextColor(hd.primaryContainer.toArgb())
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                        typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    })
+                })
+                addView(body)
             }
             val params = WindowManager.LayoutParams(
                 cardWidth,
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-                PixelFormat.TRANSLUCENT
+                PixelFormat.TRANSLUCENT,
             ).apply { gravity = Gravity.TOP or Gravity.START }
             livePreviewView = view
             livePreviewParams = params
-            view.text = styled
+            body.text = styled
             positionLivePreview()
             runCatching { wm.addView(view, params) }.onFailure {
                 livePreviewView = null
+                livePreviewTextView = null
                 livePreviewParams = null
             }
         } else {
-            if (view.text.toString() != shown) view.text = styled
+            val body = livePreviewTextView
+            if (body != null && body.text.toString() != shown) body.text = styled
             livePreviewParams?.width = cardWidth
             positionLivePreview()
             livePreviewParams?.let { runCatching { wm.updateViewLayout(view, it) } }
@@ -1706,6 +1933,7 @@ class FloatingBubbleService : Service() {
         liveEngine = null
         livePreviewView?.let { runCatching { windowManager?.removeView(it) } }
         livePreviewView = null
+        livePreviewTextView = null
         livePreviewParams = null
         return engine
     }
@@ -1732,11 +1960,7 @@ class FloatingBubbleService : Service() {
         private const val DISMISS_TARGET_DP = 72f
         private const val DISMISS_BOTTOM_MARGIN_DP = 56f
         private const val DISMISS_DROP_RADIUS_DP = 72f
-        // TipsTopNetwork brand tokens for the live-preview card (dark surface / primary text / accent border).
-        private const val LIVE_PREVIEW_BG_COLOR = 0xE6163468.toInt()
-        private const val LIVE_PREVIEW_TEXT_COLOR = 0xFFE8EEF7.toInt()
-        private const val LIVE_PREVIEW_TAIL_COLOR = 0xFF8CA3BF.toInt()
-        private const val LIVE_PREVIEW_BORDER_COLOR = 0x402196F3
+        private const val LIVE_PREVIEW_TAIL_COLOR = 0xFF9CA3AF.toInt()
         private const val LIVE_PREVIEW_MAX_CHARS = 180
         const val ACTION_STOP = "ir.tipstopnetwork.tipvoice.action.STOP_BUBBLE"
         const val ACTION_NEXT_PROFILE = "ir.tipstopnetwork.tipvoice.action.NEXT_PROFILE"

@@ -60,7 +60,7 @@ fun BackupScreen(
             }
         }
         if (message != null) {
-            Text(message, style = MaterialTheme.typography.bodyMedium, color = Hd.colors.accent)
+            Text(message, style = MaterialTheme.typography.bodyMedium, color = Hd.colors.primary)
         }
     }
 }

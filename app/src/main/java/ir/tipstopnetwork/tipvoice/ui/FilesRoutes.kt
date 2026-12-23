@@ -70,6 +70,7 @@ fun FilesTabRoute(
     incoming: List<Uri>?,
     onIncomingConsumed: () -> Unit,
     onOpenJob: (String) -> Unit,
+    onBack: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as TipVoiceApp
@@ -115,6 +116,7 @@ fun FilesTabRoute(
         onOpen = { onOpenJob(it.id) },
         onDraftChange = { draft = it },
         onDraftDismiss = { draft = null },
+        onBack = onBack,
         onDraftConfirm = {
             val d = draft ?: return@FilesScreen
             val profile = profiles.firstOrNull { it.id == d.profileId } ?: return@FilesScreen
