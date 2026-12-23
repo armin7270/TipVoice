@@ -43,7 +43,7 @@ class TextInsertionLogicTest {
     }
 
     @Test
-    fun realContentWithCaretAt48_usesSetTextStrategy() {
+    fun realContentWithCaretAt48_usesPasteStrategy() {
         val existing = "This is a real note with forty-eight characters."
         assertFalse(
             TextInsertionLogic.isNodeTextUntrustworthy(
@@ -52,13 +52,18 @@ class TextInsertionLogicTest {
                 selectionEnd = 48
             )
         )
+        // Known caret: paste first (0.1.31), preserves existing text/selection.
         assertEquals(
-            InsertionStrategy.SET_TEXT,
+            InsertionStrategy.PASTE,
             TextInsertionLogic.chooseStrategy(
                 text = existing,
                 selectionStart = 48,
                 selectionEnd = 48
             )
+        )
+        assertEquals(
+            " More text",
+            TextInsertionLogic.pastePayload(existing, null, false, null, 48, 48, "More text")
         )
         val plan = TextInsertionLogic.computeInsertion(
             currentRawText = existing,

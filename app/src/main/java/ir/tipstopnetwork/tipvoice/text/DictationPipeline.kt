@@ -47,7 +47,13 @@ class DictationPipeline(
         selectedTextForCommand: String? = null,
         appPackage: String? = null,
         secretsFor: (String) -> ProfileSecrets = { settings.activeSecrets },
-        liveFinal: LiveFinalTranscript? = null
+        liveFinal: LiveFinalTranscript? = null,
+        /**
+         * Lazily finishes the live session ONLY if the whole decode fails/empties
+         * (0.1.31). Finishing it unconditionally first cost 833 ms on Armin's
+         * 0.1.30 log before the authoritative decode even started.
+         */
+        liveFinalProvider: (suspend () -> LiveFinalTranscript?)? = null
     ): PipelineResult {
         val vad = SilenceGuard.evaluate(pcmSamples, energyThreshold = settings.audio.energyThreshold)
         ir.tipstopnetwork.tipvoice.data.LiveLog.add(
@@ -84,23 +90,29 @@ class DictationPipeline(
             is PipelineResult.NoSpeech -> FinalPassChoice.WholeOutcome.EMPTY
             is PipelineResult.Error -> FinalPassChoice.WholeOutcome.ERROR
         }
-        if (FinalPassChoice.decide(liveFinal, lockedPackId, vad.originalMs.toLong(), wholeOutcome) ==
-            FinalPassChoice.Decision.USE_LIVE_FINAL && liveFinal != null && lockedProfile != null
+        // Whole decode succeeded: never pay the live-finish cost at all.
+        val resolvedLiveFinal = if (wholeOutcome == FinalPassChoice.WholeOutcome.SUCCESS) {
+            liveFinal
+        } else {
+            liveFinal ?: liveFinalProvider?.invoke()
+        }
+        if (FinalPassChoice.decide(resolvedLiveFinal, lockedPackId, vad.originalMs.toLong(), wholeOutcome) ==
+            FinalPassChoice.Decision.USE_LIVE_FINAL && resolvedLiveFinal != null && lockedProfile != null
         ) {
             ir.tipstopnetwork.tipvoice.data.LiveLog.add(
                 "asr",
                 "final source=live-fallback reason=whole-${wholeOutcome.name.lowercase()} " +
-                    "livePack=${liveFinal.packId} liveAudioMs=${liveFinal.audioMs} " +
-                    "recordedMs=${vad.originalMs} liveChars=${liveFinal.text.length}"
+                    "livePack=${resolvedLiveFinal.packId} liveAudioMs=${resolvedLiveFinal.audioMs} " +
+                    "recordedMs=${vad.originalMs} liveChars=${resolvedLiveFinal.text.length}"
             )
             val fallback = finish(
-                raw = liveFinal.text,
+                raw = resolvedLiveFinal.text,
                 profile = lockedProfile,
                 secrets = secretsFor(lockedProfile.id),
                 settings = settings,
                 selectedTextForCommand = selectedTextForCommand,
                 appPackage = appPackage,
-                latencyMs = liveFinal.finishMs
+                latencyMs = resolvedLiveFinal.finishMs
             )
             // Guard rejected even the fallback text: keep the whole-decode verdict.
             return if (fallback is PipelineResult.Success) fallback else whole
@@ -108,7 +120,7 @@ class DictationPipeline(
         ir.tipstopnetwork.tipvoice.data.LiveLog.add(
             "asr",
             "final source=whole-decode outcome=${wholeOutcome.name.lowercase()} " +
-                "liveChars=${liveFinal?.text?.length ?: 0} recordedMs=${vad.originalMs}"
+                "liveChars=${resolvedLiveFinal?.text?.length ?: 0} recordedMs=${vad.originalMs} liveFinishSkipped=${wholeOutcome == FinalPassChoice.WholeOutcome.SUCCESS && liveFinalProvider != null}"
         )
         return whole
     }

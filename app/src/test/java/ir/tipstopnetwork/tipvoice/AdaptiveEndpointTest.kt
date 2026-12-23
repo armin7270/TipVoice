@@ -21,11 +21,11 @@ class AdaptiveEndpointTest {
     ) = AdaptiveEndpoint.requiredSilenceMs(max, h, speechMs, softTail, now)
 
     @Test fun completeSentenceEndsEarly() {
-        assertEquals(AdaptiveEndpoint.COMPLETE_SILENCE_MS, required(hint()))
+        assertEquals(AdaptiveEndpoint.completeMs(3000), required(hint()))
     }
 
     @Test fun mediumEouWaitsLonger() {
-        assertEquals(AdaptiveEndpoint.MEDIUM_SILENCE_MS, required(hint(eou = 0.7f)))
+        assertEquals(AdaptiveEndpoint.mediumMs(3000), required(hint(eou = 0.7f)))
     }
 
     @Test fun lowEouKeepsMaximum() {
@@ -48,11 +48,11 @@ class AdaptiveEndpointTest {
     @Test fun nativeCommitFallbackWhenPackHasNoEouHead() {
         // fa/az packs emit no eou events (host smoke): fresh commit + stable + punctuation.
         val committed = hint(eou = null).copy(commitAgeMs = 200, finalPunctuation = true)
-        assertEquals(AdaptiveEndpoint.COMPLETE_SILENCE_MS, required(committed))
+        assertEquals(AdaptiveEndpoint.completeMs(3000), required(committed))
         // 0.1.16: a native commit is sentence-complete even without punctuation
         // (device log: medium floor stretched the wait to 1.97 s).
         val noPunct = hint(eou = null).copy(commitAgeMs = 200, finalPunctuation = false)
-        assertEquals(AdaptiveEndpoint.COMPLETE_SILENCE_MS, required(noPunct))
+        assertEquals(AdaptiveEndpoint.completeMs(3000), required(noPunct))
         val stale = hint(eou = null).copy(commitAgeMs = 9_000, finalPunctuation = true)
         assertEquals(3000, required(stale))
         val openPartial = hint(eou = null, partial = 2).copy(commitAgeMs = 200, finalPunctuation = true)
@@ -63,7 +63,7 @@ class AdaptiveEndpointTest {
         // Live text unchanged for >=700 ms, settled head, nothing open: complete.
         val stable = hint(eou = null, lastWord = "هارداسان")
             .copy(textStableSinceMs = 10_500 - AdaptiveEndpoint.STABLE_TEXT_MS)
-        assertEquals(AdaptiveEndpoint.COMPLETE_SILENCE_MS, required(stable))
+        assertEquals(AdaptiveEndpoint.completeMs(3000), required(stable))
         // Just changed: not yet stable.
         val fresh = hint(eou = null).copy(textStableSinceMs = 10_400)
         assertEquals(3000, required(fresh))
@@ -78,7 +78,7 @@ class AdaptiveEndpointTest {
         // the complete floor instead of waiting for the native commit (~1.9 s).
         val witness = hint(eou = null, partial = 3, stable = 3)
             .copy(textStableSinceMs = 10_500 - 2_000)
-        assertEquals(AdaptiveEndpoint.COMPLETE_SILENCE_MS, required(witness))
+        assertEquals(AdaptiveEndpoint.completeMs(3000), required(witness))
         // Mostly open / too little settled: keep waiting.
         val open = hint(eou = null, partial = 6, stable = 3)
             .copy(textStableSinceMs = 10_500 - 2_000)
@@ -100,7 +100,7 @@ class AdaptiveEndpointTest {
         assertNull(preview.lastEouP)
     }
 
-    /** Detector: adaptive hint ends after ~1.2 s silence; without it the full 3 s is required. */
+    /** Detector: adaptive hint ends after ~1.5 s silence (0.1.31 floor); without it the full 3 s is required. */
     @Test fun detectorUsesAdaptiveHintAndSpeechInvalidatesIt() {
         fun detector(adaptive: Boolean): EnergyVad.AutoStopDetector {
             val d = EnergyVad.AutoStopDetector(trailingSilenceMs = 3000, adaptiveEnabled = adaptive)
@@ -117,7 +117,7 @@ class AdaptiveEndpointTest {
         for (i in 1..80) {
             if (adaptive.processChunk(silence)) { stoppedAtMs = i * 50; break }
         }
-        assertTrue("adaptive should stop near 1.2s, was $stoppedAtMs", stoppedAtMs in 1100..1500)
+        assertTrue("adaptive should stop near 1.5s, was $stoppedAtMs", stoppedAtMs in 1400..1800)
         assertEquals(EnergyVad.EndpointReason.ADAPTIVE_EOU, adaptive.stats.endpointReason)
 
         val fixed = detector(false)

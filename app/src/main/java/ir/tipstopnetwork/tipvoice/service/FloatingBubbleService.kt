@@ -1070,10 +1070,9 @@ class FloatingBubbleService : Service() {
             val repo = (application as TipVoiceApp).settingsRepository
             val settings = repo.getSettings()
             val finalStartedAt = android.os.SystemClock.elapsedRealtime()
-            // Drain + finish the live session first (preview/fallback only); the pipeline
-            // always inserts the whole-recording decode when it succeeds (0.1.28).
-            val liveFinal = finishingEngine?.finishLiveTranscript()
-            if (liveFinal != null && liveFinal.text.isNotBlank()) lastLiveText = liveFinal.text
+            // 0.1.31: do NOT finish the live session up front (833 ms on the
+            // 0.1.30 log). The pipeline asks for it only if the authoritative
+            // whole decode comes back empty or fails.
             val pipelineStartedAt = android.os.SystemClock.elapsedRealtime()
             val result = pipeline.processPcm(
                 pcmSamples = pcmSamples,
@@ -1081,8 +1080,17 @@ class FloatingBubbleService : Service() {
                 selectedTextForCommand = selectionSnapshot,
                 appPackage = packageSnapshot,
                 secretsFor = { repo.loadSecrets(it) },
-                liveFinal = liveFinal
+                liveFinalProvider = finishingEngine?.let { engine ->
+                    suspend {
+                        val lf = engine.finishLiveTranscript()
+                        if (lf != null && lf.text.isNotBlank()) lastLiveText = lf.text
+                        lf
+                    }
+                }
             )
+            // Whole decode won (normal path): drop the still-open live session
+            // without flushing it; warmEngineFor below prepares the standby.
+            finishingEngine?.cancelLive()
 
             val finalMs = android.os.SystemClock.elapsedRealtime() - finalStartedAt
             // No live-text override here (0.1.28): a successful whole decode is inserted

@@ -47,10 +47,17 @@ object AdaptiveEndpoint {
     const val HINT_TTL_MS = 4_000L
     /** A native commit older than this no longer proves the sentence just ended. */
     const val COMMIT_FRESH_MS = 3_000L
-    /** Complete sentence, high EOU, stable text. */
+    /** Complete sentence, high EOU, stable text. Floors (0.1.31): the actual
+     *  requirement also scales with the user's maximum — with a 3 s setting a
+     *  complete sentence waits 1.5 s, not 1.2 s (Armin's 0.1.30 log cut at
+     *  1.35 s), and weaker signals wait nearer the user's setting. */
     const val COMPLETE_SILENCE_MS = 1_200
     const val MEDIUM_SILENCE_MS = 1_800
     const val WEAK_SILENCE_MS = 2_400
+
+    fun completeMs(maxSilenceMs: Int) = maxOf(COMPLETE_SILENCE_MS, maxSilenceMs / 2)
+    fun mediumMs(maxSilenceMs: Int) = maxOf(MEDIUM_SILENCE_MS, maxSilenceMs * 2 / 3)
+    fun weakMs(maxSilenceMs: Int) = maxOf(WEAK_SILENCE_MS, maxSilenceMs * 5 / 6)
     /** Below this much speech, never end early (greetings, one-word answers). */
     const val MIN_SPEECH_FOR_EARLY_MS = 900L
     /** Live text unchanged this long (with a settled head) counts as sentence-complete. */
@@ -75,10 +82,10 @@ object AdaptiveEndpoint {
         val eou = hint.eouP
         val required = when {
             eou != null && eou >= 0.85f && stable ->
-                COMPLETE_SILENCE_MS
+                completeMs(maxSilenceMs)
             eou != null && eou >= 0.65f && hint.stableWords >= 2 ->
-                MEDIUM_SILENCE_MS
-            eou != null && eou >= 0.5f -> WEAK_SILENCE_MS
+                mediumMs(maxSilenceMs)
+            eou != null && eou >= 0.5f -> weakMs(maxSilenceMs)
             // No EOU head in the fa/az packs: a fresh native commit with nothing open
             // and stable text is the complete-sentence signal. 0.1.15 device log: the
             // commit arrived at ~1.6 s of silence and, without final punctuation, the
@@ -87,7 +94,7 @@ object AdaptiveEndpoint {
             // floor with or without punctuation.
             hint.commitAgeMs != null && hint.commitAgeMs <= COMMIT_FRESH_MS &&
                 hint.partialWords <= 1 && hint.stableWords >= 3 ->
-                COMPLETE_SILENCE_MS
+                completeMs(maxSilenceMs)
             // Stable-text signal (0.1.16, relaxed 0.1.18): the live text has not
             // changed for a while, the settled head covers at least half the words
             // and the ending is not a conjunction (checked above). 0.1.17 witness:
@@ -97,9 +104,14 @@ object AdaptiveEndpoint {
             // Text truly unchanged for STABLE_TEXT_MS during silence, with a
             // settled majority head, is the complete-sentence signal; a thinking
             // pause ending in و/که is still protected above.
-            hint.textStableSinceMs > 0 && nowMs - hint.textStableSinceMs >= STABLE_TEXT_MS &&
-                hint.stableWords >= 3 && hint.partialWords <= hint.stableWords ->
-                COMPLETE_SILENCE_MS
+            // 0.1.31: an open tail of >1 word is not "complete" on 500 ms of
+            // stable text alone; it needs a full second unchanged (thinking
+            // pauses), otherwise the user's maximum applies.
+            hint.textStableSinceMs > 0 && hint.stableWords >= 3 &&
+                ((hint.partialWords <= 1 && nowMs - hint.textStableSinceMs >= STABLE_TEXT_MS) ||
+                    (hint.partialWords <= hint.stableWords &&
+                        nowMs - hint.textStableSinceMs >= STABLE_TEXT_MS * 2)) ->
+                completeMs(maxSilenceMs)
             else -> maxSilenceMs
         }
         return minOf(required, maxSilenceMs)

@@ -29,7 +29,17 @@ object AccessibilityStatus {
      * general list. Android never lets the app toggle the service itself;
      * this is the closest one-tap repair route. Returns which route opened.
      */
+    @Volatile private var lastOpenAtMs = 0L
+
     fun openSettings(context: Context): String {
+        // 0.1.31: Armin's log opened repair settings twice in 14 s — a second
+        // tap while settings is already opening must not stack another intent.
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastOpenAtMs < OPEN_DEBOUNCE_MS) {
+            LiveLog.add("a11y", "repair settings open debounced")
+            return "debounced"
+        }
+        lastOpenAtMs = now
         val component = ComponentName(context, TipVoiceAccessibilityService::class.java)
         if (Build.VERSION.SDK_INT >= 34) {
             val details = Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS").apply {
@@ -40,6 +50,19 @@ object AccessibilityStatus {
                 LiveLog.add("a11y", "repair settings opened route=details")
                 return "details"
             }
+        }
+        // Fragment-args route: lands on TipVoice's own toggle on OEM skins
+        // (MIUI) where the details intent is rejected (0.1.30 log: route=list).
+        val fragment = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+            putExtra(":settings:fragment_args_key", component.flattenToString())
+            putExtra(":settings:show_fragment_args", android.os.Bundle().apply {
+                putString(":settings:fragment_args_key", component.flattenToString())
+            })
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (runCatching { context.startActivity(fragment) }.isSuccess) {
+            LiveLog.add("a11y", "repair settings opened route=fragment")
+            return "fragment"
         }
         val list = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -76,4 +99,5 @@ object AccessibilityStatus {
             name == want
         }
     }
+    private const val OPEN_DEBOUNCE_MS = 3_000L
 }

@@ -149,9 +149,16 @@ object DiagnosticReport {
             appendLine("exitIp=n/a ping=n/a (offline dictation; no extra permission requested)")
             appendLine()
             appendLine("[settings masked]")
-            appendLine("authType=${input.authType} baseUrl=${maskUrl(input.baseUrl)} llmUrl=${maskUrl(input.llmUrl)}")
+            // 0.1.31: an on-device profile has no server; don't print dead
+            // whisper/LLM defaults that read like live configuration.
+            val onDevice = input.engine.equals("ON_DEVICE", true) || input.packId.isNotEmpty()
+            if (onDevice && input.baseUrl.isBlank() && !input.cleanupEnabled) {
+                appendLine("serverProfile=none (on-device dictation) cleanupEnabled=false")
+            } else {
+                appendLine("authType=${input.authType} baseUrl=${maskUrl(input.baseUrl)} llmUrl=${maskUrl(input.llmUrl)}")
+                appendLine("sttModel=${input.sttModel} llmModel=${input.llmModel} cleanupEnabled=${input.cleanupEnabled} trustUserCa=${input.trustUserCa}")
+            }
             appendLine("secretsPresent=$secretsPresent (values never included)")
-            appendLine("sttModel=${input.sttModel} llmModel=${input.llmModel} cleanupEnabled=${input.cleanupEnabled} trustUserCa=${input.trustUserCa}")
             appendLine(
                 "vadAutoStop=${input.vadAutoStopEnabled} adaptiveEndpoint=${input.adaptiveEndpointEnabled} " +
                     "trailingSilenceMs=${input.trailingSilenceMs} autoStartOnKeyboard=${input.autoStartOnKeyboard} " +

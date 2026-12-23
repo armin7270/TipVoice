@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.1.31 (2026-12-23)
+
+Fixes from Armin's 0.1.30 diagnostic log (healthy overall; latency and
+robustness only, exact Stitch design unchanged): the live session is no
+longer finished before the authoritative whole decode (833 ms saved on
+that log; it is finished lazily only if the whole decode empties/fails,
+inserted text still whole-decode FINAL_BEAM=5); live preview pushes at
+50 ms cadence for the first ~2 s with earlier backpressure (batch grows
+at 45/90 ms push cost, pending cap 0.5 s) for a faster first preview and
+no queue build-up; adaptive endpoint floors scale with the user's
+silence setting (complete sentence 1.5 s at a 3 s setting, weaker
+signals nearer the setting, open tail needs a full stable second);
+insertion prefers verified paste at a known caret (preserves existing
+text/selection, separator included) with verified SET_TEXT fallback;
+accessibility repair opens are debounced, try the fragment-args route
+to TipVoice's own toggle, and the status screen waits out the bind
+grace before showing the repair card; the diagnostic report no longer
+prints dead server/LLM defaults for an on-device profile. Manual
+Persian (default) / Azerbaijani in Perso-Arabic script unchanged; no
+automatic mode, no Istanbul Turkish.
+
 ## 0.1.30 (2026-12-23)
 
 Exact implementation of Armin's approved Google Stitch design

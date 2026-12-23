@@ -30,16 +30,46 @@ object TextInsertionLogic {
         return !text.isNullOrEmpty() && selectionStart < 0 && selectionEnd < 0
     }
 
+    /**
+     * 0.1.31: paste first whenever the caret is known (or the node text is
+     * untrustworthy). Paste inserts at the caret and preserves existing text
+     * and selection semantics in the target app; SET_TEXT rewrites the whole
+     * field (Armin's 0.1.30 log inserted via set_text) and can disturb apps
+     * that track composing/undo state. SET_TEXT stays as the verified
+     * fallback when paste is unavailable or does not land. Only a field with
+     * no caret information at all and trustworthy text uses SET_TEXT first,
+     * because paste without a caret may land nowhere.
+     */
     fun chooseStrategy(
         text: String?,
         selectionStart: Int,
         selectionEnd: Int
     ): InsertionStrategy {
-        return if (isNodeTextUntrustworthy(text, selectionStart, selectionEnd)) {
-            InsertionStrategy.PASTE
-        } else {
-            InsertionStrategy.SET_TEXT
+        if (isNodeTextUntrustworthy(text, selectionStart, selectionEnd)) {
+            return InsertionStrategy.PASTE
         }
+        if (selectionStart >= 0 && selectionEnd >= 0) return InsertionStrategy.PASTE
+        if (text.isNullOrEmpty()) return InsertionStrategy.PASTE
+        return InsertionStrategy.SET_TEXT
+    }
+
+    /** Paste payload: dictated text plus the separator the caret context needs. */
+    fun pastePayload(
+        text: String?,
+        hintText: String?,
+        isShowingHintText: Boolean,
+        contentDescription: String?,
+        selectionStart: Int,
+        selectionEnd: Int,
+        textToInsert: String
+    ): String {
+        if (isFieldEffectivelyEmpty(text, hintText, isShowingHintText, contentDescription, selectionStart, selectionEnd)) {
+            return textToInsert
+        }
+        val current = text.orEmpty()
+        val caret = minOf(selectionStart, selectionEnd)
+        val before = if (caret in 0..current.length) current.substring(0, caret) else current
+        return needsLeadingSpace(before, textToInsert) + textToInsert
     }
 
     fun isFieldEffectivelyEmpty(
