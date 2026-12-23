@@ -424,7 +424,7 @@ class TinyAsrTranscriber(
                 liveCoalescedChunks = 0
                 liveQueuedPeak.set(0)
                 liveQueuedPeakSamples.set(0)
-                liveBatchSamples = MIN_LIVE_PUSH_SAMPLES
+                liveBatchSamples = FIRST_LIVE_PUSH_SAMPLES
                 liveFinishing = false
                 LiveLog.add(
                     "asr",
@@ -530,9 +530,14 @@ class TinyAsrTranscriber(
             // fewer, bigger pushes so the queue cannot run away (0.1.7: avgMs=64,
             // maxMs=594, queuedPeak=11); fast pushes return to the base cadence so the
             // card stays lively. First preview is unaffected (first push is immediate).
+            // 0.1.31 backpressure: thresholds lowered (0.1.30 log avgMs=31,
+            // maxMs=460, queuedPeak=9 chunks/450 ms while batch stayed 100 ms).
+            // First ~2 s push at 50 ms cadence so the first preview lands sooner
+            // (was 1263 ms); then settle to the adaptive batch.
             liveBatchSamples = when {
                 pushMs > SLOW_PUSH_MS -> MAX_LIVE_PUSH_SAMPLES
                 pushMs > MEDIUM_PUSH_MS -> MEDIUM_LIVE_PUSH_SAMPLES
+                livePushCount <= EARLY_PUSHES -> FIRST_LIVE_PUSH_SAMPLES
                 else -> MIN_LIVE_PUSH_SAMPLES
             }
             val before = livePreview.text
@@ -723,8 +728,8 @@ class TinyAsrTranscriber(
         /** Beam of sentence-end/finish re-decodes (native default 4); mid-sentence refreshes are greedy via low_cpu. */
         const val LIVE_BEAM = 4
 
-        /** Pending live audio cap (1 s at 16 kHz); older chunks drop instead of lagging behind the voice. */
-        const val MAX_PENDING_SAMPLES = 16_000
+        /** Pending live audio cap (0.5 s at 16 kHz, 0.1.31); older chunks drop instead of lagging behind the voice. */
+        const val MAX_PENDING_SAMPLES = 8_000
 
         /** First push after only 50 ms so the first preview stays fast. */
         const val FIRST_LIVE_PUSH_SAMPLES = 800
@@ -738,8 +743,11 @@ class TinyAsrTranscriber(
         const val MEDIUM_LIVE_PUSH_SAMPLES = 2_400
         const val MAX_LIVE_PUSH_SAMPLES = 3_200
         const val MAX_DRAIN_SAMPLES = 3_200
-        const val MEDIUM_PUSH_MS = 90L
-        const val SLOW_PUSH_MS = 180L
+        const val MEDIUM_PUSH_MS = 45L
+        const val SLOW_PUSH_MS = 90L
+
+        /** Pushes at 50 ms cadence at take start (~2 s) for a fast first preview. */
+        const val EARLY_PUSHES = 24
 
         /** Log aggregated partial latency every this many pushes. */
         const val LIVE_LOG_EVERY_PUSHES = 20

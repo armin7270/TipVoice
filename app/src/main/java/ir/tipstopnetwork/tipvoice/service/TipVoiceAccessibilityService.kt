@@ -726,40 +726,92 @@ class TipVoiceAccessibilityService : AccessibilityService() {
             preferPaste = preferPaste
         )
 
-        if (InsertionStep.SET_TEXT !in steps) {
-            return performVerifiedPaste(
-                node = node,
-                textToInsert = textToInsert,
-                baseDebug = baseDebug,
-                setTextResult = null,
-                textAfterSetText = null
+        // 0.1.31: run the steps in order (paste first when the caret is known,
+        // verified SET_TEXT as fallback, and vice versa). Each step is verified
+        // against the field before the next one is tried.
+        var lastOutcome: InsertionOutcome? = null
+        for (step in steps) {
+            if (step == InsertionStep.CLIPBOARD) break
+            val outcome = when (step) {
+                InsertionStep.PASTE -> performVerifiedPaste(
+                    node = node,
+                    textToInsert = TextInsertionLogic.pastePayload(
+                        text = rawTextBefore,
+                        hintText = hintText,
+                        isShowingHintText = isShowingHint,
+                        contentDescription = contentDesc,
+                        selectionStart = selStart,
+                        selectionEnd = selEnd,
+                        textToInsert = textToInsert
+                    ),
+                    baseDebug = baseDebug,
+                    setTextResult = null,
+                    textAfterSetText = null
+                )
+                InsertionStep.SET_TEXT -> performVerifiedSetText(
+                    node = node,
+                    textToInsert = textToInsert,
+                    rawTextBefore = rawTextBefore,
+                    hintText = hintText,
+                    isShowingHintText = isShowingHint,
+                    contentDesc = contentDesc,
+                    selStart = selStart,
+                    selEnd = selEnd,
+                    baseDebug = baseDebug
+                )
+                InsertionStep.CLIPBOARD -> null
+            } ?: continue
+            if (outcome.inserted) return outcome
+            lastOutcome = outcome
+            LiveLog.add(
+                "insert",
+                "step failed step=${step.name.lowercase()} reason=${outcome.nodeInfo?.failureReason}"
             )
+            runCatching { node.refresh() }
         }
+        return lastOutcome ?: InsertionOutcome(
+            inserted = false,
+            copiedToClipboard = false,
+            failureReason = InsertionFallback.COPIED_TOAST,
+            nodeInfo = baseDebug.copy(
+                insertionPath = PATH_FAILED,
+                failureReason = "no insertion step available"
+            )
+        )
+    }
 
+    /** One verified SET_TEXT attempt against [node] (fallback since 0.1.31). */
+    private suspend fun performVerifiedSetText(
+        node: AccessibilityNodeInfo,
+        textToInsert: String,
+        rawTextBefore: String?,
+        hintText: String?,
+        isShowingHintText: Boolean,
+        contentDesc: String?,
+        selStart: Int,
+        selEnd: Int,
+        baseDebug: FocusedNodeDebugInfo
+    ): InsertionOutcome {
         val plan = TextInsertionLogic.computeInsertion(
             currentRawText = rawTextBefore,
             hintText = hintText,
-            isShowingHintText = isShowingHint,
+            isShowingHintText = isShowingHintText,
             contentDescription = contentDesc,
             selectionStart = selStart,
             selectionEnd = selEnd,
             textToInsert = textToInsert
         )
-
         val setTextArgs = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, plan.newText)
         }
         val setTextOk = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, setTextArgs)
         var textAfterSetText: String? = null
-
         if (setTextOk) {
             val selectionArgs = Bundle().apply {
                 putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, plan.newCursorPos)
                 putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, plan.newCursorPos)
             }
             node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selectionArgs)
-
-            // Verify immediately first; only wait when the app has not applied the text yet.
             for (waitMs in VERIFY_WAITS_MS) {
                 if (waitMs > 0) delay(waitMs)
                 textAfterSetText = rereadNodeText(node)
@@ -783,14 +835,16 @@ class TipVoiceAccessibilityService : AccessibilityService() {
                 }
             }
         }
-
-        // Fallback to verified clipboard paste if SET_TEXT returned false or did not change text
-        return performVerifiedPaste(
-            node = node,
-            textToInsert = textToInsert,
-            baseDebug = baseDebug,
-            setTextResult = setTextOk,
-            textAfterSetText = textAfterSetText
+        return InsertionOutcome(
+            inserted = false,
+            copiedToClipboard = false,
+            failureReason = InsertionFallback.COPIED_TOAST,
+            nodeInfo = baseDebug.copy(
+                insertionPath = PATH_FAILED,
+                setTextResult = setTextOk,
+                textAfterSetTextChars = textAfterSetText?.length,
+                failureReason = "set_text did not change the field"
+            )
         )
     }
 

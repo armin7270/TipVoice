@@ -1,3 +1,22 @@
+## TipVoice 0.1.31 — log fixes (device)
+
+1. Install 0.1.31 over 0.1.30; design must look exactly like 0.1.30.
+2. Dictate a long Persian sentence beside Gboard: first live preview
+   should appear sooner, text inserted whole-decode, and the diagnostic
+   report should show `liveFinishSkipped=true`, a smaller
+   `speechEndToInsertEstMs` than 0.1.30's ~3404, and `path=paste`.
+3. Thinking pause mid-sentence ending in «و/که» with silence slider at
+   3 s: recording must not cut at ~1.35 s; a clearly finished sentence
+   ends around 1.5 s of silence.
+4. Dictate into a field that already has text with the caret in the
+   middle: existing text preserved, dictated text lands at the caret
+   with correct spacing.
+5. Accessibility tab right after opening the app: no repair-card flash
+   while connected; «درستش کن» opens TipVoice's own toggle page (or the
+   list) once, double-tap does not stack settings.
+6. Diagnostic report: version 0.1.31 (131), `serverProfile=none`,
+   no whisper/LLM defaults, no dictated text.
+
 ## TipVoice 0.1.30 — exact Stitch design (device)
 
 1. Install 0.1.30 over 0.1.29. The app must open on the Stitch home:

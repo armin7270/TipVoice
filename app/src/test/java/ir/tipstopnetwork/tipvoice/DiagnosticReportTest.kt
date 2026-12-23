@@ -122,6 +122,13 @@ class DiagnosticReportTest {
         assertTrue(report.contains("secretsPresent=5"))
     }
 
+    @Test fun onDeviceProfileOmitsDeadServerDefaults() {
+        val report = DiagnosticReport.build(input().copy(baseUrl = "", llmUrl = ""))
+        assertTrue(report.contains("serverProfile=none (on-device dictation)"))
+        assertFalse(report.contains("whisper-large-v3-turbo"))
+        assertFalse(report.contains("sttModel="))
+    }
+
     @Test fun copyShareSavePayloadIsIdenticalAndDeterministic() {
         // UI copy, share and save all use the single string from build();
         // rebuilding from the same state must produce byte-identical payload.

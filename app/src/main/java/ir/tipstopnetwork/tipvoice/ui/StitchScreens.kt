@@ -113,7 +113,22 @@ fun AccessibilityStitchScreen(
         enabled = AccessibilityStatus.isEnabled(context)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    val health = AccessibilityRecovery.health(enabled, connected)
+    // 0.1.31: bind grace — a just-opened screen may see enabled-but-not-yet-
+    // connected while the system is still binding; don't flash the repair
+    // card (or send the user to settings) until the grace has passed.
+    var gracePassed by remember { mutableStateOf(connected) }
+    androidx.compose.runtime.LaunchedEffect(connected) {
+        if (connected) gracePassed = true
+        else {
+            kotlinx.coroutines.delay(AccessibilityRecovery.CONNECT_GRACE_MS)
+            gracePassed = true
+        }
+    }
+    val health = if (!connected && enabled && !gracePassed) {
+        AccessibilityRecovery.Health.CONNECTED
+    } else {
+        AccessibilityRecovery.health(enabled, connected)
+    }
 
     StitchScaffold(
         selected = selected,

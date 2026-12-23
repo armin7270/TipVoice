@@ -9,7 +9,7 @@ import org.junit.Test
 class InsertionFallbackTest {
 
     @Test
-    fun ordinaryEditableField_triesSetTextThenPasteThenClipboard() {
+    fun ordinaryEditableField_triesPasteThenSetTextThenClipboard() {
         assertEquals(
             listOf(InsertionStep.SET_TEXT, InsertionStep.PASTE, InsertionStep.CLIPBOARD),
             InsertionFallback.steps(
@@ -17,6 +17,16 @@ class InsertionFallbackTest {
                 isSensitive = false,
                 canSetText = true,
                 preferPaste = false,
+            )
+        )
+        // preferPaste (known caret, 0.1.31): paste first, set_text fallback.
+        assertEquals(
+            listOf(InsertionStep.PASTE, InsertionStep.SET_TEXT, InsertionStep.CLIPBOARD),
+            InsertionFallback.steps(
+                hasFocusedNode = true,
+                isSensitive = false,
+                canSetText = true,
+                preferPaste = true,
             )
         )
     }
@@ -48,9 +58,9 @@ class InsertionFallbackTest {
     }
 
     @Test
-    fun untrustworthyNodeText_skipsSetTextAndStartsAtPaste() {
+    fun untrustworthyNodeText_startsAtPasteWithSetTextFallback() {
         assertEquals(
-            listOf(InsertionStep.PASTE, InsertionStep.CLIPBOARD),
+            listOf(InsertionStep.PASTE, InsertionStep.SET_TEXT, InsertionStep.CLIPBOARD),
             InsertionFallback.steps(
                 hasFocusedNode = true,
                 isSensitive = false,

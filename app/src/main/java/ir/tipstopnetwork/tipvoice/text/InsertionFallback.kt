@@ -34,8 +34,14 @@ object InsertionFallback {
         if (isSensitive) return emptyList()
         if (!hasFocusedNode) return listOf(InsertionStep.CLIPBOARD)
         val steps = ArrayList<InsertionStep>(3)
-        if (canSetText && !preferPaste) steps.add(InsertionStep.SET_TEXT)
-        steps.add(InsertionStep.PASTE)
+        if (preferPaste) {
+            // Paste first (0.1.31), verified SET_TEXT fallback after it.
+            steps.add(InsertionStep.PASTE)
+            if (canSetText) steps.add(InsertionStep.SET_TEXT)
+        } else {
+            if (canSetText) steps.add(InsertionStep.SET_TEXT)
+            steps.add(InsertionStep.PASTE)
+        }
         steps.add(InsertionStep.CLIPBOARD)
         return steps
     }
