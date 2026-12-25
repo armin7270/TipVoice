@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.1.35 (2026-12-25)
+
+Own-server mode kept and completed as a clean opt-in (Armin reversed a
+same-day deletion order: «کاری کنیم این حالت سرور رو پیاده سازی کن حذف نکن
+فقط اختیاریش قرار بده»). Audit found the server STT profile
+(OpenAI-compatible `/v1/audio/transcriptions`), LLM cleanup
+(`/v1/chat/completions`, raw-text fallback on error/timeout), command mode,
+encrypted secrets excluded from export by default, and URL policy already
+implemented, with on-device tinyasr Persian as the untouched default.
+Three opt-in gaps fixed:
+
+- A newly created own-server profile no longer hijacks dictation: it starts
+  disabled with no URL and is not made active; a server profile without a
+  URL can never be saved enabled. It only takes over after the user enters
+  a URL and explicitly saves/enables it. Server fields stay hidden until
+  the own-server engine is chosen.
+- Server failure fallback: if the user's own server errors or times out,
+  dictation retries once on the phone with the matching on-device pack
+  (fa→en-fa, az→tr-az) instead of losing the take; with no pack downloaded
+  the original server error is reported. Logged as `server-fallback`
+  without user text.
+- Command mode no longer forces an LLM call: text is sent to an LLM server
+  only when AI cleanup is explicitly enabled for that profile; a selection
+  alone never opts in. Cleanup UI now says so in Persian/English.
+
+Manual Persian (default) / Azerbaijani in Perso-Arabic script unchanged;
+no automatic mode, no Istanbul Turkish. No real server was configured or
+contacted; real-server accuracy/speed remain Armin's device test.
+
 ## 0.1.34 (2026-12-23)
 
 Perceived end-of-speech-to-insert delay from Armin's 0.1.33 phone log

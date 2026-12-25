@@ -287,8 +287,11 @@ fun SettingsScreen(
                             onClick = {
                                 showPresetDialog = false
                                 val created = ServerProfile.fromPreset(preset)
+                                editingProfileId = created.id
                                 scope.launch {
-                                    repository.saveProfile(created, ProfileSecrets(), setActive = true)
+                                    // Optional server: never hijack dictation on creation.
+                                    // It stays disabled/inactive until a URL is saved.
+                                    repository.saveProfile(created, ProfileSecrets(), setActive = false)
                                 }
                             },
                             modifier = Modifier.fillMaxWidth()
@@ -893,7 +896,7 @@ fun SettingsScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(t("پاک‌سازی هوشمند (اختیاری)", "AI Cleanup (Optional)"), style = MaterialTheme.typography.titleMedium)
                         Text(
-                            t("به /v1/chat/completions وصل می‌شود؛ در خطا یا بعد از ۳ ثانیه متن خام برمی‌گردد.", "Calls /v1/chat/completions. Falls back to raw text on error or after 3 s."),
+                            t("پیش‌فرض خاموش است؛ فقط وقتی روشنش کنی متن به سرور مدل زبانی خودت (/v1/chat/completions) می‌رود و در خطا یا بعد از ۳ ثانیه متن خام برمی‌گردد.", "Off by default; only when you turn it on does text go to your own LLM server (/v1/chat/completions). Falls back to raw text on error or after 3 s."),
                             style = MaterialTheme.typography.bodySmall
                         )
                     }

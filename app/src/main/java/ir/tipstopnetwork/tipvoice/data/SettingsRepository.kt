@@ -188,7 +188,9 @@ class SettingsRepository(
             llmModel = profile.llmModel.trim(),
             llmPrompt = profile.llmPrompt.trim().ifEmpty { AppSettings.DEFAULT_CLEANUP_PROMPT },
             languages = Languages.all.map { it.code }.filter { it in Languages.sanitize(profile.languages) },
-            enabled = profile.enabled
+            // Opt-in guard (0.1.35): an own-server profile with no URL stays
+            // disabled, so creating one can never break on-device dictation.
+            enabled = profile.enabled && (profile.isOnDevice || profile.baseUrl.isNotBlank())
         )
         saveSecrets(cleaned.id, secrets)
         appContext.dataStore.edit { prefs ->

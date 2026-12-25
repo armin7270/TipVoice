@@ -1,3 +1,21 @@
+## TipVoice 0.1.35 — optional own-server mode (device)
+
+1. Install 0.1.35 over 0.1.34; dictate Persian as usual — on-device,
+   unchanged, no server involved.
+2. Settings → Profiles → New → "Or your own server" → pick a preset.
+   The new profile must appear disabled, dictation must still work
+   on-device, and server fields show only inside that profile.
+3. Without entering any real server: leave URL empty (save must stay
+   blocked/disabled), then delete the profile. Dictation still fine.
+4. Optional error-fallback check: save a server profile with a
+   placeholder unreachable URL (e.g. https://stt.example.com), make it
+   active, dictate one Persian sentence — after the server error the
+   text should still be inserted from the on-device pack, and the log
+   shows `server-fallback outcome=on-device-ok`. Switch back to the
+   Persian on-device profile afterwards.
+5. Real-server test only when Armin provides his own server; never
+   commit its URL or keys.
+
 ## TipVoice 0.1.34 — endpoint/speculative latency (device)
 
 1. Install 0.1.34 over 0.1.33; design unchanged.

@@ -159,7 +159,7 @@ Right-to-left text stays right-to-left. Packs are pinned to a tinyasr commit and
 2. Sideload it, then walk through first-run setup: choose your languages, download a pack, and grant overlay, accessibility and microphone access. On Android 13+ a sideloaded build may need the “restricted settings” toggle for accessibility; onboarding explains this.
 3. Open a text field so a real keyboard — and the droplet — appear. Tap the droplet and speak.
 
-To use a server you run, add or edit a profile, set the engine to **Own server**, and enter its URL. Existing server profiles keep working unchanged.
+To use a server you run, add a profile and pick **Own server** — it starts disabled and inactive, so on-device dictation is untouched until you enter its URL and save/enable it. If your server errors or times out, dictation retries once on the phone with the matching language pack. Existing server profiles keep working unchanged.
 
 F-Droid metadata lives in `fastlane/`; a store listing is not submitted yet. See [docs/FDROID.md](docs/FDROID.md).
 

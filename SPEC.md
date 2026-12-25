@@ -4,7 +4,12 @@ Source: [github.com/PouryaFA81/TipVoice](https://github.com/PouryaFA81/TipVoice)
 
 ## Goal
 An Android app that works like Wispr Flow: dictate into ANY text field in ANY app, get clean punctuated text.
-Speech-to-text and text cleanup run on a server you host, never in the cloud, never on the phone.
+Speech-to-text runs **on the phone** by default (tinyasr, offline, Persian
+first). A server you host is an **optional, off-by-default** profile type
+(0.1.35): audio/text leave the phone only to a server the user explicitly
+configured and enabled, with on-device/raw-text fallback on server error.
+Never in a vendor cloud. (The sections below are the original upstream
+spec; where they say server-only, this paragraph wins.)
 
 ## Why not a Tauri fork of Handy
 Handy is Tauri 2 desktop. Its global shortcuts, tray and auto-paste do not exist on Android, STT is in-process only, and upstream closed the Android tracker (#496) and the remote-STT request (#937). So: **native Kotlin**, reusing Handy's pipeline *design* and prompts (MIT; keep attribution in NOTICE). When it works, post in Handy Discussions to show it; do not send a big PR unasked.

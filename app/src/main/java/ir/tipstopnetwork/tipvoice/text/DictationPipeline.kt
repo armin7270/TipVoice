@@ -142,13 +142,39 @@ class DictationPipeline(
             RoutingPlan.None ->
                 PipelineResult.Error("No profile set up. Download a language pack or add your server in TipVoice settings.")
             is RoutingPlan.Locked -> {
-                val result = transcribe(plan.profile, secretsFor, wavBytes, prompt, plan.profile.languageHint, verbose = false)
+                var result = transcribe(plan.profile, secretsFor, wavBytes, prompt, plan.profile.languageHint, verbose = false)
+                var usedProfile = plan.profile
+                // Optional-server fallback (0.1.35): if the user's own server
+                // errors/times out, retry once on the phone with the matching
+                // on-device profile instead of losing the dictation. Nothing
+                // is sent anywhere else; with no on-device pack the original
+                // server error is reported unchanged.
+                if (result is SttResult.Error && !plan.profile.isOnDevice && onDevice != null) {
+                    val wanted = plan.profile.languageCodes.ifEmpty {
+                        setOf(settings.dictationLanguageMode.stored)
+                    }
+                    val fallbackProfile = settings.profiles
+                        .filter { it.isOnDevice && it.packId.isNotBlank() }
+                        .maxByOrNull { it.languageCodes.intersect(wanted).size }
+                        ?.takeIf { it.languageCodes.intersect(wanted).isNotEmpty() }
+                    if (fallbackProfile != null) {
+                        val retry = transcribe(fallbackProfile, secretsFor, wavBytes, prompt, fallbackProfile.languageHint, verbose = false)
+                        ir.tipstopnetwork.tipvoice.data.LiveLog.add(
+                            "asr",
+                            "server-fallback outcome=${if (retry is SttResult.Success) "on-device-ok" else "on-device-failed"} pack=${fallbackProfile.packId}"
+                        )
+                        if (retry is SttResult.Success) {
+                            result = retry
+                            usedProfile = fallbackProfile
+                        }
+                    }
+                }
                 when (result) {
                     is SttResult.Error -> PipelineResult.Error(result.message)
                     is SttResult.Success -> finish(
                         raw = result.text,
-                        profile = plan.profile,
-                        secrets = secretsFor(plan.profile.id),
+                        profile = usedProfile,
+                        secrets = secretsFor(usedProfile.id),
                         settings = settings,
                         selectedTextForCommand = selectedTextForCommand,
                         appPackage = appPackage,
@@ -212,8 +238,11 @@ class DictationPipeline(
         val isCommand = !selectedTextForCommand.isNullOrBlank()
         val languageOption = Languages.optionFor(profile.languageCodes)
         val language = CleanupRules.detectLanguage(rawText, languageOption)
-        val shouldRunCleanup = isCommand ||
-            (profile.cleanupEnabled && CleanupRules.shouldClean(settings.cleanup, rawText, languageOption))
+        // LLM cleanup/command rewrite is opt-in per profile (0.1.35): a
+        // selection alone never sends text to an LLM server the user did
+        // not explicitly enable for this profile.
+        val shouldRunCleanup = profile.cleanupEnabled &&
+            (isCommand || CleanupRules.shouldClean(settings.cleanup, rawText, languageOption))
         var workingText = rawText
         var fallbackUsed = false
 

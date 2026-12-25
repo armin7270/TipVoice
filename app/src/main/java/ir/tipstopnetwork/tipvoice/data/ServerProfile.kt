@@ -71,24 +71,29 @@ data class ServerProfile(
         )
 
         fun fromPreset(preset: ProfilePreset, name: String? = null): ServerProfile {
+            // 0.1.35 opt-in: a fresh own-server profile starts disabled with no URL;
+            // it can only take over dictation after the user enters a URL and saves.
             return when (preset) {
                 ProfilePreset.TAILSCALE_HTTP -> ServerProfile(
                     name = name ?: "Tailscale",
                     preset = preset,
                     baseUrl = "",
-                    authType = AuthType.BEARER
+                    authType = AuthType.BEARER,
+                    enabled = false
                 )
                 ProfilePreset.LOCAL_NETWORK_HTTP -> ServerProfile(
                     name = name ?: "Local Network",
                     preset = preset,
                     baseUrl = "",
-                    authType = AuthType.BEARER
+                    authType = AuthType.BEARER,
+                    enabled = false
                 )
                 ProfilePreset.PUBLIC_HTTPS -> ServerProfile(
                     name = name ?: "Public HTTPS",
                     preset = preset,
                     baseUrl = "",
-                    authType = AuthType.BEARER
+                    authType = AuthType.BEARER,
+                    enabled = false
                 )
             }
         }
