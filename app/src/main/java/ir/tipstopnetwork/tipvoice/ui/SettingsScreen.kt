@@ -469,6 +469,54 @@ fun SettingsScreen(
                 }
             }
 
+            // Xiaomi/HyperOS keep-alive guidance (0.1.36): MIUI kills the
+            // process and drops the accessibility binding; these three
+            // system switches make that far rarer. Shown on Xiaomi family
+            // devices, and whenever insertion is currently broken.
+            if (ir.tipstopnetwork.tipvoice.service.KeepAliveIntents.isXiaomiFamily() ||
+                a11yHealth != AccessibilityRecovery.Health.CONNECTED
+            ) {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            t("زنده نگه داشتن حباب روی شیائومی", "Keep the bubble alive on Xiaomi"),
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            t(
+                                "شیائومی گاهی TipVoice را می‌بندد و دسترسی‌پذیری قطع می‌شود؛ برای همین حباب روی کیبورد نمی‌آید. این سه کار را یک بار انجام بده:\n" +
+                                    "۱. شروع خودکار (Autostart) TipVoice را روشن کن.\n" +
+                                    "۲. ذخیره باتری TipVoice را روی «بدون محدودیت» بگذار.\n" +
+                                    "۳. در برنامه‌های اخیر، TipVoice را قفل کن تا با پاک‌کردن حافظه بسته نشود.",
+                                "Xiaomi sometimes kills TipVoice and drops accessibility, so the bubble stops appearing on the keyboard. Do these once:\n" +
+                                    "1. Turn on Autostart for TipVoice.\n" +
+                                    "2. Set TipVoice battery saver to No restrictions.\n" +
+                                    "3. Lock TipVoice in Recents so clearing memory does not kill it."
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Hd.colors.textSecondary
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = {
+                                ir.tipstopnetwork.tipvoice.service.KeepAliveIntents
+                                    .openAutostartOrAppSettings(context)
+                            }) {
+                                Text(t("شروع خودکار", "Autostart"))
+                            }
+                            OutlinedButton(onClick = {
+                                ir.tipstopnetwork.tipvoice.service.KeepAliveIntents
+                                    .openBatterySettings(context)
+                            }) {
+                                Text(t("باتری بدون محدودیت", "Battery: no restrictions"))
+                            }
+                        }
+                    }
+                }
+            }
+
             // UI language: Persian default, English optional.
             Card(modifier = Modifier.fillMaxWidth()) {
                 Row(

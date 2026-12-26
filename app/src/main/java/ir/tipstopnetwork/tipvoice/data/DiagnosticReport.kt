@@ -46,6 +46,12 @@ data class DiagnosticInput(
     /** Bind/unbind counts this process (0.1.29 lifecycle evidence). */
     val accessibilityConnects: Int = 0,
     val accessibilityDisconnects: Int = 0,
+    /** Persisted across process restarts (0.1.36): totals + last health. */
+    val accessibilityConnectsTotal: Int = 0,
+    val accessibilityDisconnectsTotal: Int = 0,
+    val accessibilityLastHealth: String = "unknown",
+    val accessibilityLastChangeAtMs: Long = 0L,
+    val accessibilityBrokenSinceMs: Long = 0L,
     val batteryExempt: Boolean,
     val keyboardVisible: Boolean,
     val sensitiveFieldFocused: Boolean,
@@ -147,6 +153,7 @@ object DiagnosticReport {
             appendLine("microphone=${input.microphoneGranted} overlay=${input.overlayGranted} batteryExempt=${input.batteryExempt}")
             appendLine("accessibilityEnabled=${input.accessibilityEnabled} accessibilityServiceConnected=${input.accessibilityConnected}")
             appendLine("accessibilityConnects=${input.accessibilityConnects} accessibilityDisconnects=${input.accessibilityDisconnects}")
+            appendLine("accessibilityHistoryTotal connects=${input.accessibilityConnectsTotal} disconnects=${input.accessibilityDisconnectsTotal} lastHealth=${input.accessibilityLastHealth} lastChangeAtMs=${input.accessibilityLastChangeAtMs} brokenSinceMs=${input.accessibilityBrokenSinceMs}")
             if (input.accessibilityEnabled && !input.accessibilityConnected) {
                 appendLine("accessibilityWarning: enabled in settings but service NOT connected; toggle TipVoice accessibility off/on")
             }

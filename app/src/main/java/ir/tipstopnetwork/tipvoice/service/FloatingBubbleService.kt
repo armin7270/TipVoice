@@ -184,14 +184,44 @@ class FloatingBubbleService : Service() {
         if (bubbleView == null) {
             createBubbleOverlay()
             observeSettingsAndFocus()
+            startHealthWatchdog()
         }
 
         return START_STICKY
     }
 
+    /**
+     * 0.1.36: swipe-away from recents must not silently kill dictation.
+     * If the bubble is still enabled, ask the system to restart us;
+     * MIUI may refuse, in which case a tap-to-start notification remains.
+     */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val bubbleOn = AccessibilityHealthStore.snapshot(this).bubbleEnabledMirror
+        LiveLog.add("bubble", "task removed bubbleEnabled=$bubbleOn")
+        if (bubbleOn) {
+            val restarted = runCatching { start(this); true }.getOrDefault(false)
+            if (!restarted) AccessibilityHealthNotifier.notifyTapToStartBubble(this, "task-removed")
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
+    private var healthWatchdogJob: Job? = null
+
+    /** Polls accessibility health; notifies once (rarely re-notifies) when broken. */
+    private fun startHealthWatchdog() {
+        if (healthWatchdogJob?.isActive == true) return
+        healthWatchdogJob = serviceScope.launch {
+            while (true) {
+                runCatching { AccessibilityHealthWatchdog.tick(this@FloatingBubbleService, "watchdog") }
+                kotlinx.coroutines.delay(HEALTH_TICK_MS)
+            }
+        }
+    }
+
     override fun onDestroy() {
         _isRunning.value = false
         visibilityJob?.cancel()
+        healthWatchdogJob?.cancel()
         stopSessionTimer()
         stopLivePreview()
         if (audioRecorder.isRecording) {
@@ -696,6 +726,7 @@ class FloatingBubbleService : Service() {
                 snap to editableFocused
             }.collect { (snap, editableFocused) ->
                 val settings = snap.settings
+                AccessibilityHealthStore.setBubbleEnabledMirror(this@FloatingBubbleService, settings.bubbleEnabled)
                 val keyboardVisible = snap.keyboardVisible
                 TipVoiceAccessibilityService.protectSensitive = settings.protectSensitiveFields
                 val newName = settings.activeProfile?.name.orEmpty()
@@ -1983,6 +2014,7 @@ class FloatingBubbleService : Service() {
         private const val LIVE_PREVIEW_MAX_CHARS = 180
         const val ACTION_STOP = "ir.tipstopnetwork.tipvoice.action.STOP_BUBBLE"
         const val ACTION_NEXT_PROFILE = "ir.tipstopnetwork.tipvoice.action.NEXT_PROFILE"
+        private const val HEALTH_TICK_MS = 30_000L
 
 
         private val _isRunning = MutableStateFlow(false)
@@ -2009,7 +2041,12 @@ class FloatingBubbleService : Service() {
             if (_isRunning.value) return true
             LiveLog.add("bubble", "auto-start ($reason)")
             return runCatching { start(context); true }
-                .onFailure { LiveLog.add("bubble", "auto-start failed ($reason): ${it.javaClass.simpleName}") }
+                .onFailure {
+                    LiveLog.add("bubble", "auto-start failed ($reason): ${it.javaClass.simpleName}")
+                    if (reason == "boot" || reason == "task-removed") {
+                        AccessibilityHealthNotifier.notifyTapToStartBubble(context, reason)
+                    }
+                }
                 .getOrDefault(false)
         }
 

@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.1.36 (2026-12-27)
+
+Accessibility/bubble hardening for Xiaomi (Armin's witness 2026-12-27:
+the accessibility binding drops again and again on HyperOS — enabled in
+settings but not connected — and then the bubble never appears on the
+keyboard). Android forbids self-enabling accessibility, so this makes the
+failure rare, visible and recoverable instead of silent:
+
+- Health watchdog in the bubble service (30 s tick): enabled-but-not-
+  connected beyond a 90 s grace posts ONE Persian notification whose tap
+  opens accessibility settings; cleared on reconnect, re-notified at most
+  every 6 h. Disabled-in-settings never notifies.
+- Bubble fallback verified: while accessibility is disconnected the bubble
+  stays visible (BubbleVisibility rule), so dictation is still reachable.
+- Boot/update receiver (BOOT_COMPLETED, MY_PACKAGE_REPLACED, QUICKBOOT):
+  restarts the bubble if it was on; when Android/MIUI refuses the FGS
+  start, posts a tap-to-start notification instead. Swipe-away from
+  recents (onTaskRemoved) likewise tries to restart / notify.
+- Xiaomi keep-alive card in Settings (Persian/English): autostart deep
+  link (MIUI security center, fallback app settings), battery
+  no-restrictions, lock in recents.
+- Persisted accessibility history (connect/disconnect totals, last
+  health, broken-since) across process death, included in the diagnostic
+  report; metadata only, no user text.
+
+Manual Persian (default) / Azerbaijani switching and optional own-server
+mode unchanged. Device verification still Armin's (see TESTING.md).
+
 ## 0.1.35 (2026-12-25)
 
 Own-server mode kept and completed as a clean opt-in (Armin reversed a

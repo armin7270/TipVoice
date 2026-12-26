@@ -1,3 +1,25 @@
+## TipVoice 0.1.36 — accessibility/bubble hardening (device)
+
+1. Install 0.1.36 over 0.1.35 (same signing, settings/profiles kept);
+   dictate Persian as usual — unchanged.
+2. Settings: the «زنده نگه داشتن حباب روی شیائومی» card is visible;
+   «شروع خودکار» opens MIUI autostart (or app settings), «باتری بدون
+   محدودیت» opens battery settings. Turn autostart on, battery to
+   no restrictions, lock TipVoice in Recents.
+3. Break it on purpose: turn «درج متن TipVoice» accessibility OFF, wait
+   ~2 minutes with the bubble on — no repair notification (disabled is a
+   user choice); bubble stays visible. Turn it back ON: dictation works.
+4. Simulate the witness: with accessibility ON, force-stop TipVoice from
+   system settings, then open a keyboard in Telegram — bubble should
+   reappear (boot/task restart or tap-to-start notification), or within
+   ~2 minutes ONE Persian repair notification arrives; tapping it opens
+   accessibility settings; toggle off/on restores dictation and the
+   notification clears.
+5. Reboot the phone: bubble returns by itself or via the tap-to-start
+   notification; no repeated notifications.
+6. Copy the diagnostic report: `accessibilityHistoryTotal` line present
+   with totals/lastHealth; no user text anywhere.
+
 ## TipVoice 0.1.35 — optional own-server mode (device)
 
 1. Install 0.1.35 over 0.1.34; dictate Persian as usual — on-device,

@@ -101,6 +101,8 @@ class TipVoiceAccessibilityService : AccessibilityService() {
         }
         val reconnect = connectCount > 0
         connectCount++
+        AccessibilityHealthStore.recordConnect(this)
+        AccessibilityHealthNotifier.clear(this)
         instance = this
         _isConnected.value = true
         LiveLog.add(
@@ -198,6 +200,7 @@ class TipVoiceAccessibilityService : AccessibilityService() {
         _isEditableFocused.value = false
         _focusedPackage.value = null
         disconnectCount++
+        AccessibilityHealthStore.recordDisconnect(this)
         LiveLog.add(
             "a11y",
             "accessibility unbind disconnects=$disconnectCount " +
