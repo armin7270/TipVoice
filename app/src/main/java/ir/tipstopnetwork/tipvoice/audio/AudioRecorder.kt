@@ -5,7 +5,6 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.audiofx.AudioEffect
-import android.media.audiofx.NoiseSuppressor
 import ir.tipstopnetwork.tipvoice.data.LiveLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,9 +16,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * Microphone capture for dictation: mono 16 kHz PCM, optional energy-VAD auto-stop, optional live tap.
  *
- * Only platform noise suppression is attached to the recorder's audio session when the device offers
- * it, and it is always released with the recorder, on every path (manual stop, auto-stop
- * followed by [stopAndGetPcm], start failure, read failure). A read failure mid-recording (microphone
+ * No platform audio effects are attached (0.1.37: the platform NoiseSuppressor on Armin's Xiaomi
+ * crushed an already quiet voice — initialRms 12-13, take peak 0.215, blank decode — while
+ * VOICE_RECOGNITION already carries the platform recognition front-end). A bounded adaptive
+ * gain ([AudioNormalize.AdaptiveGain]) lifts quiet takes before VAD/live/buffer instead.
+ * A read failure mid-recording (microphone
  * taken away, HAL error) is reported through `onError` after cleanup, never swallowed silently, so the
  * caller can reset its UI instead of waiting on a dead recording.
  */
@@ -107,6 +108,7 @@ class AudioRecorder {
 
         audioRecord = recorder
         audioEffects = attachAudioEffects(recorder.audioSessionId)
+        val adaptiveGain = AudioNormalize.AdaptiveGain()
         val detector = if (vadAutoStop) {
             EnergyVad.AutoStopDetector(
                 energyThreshold = tuning.energyThreshold,
@@ -141,6 +143,7 @@ class AudioRecorder {
                     when {
                         readCount > 0 -> {
                             tuning.applyGain(chunk, readCount)
+                            adaptiveGain.process(chunk, readCount)
                             level = chunkLevel(chunk, readCount)
                             synchronized(bufferLock) {
                                 if (pcmSize + readCount > pcmBuffer.size) {
@@ -268,14 +271,13 @@ class AudioRecorder {
             }
         }
 
-        // Noise suppression only. Automatic gain control is deliberately NOT attached: on the
-        // 0.1.2 device log it pumped the room noise floor up (noiseFloor~117 against a 350
-        // threshold), which both fights the adaptive VAD threshold and can push noise blips
-        // over it, resetting the silence endpoint and making the user wait after the sentence.
-        // Echo cancellation is for speakerphone playback, which dictation never does.
-        // VOICE_RECOGNITION already gets the platform's recognition front-end, and the user's
-        // own gain setting (AudioTuning) covers quiet speakers without pumping silence.
-        attach("noiseSuppressor", NoiseSuppressor::isAvailable) { NoiseSuppressor.create(sessionId) }
+        // Nothing attached (0.1.37). NoiseSuppressor crushed Armin's quiet voice on his Xiaomi
+        // (0.1.36 log: effects=noiseSuppressor, initialRms 12-13, peak 0.215, blank-on-speech);
+        // VOICE_RECOGNITION already gets the platform's recognition front-end. Automatic gain
+        // control stays unattached too: on the 0.1.2 log it pumped the room floor up and fought
+        // the adaptive VAD. Echo cancellation is for speakerphone playback, which dictation
+        // never does. Quiet-voice rescue is the bounded software gain in AudioNormalize plus
+        // the user's own gain setting (AudioTuning), neither of which pumps silence.
 
         LiveLog.add(
             "audio",

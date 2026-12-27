@@ -98,9 +98,10 @@ class AudioPipelineTest {
         val detector = EnergyVad.AutoStopDetector(
             energyThreshold = 350.0, trailingSilenceMs = 1_800, minSpeechMs = 300
         )
-        // Quiet room: the base threshold stands.
+        // Quiet room (0.1.37): calibration measures floor ~0 and the bar drops to the
+        // adaptive minimum so quiet speech counts; the hum below re-raises it.
         assertFalse(feed(detector, 1_000, 0))
-        assertEquals(350.0, detector.currentThreshold, 1e-9)
+        assertEquals(60.0, detector.currentThreshold, 1e-9)
 
         // Ambient hum at RMS 200 (below the base threshold) is learned as the noise floor,
         // raising the bar to floor * 2.5 = 500.

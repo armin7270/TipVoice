@@ -49,7 +49,7 @@ class EndpointAuditTest {
     @Test fun quietSentenceTailIsSpeechNotSilence() {
         val detector = EnergyVad.AutoStopDetector(minSpeechMs = 300)
         assertFalse(feed(detector, 800, 2_500))   // speech
-        assertFalse(feed(detector, 1_200, 160))   // quiet tail below threshold: still speech
+        assertFalse(feed(detector, 1_200, 140))   // quiet tail below threshold: still speech
         assertTrue(detector.stats.softTailMs > 0)
         assertFalse(feed(detector, 1_000, 0))     // real silence, but under the endpoint
         assertFalse(feed(detector, 800, 2_500))   // resumes fine

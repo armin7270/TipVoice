@@ -1,5 +1,6 @@
 package ir.tipstopnetwork.tipvoice.text
 
+import ir.tipstopnetwork.tipvoice.audio.AudioNormalize
 import ir.tipstopnetwork.tipvoice.audio.SilenceGuard
 import ir.tipstopnetwork.tipvoice.audio.WavEncoder
 import ir.tipstopnetwork.tipvoice.data.AppSettings
@@ -60,7 +61,8 @@ class DictationPipeline(
             "vad",
             "trim originalMs=${vad.originalMs} trimmedMs=${vad.trimmedMs} " +
                 "leadingTrimMs=${vad.leadingTrimMs} trailingTrimMs=${vad.trailingTrimMs} " +
-                "speechMs=${vad.speechDurationMs}"
+                "speechMs=${vad.speechDurationMs} peak=${"%.3f".format(vad.peak)} " +
+                "rms=${vad.rms.toInt()} vadBar=${vad.effectiveThreshold.toInt()}"
         )
         if (!vad.hasSpeech || SilenceGuard.shouldDropResult(vad.speechDurationMs)) {
             return PipelineResult.NoSpeech
@@ -76,7 +78,17 @@ class DictationPipeline(
         val lockedProfile = (plan as? RoutingPlan.Locked)?.profile
         val lockedPackId = lockedProfile?.takeIf { it.isOnDevice }?.packId
 
-        val wavBytes = WavEncoder.encodePcm16ToWav(vad.trimmedSamples)
+        // Quiet-voice rescue (0.1.37): a low-but-real peak is lifted toward a healthy level
+        // before the final decode (device log peak 0.215 decoded blank). Silence never reaches
+        // here — SilenceGuard already required sustained speech above the adaptive bar.
+        val normalized = AudioNormalize.normalizePeak(vad.trimmedSamples)
+        if (normalized.gain > 1.0) {
+            ir.tipstopnetwork.tipvoice.data.LiveLog.add(
+                "audio",
+                "normalize peak=${"%.3f".format(normalized.peakBefore)} gain=${"%.2f".format(normalized.gain)}"
+            )
+        }
+        val wavBytes = WavEncoder.encodePcm16ToWav(normalized.samples)
         val whole = processTrimmedWav(
             wavBytes = wavBytes,
             speechDurationMs = vad.speechDurationMs,

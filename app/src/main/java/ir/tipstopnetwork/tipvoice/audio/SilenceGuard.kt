@@ -14,6 +14,11 @@ data class VadEvaluation(
     val trimmedSamples: ShortArray,
     /** Lengths for diagnostics (no content): whole take, what the final pass actually decodes. */
     val originalMs: Int = 0,
+    /** Peak (0..1) and RMS of the whole take; levels only, safe to log. */
+    val peak: Double = 0.0,
+    val rms: Double = 0.0,
+    /** Adaptive bar actually used for this take (see [SilenceGuard.evaluate]). */
+    val effectiveThreshold: Double = 0.0,
     val trimmedMs: Int = 0,
     val leadingTrimMs: Int = 0,
     val trailingTrimMs: Int = 0
@@ -39,6 +44,13 @@ object SilenceGuard {
         if (samples.isEmpty()) {
             return VadEvaluation(hasSpeech = false, speechDurationMs = 0, trimmedSamples = ShortArray(0))
         }
+        var peakAbs = 0
+        for (sample in samples) {
+            val a = kotlin.math.abs(sample.toInt())
+            if (a > peakAbs) peakAbs = a
+        }
+        val peak = peakAbs / 32768.0
+        val takeRms = EnergyVad.computeRms(samples)
 
         val frameMs = EnergyVad.DEFAULT_FRAME_MS
         val frameSize = ((sampleRate * frameMs) / 1_000).coerceAtLeast(1)
@@ -55,16 +67,32 @@ object SilenceGuard {
         var runStart = -1
         var runLength = 0
         var sustainedFrames = 0
+        // Adaptive bar (0.1.37): the take's own quiet frames estimate the room (10th-percentile
+        // frame RMS); the bar is clamp(floor * 2.5, 60 scaled by sensitivity, base threshold).
+        // 0.1.36 device log: floor 25-36, quiet speech RMS far under the fixed 350 bar, so the
+        // take was dropped / decoded blank. A steady hum raises its own floor and stays rejected;
+        // pure silence has floor 0 and still finds no speech above the 60 minimum.
+        val frameRms = DoubleArray(totalFrames) { frame ->
+            val start = frame * frameSize
+            EnergyVad.computeRms(samples, start, (samples.size - start).coerceAtMost(frameSize))
+        }
+        val sortedRms = frameRms.sortedArray()
+        val floorEstimate = sortedRms[(sortedRms.size / 10).coerceAtMost(sortedRms.size - 1)]
+        val effectiveThreshold = (floorEstimate * EnergyVad.DEFAULT_NOISE_FACTOR).coerceIn(
+            EnergyVad.AutoStopDetector.MIN_ADAPTIVE_THRESHOLD *
+                (energyThreshold / EnergyVad.DEFAULT_ENERGY_THRESHOLD),
+            energyThreshold
+        )
         // Soft sustained speech (quiet sentence tail) extends trim boundaries at a lower
         // bar than loud speech, aligning trim with the endpoint detector's soft-tail
         // accounting (0.1.8: detector speechMs=2870 vs trim speechMs=1900, trailingTrimMs=5380).
-        val softThreshold = energyThreshold * SOFT_THRESHOLD_FACTOR
+        val softThreshold = effectiveThreshold * SOFT_THRESHOLD_FACTOR
 
         for (frame in 0 until totalFrames) {
             val start = frame * frameSize
             val len = (samples.size - start).coerceAtMost(frameSize)
             val rms = EnergyVad.computeRms(samples, start, len)
-            if (rms >= energyThreshold) {
+            if (rms >= effectiveThreshold) {
                 if (firstSpeechFrame == -1) firstSpeechFrame = frame
                 lastSpeechFrame = frame
                 speechFrames++
@@ -93,7 +121,11 @@ object SilenceGuard {
             return VadEvaluation(
                 hasSpeech = false,
                 speechDurationMs = speechDurationMs,
-                trimmedSamples = ShortArray(0)
+                trimmedSamples = ShortArray(0),
+                originalMs = samples.size * 1_000 / sampleRate.coerceAtLeast(1),
+                peak = peak,
+                rms = takeRms,
+                effectiveThreshold = effectiveThreshold
             )
         }
 
@@ -108,6 +140,9 @@ object SilenceGuard {
             hasSpeech = true,
             speechDurationMs = speechDurationMs,
             trimmedSamples = samples.copyOfRange(startSample, endSample),
+            peak = peak,
+            rms = takeRms,
+            effectiveThreshold = effectiveThreshold,
             originalMs = samplesToMs(samples.size),
             trimmedMs = samplesToMs(endSample - startSample),
             leadingTrimMs = samplesToMs(startSample),

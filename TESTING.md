@@ -1,3 +1,18 @@
+## TipVoice 0.1.37 — quiet-voice rescue (device)
+
+1. Install 0.1.37 over 0.1.36 (same signing, settings/profiles kept).
+2. Same Telegram message field as the 0.1.36 failure, on-device Persian,
+   normal voice: tap the bubble, speak a sentence, pause — text inserts,
+   no «صدایی شنیده نشد» toast.
+3. Same field, deliberately quiet voice (phone at arm's length, soft
+   speech): dictation still inserts; live preview may lag the final text.
+4. Tap the bubble and stay silent ~5 s, then tap again: Persian toast
+   «صدایی شنیده نشد؛ نزدیک‌تر یا بلندتر بگو و میکروفون را چک کن.» and
+   nothing inserted (silence must not hallucinate).
+5. Copy the diagnostic report after steps 2-3: `effects=none`, VAD line
+   threshold well under 350 in a quiet room, trim line shows peak/rms/
+   vadBar, `normalize` line present when the take was quiet; no user text.
+
 ## TipVoice 0.1.36 — accessibility/bubble hardening (device)
 
 1. Install 0.1.36 over 0.1.35 (same signing, settings/profiles kept);

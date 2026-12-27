@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.1.37 (2026-12-27)
+
+Quiet-voice rescue (Armin's 0.1.36 device log, on-device Persian: noise
+floor 25-36 and initialRms 12-13, but the VAD bar stayed at the fixed 350,
+so his speech counted as silence — speechMs 70-90 over whole takes, take
+peak 0.215, blank-on-speech decode, English "No speech detected" toast):
+
+- Adaptive VAD bar: the first 600 ms of below-base audio measures the room
+  (25th-percentile frame RMS); the bar becomes
+  clamp(floor * 2.5, 60 scaled by sensitivity, base * 2) instead of
+  max(350, floor * 2.5). Quiet room + quiet speech (RMS 70-200) now counts
+  as speech and endpoints normally; steady hum still raises its own bar;
+  pure silence/room tone still NoSpeech. Floor learning only from frames
+  below the effective bar, so quiet speech never poisons it.
+- SilenceGuard uses the same idea on the finished take (10th-percentile
+  frame RMS) instead of the fixed 350, and reports peak/RMS/bar for logs.
+- Capture: platform NoiseSuppressor no longer attached — on Armin's Xiaomi
+  it crushed an already quiet voice while VOICE_RECOGNITION already carries
+  the recognition front-end. Bounded software gain instead: slow-rise /
+  instant-release adaptive gain (cap 3x) in the recorder before
+  VAD/live/buffer, plus peak normalization of the trimmed take toward 0.7
+  (cap 4x, soft-clipped) before the final decode. Silence is never
+  amplified: normalization runs only after sustained speech was required.
+- No-speech toast is Persian now and tells him what to do:
+  «صدایی شنیده نشد؛ نزدیک‌تر یا بلندتر بگو و میکروفون را چک کن.»
+
+Server mode stays optional/off by default, manual Persian/Azerbaijani
+unchanged, 0.1.36 accessibility hardening untouched. Device verification
+still Armin's (see TESTING.md).
+
 ## 0.1.36 (2026-12-27)
 
 Accessibility/bubble hardening for Xiaomi (Armin's witness 2026-12-27:

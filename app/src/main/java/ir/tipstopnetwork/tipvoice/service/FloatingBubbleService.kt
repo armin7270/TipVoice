@@ -1094,7 +1094,7 @@ class FloatingBubbleService : Service() {
                 finishingEngine?.cancelLive()
                 dismissStatusCard()
                 setBubbleState(BubbleState.IDLE)
-                showToast("No speech detected")
+                showToast("صدایی شنیده نشد؛ نزدیک‌تر یا بلندتر بگو و میکروفون را چک کن.")
                 return@launch
             }
 
@@ -1134,7 +1134,7 @@ class FloatingBubbleService : Service() {
             when (result) {
                 is PipelineResult.NoSpeech -> {
                     dismissStatusCard()
-                    showToast("No speech detected")
+                    showToast("صدایی شنیده نشد؛ نزدیک‌تر یا بلندتر بگو و میکروفون را چک کن.")
                 }
 
                 is PipelineResult.Error -> {

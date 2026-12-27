@@ -9,10 +9,12 @@ import kotlin.math.sqrt
  * internally): it decides when a recording may auto-stop and how much silence may be trimmed, never what
  * was said. Three ideas keep it from cutting people off or from never stopping in a noisy room:
  *
- * - **Adaptive threshold.** While the input is silence, an exponential moving average tracks the ambient
- *   noise floor; speech must then clear `max(baseThreshold, noiseFloor * noiseFactor)`. A fan or street
- *   hum that sits under the fixed base threshold therefore raises the bar instead of repeatedly resetting
- *   the endpoint timer, while a quiet room keeps the plain base threshold.
+ * - **Adaptive threshold.** The first [AutoStopDetector.CALIBRATION_MS] of below-base audio estimates
+ *   the ambient noise floor (25th-percentile frame RMS, so speech dips do not poison it); speech must
+ *   then clear `clamp(noiseFloor * noiseFactor, minimum, baseThreshold * 2)`. A fan or street hum
+ *   therefore raises the bar instead of repeatedly resetting the endpoint timer, while a quiet room
+ *   *lowers* it far below the fixed base — 0.1.36 device log: floor 25-36 but threshold stuck at 350,
+ *   so Armin's quiet speech counted as silence and the take ended as NoSpeech.
  * - **Hangover.** For [AutoStopDetector.hangoverMs] after the last above-threshold frame the detector
  *   still reports "in speech", bridging the short energy dips inside a word/sentence (a soft word ending,
  *   a breath) so they are not treated as the end of the utterance. The hangover window is *inside* the
@@ -176,9 +178,11 @@ object EnergyVad {
      * Chunks are analysed in [DEFAULT_FRAME_MS] frames regardless of the chunk size the recorder delivers.
      * Not thread-safe; drive it from the recording thread.
      *
-     * @param energyThreshold base RMS threshold (from the user's sensitivity setting); the effective
-     *   threshold is `max(energyThreshold, noiseFloor * noiseFactor)`, capped at
-     *   `energyThreshold * MAX_THRESHOLD_MULTIPLE` so a contaminated floor can never lock speech out.
+     * @param energyThreshold base RMS threshold (from the user's sensitivity setting); during the
+     *   opening calibration it is the threshold, afterwards the effective threshold is
+     *   `clamp(noiseFloor * noiseFactor, MIN_ADAPTIVE_THRESHOLD scaled by sensitivity,
+     *   energyThreshold * MAX_THRESHOLD_MULTIPLE)` so a quiet room lowers the bar for quiet speech
+     *   and a contaminated floor can never lock speech out.
      * @param noiseEmaAlpha per-frame weight of the newest silence frame in the noise-floor average.
      */
     class AutoStopDetector(
@@ -227,6 +231,8 @@ object EnergyVad {
         private var everConfirmedSpeech = false
         private var pendingSoftSamples = 0L
         private var softTailSamples = 0L
+        private var calibrated = false
+        private val calibrationRms = ArrayList<Double>()
 
         /**
          * Ambient noise floor (RMS). Seeded healthy every session and learned only from genuinely
@@ -237,10 +243,20 @@ object EnergyVad {
         var noiseFloor: Double = SEED_NOISE_FLOOR
             private set
 
-        /** Effective RMS threshold right now: `max(base, noiseFloor * noiseFactor)`, capped. */
+        /**
+         * Effective RMS threshold right now. During calibration the plain base threshold stands
+         * (a loud start confirms speech immediately); afterwards the measured floor decides,
+         * clamped so quiet speech in a quiet room clears it and noise cannot raise it without bound.
+         */
         val currentThreshold: Double
-            get() = maxOf(energyThreshold, noiseFloor * noiseFactor)
-                .coerceAtMost(energyThreshold * MAX_THRESHOLD_MULTIPLE)
+            get() = if (!calibrated) {
+                energyThreshold
+            } else {
+                (noiseFloor * noiseFactor).coerceIn(
+                    MIN_ADAPTIVE_THRESHOLD * (energyThreshold / DEFAULT_ENERGY_THRESHOLD),
+                    energyThreshold * MAX_THRESHOLD_MULTIPLE
+                )
+            }
 
         /** Above-threshold speech heard so far (hangover frames are not counted as speech). */
         val speechMs: Long get() = samplesToMs(speechSamples)
@@ -315,6 +331,10 @@ object EnergyVad {
             totalSamples += frameLength
             lastRms = rms
             if (initialRms < 0) initialRms = rms
+            if (!calibrated && !everConfirmedSpeech && rms < energyThreshold) {
+                calibrationRms.add(rms)
+                if (calibrationRms.size * DEFAULT_FRAME_MS >= CALIBRATION_MS) finishCalibration()
+            }
             if (currentThreshold > thresholdPeak) thresholdPeak = currentThreshold
             if (rms >= currentThreshold) {
                 // After speech has started and a silence run is under way, an isolated loud blip
@@ -387,6 +407,12 @@ object EnergyVad {
             if (!everConfirmedSpeech) {
                 everConfirmedSpeech = true
                 firstSpeechAtMs = samplesToMs((totalSamples - samples).coerceAtLeast(0))
+                // Loud speech before calibration finished: keep the healthy seed floor and let
+                // the bar drop to seed * factor, so a quieter following phrase still counts.
+                if (!calibrated) {
+                    calibrated = true
+                    calibrationRms.clear()
+                }
             }
             speechSamples += samples
             // Speech returned: any EOU hint from the previous pause is stale.
@@ -439,8 +465,12 @@ object EnergyVad {
          * rises again this session (downward-only, very slow).
          */
         private fun learnNoiseFloor() {
+            if (!calibrated) return
             if (samplesToMs(totalSamples) <= TRANSIENT_IGNORE_MS) return
-            if (lastRms >= energyThreshold) return
+            // Only frames below the *effective* bar teach: quiet speech above it must never
+            // raise the floor against itself (the old below-base rule would do exactly that
+            // now that the bar can sit far below the base threshold).
+            if (lastRms >= currentThreshold) return
             val alpha = when {
                 everConfirmedSpeech -> if (lastRms < noiseFloor) POST_SPEECH_ALPHA else return
                 lastRms > noiseFloor -> noiseEmaAlpha.coerceIn(0.0, 1.0)
@@ -449,6 +479,17 @@ object EnergyVad {
             noiseFloor = (noiseFloor + alpha * (lastRms - noiseFloor))
                 .coerceIn(0.0, energyThreshold * MAX_FLOOR_FRACTION)
             if (noiseFloor > noiseFloorPeak) noiseFloorPeak = noiseFloor
+        }
+
+        /** Floor = 25th-percentile calibration RMS: steady hum teaches its level, speech dips teach the room. */
+        private fun finishCalibration() {
+            calibrated = true
+            if (calibrationRms.isEmpty()) return
+            val sorted = calibrationRms.sorted()
+            val p25 = sorted[(sorted.size / 4).coerceAtMost(sorted.size - 1)]
+            noiseFloor = p25.coerceIn(0.0, energyThreshold * MAX_FLOOR_FRACTION)
+            if (noiseFloor > noiseFloorPeak) noiseFloorPeak = noiseFloor
+            calibrationRms.clear()
         }
 
         fun reset() {
@@ -473,6 +514,8 @@ object EnergyVad {
             everConfirmedSpeech = false
             pendingSoftSamples = 0
             softTailSamples = 0
+            calibrated = false
+            calibrationRms.clear()
             endpointReason = EndpointReason.NONE
             endpointHint = null
             lastRequiredSilenceMs = trailingSilenceMs
