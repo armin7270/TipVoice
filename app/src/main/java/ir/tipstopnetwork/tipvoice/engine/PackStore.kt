@@ -68,6 +68,7 @@ class PackStore(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val catalog: List<ModelPack> = ModelPacks.all,
     private val vad: VadModel = ModelPacks.vad,
+    private val lid: LidModel = ModelPacks.lid,
     /** Where a model file can be downloaded from, fastest first. Tests point this at local servers. */
     private val sourcesFor: (String) -> List<DownloadSource> = ModelPacks::sourcesFor,
     /** A source slower than this (bytes/second, sustained) is abandoned for the next one. */
@@ -81,11 +82,65 @@ class PackStore(
 
     fun packFile(pack: ModelPack) = File(dir, "${pack.id}.tzf")
     val vadFile: File get() = File(dir, "silero_vad.onnx")
+    /** The tinylid language-identification model (0.1.38), next to the packs. */
+    val lidFile: File get() = File(dir, "tinylid.bin")
     private fun marker(name: String) = File(dir, "$name.sha256")
     private fun partFile(target: File) = File(dir, "${target.name}.gz.part")
 
     fun isInstalled(pack: ModelPack): Boolean = installed(packFile(pack), pack.sha256) && vadInstalled()
     private fun vadInstalled() = installed(vadFile, vad.sha256)
+
+    /** True when tinylid and the VAD it hears speech through are both downloaded. */
+    fun lidInstalled(): Boolean = installed(lidFile, lid.sha256) && vadInstalled()
+
+    private val _lidStatus = MutableStateFlow(
+        if (lidInstalled()) PackStatus.Installed else PackStatus.NotInstalled
+    )
+    val lidStatus: StateFlow<PackStatus> = _lidStatus.asStateFlow()
+    private var lidJob: Job? = null
+
+    /**
+     * Downloads tinylid (and the VAD if missing) for automatic fa/az detection.
+     * Called only when the user turns that toggle on; progress lands in [lidStatus].
+     */
+    fun downloadLid(): Job? {
+        if (lidInstalled()) { _lidStatus.value = PackStatus.Installed; return null }
+        lidJob?.takeIf { it.isActive }?.let { return it }
+        val job = scope.launch {
+            try {
+                installLid()
+                _lidStatus.value = PackStatus.Installed
+            } catch (e: CancellationException) {
+                _lidStatus.value = PackStatus.NotInstalled
+                throw e
+            } catch (e: ChecksumMismatchException) {
+                _lidStatus.value = PackStatus.Failed("The download was corrupted (checksum mismatch). Try again.")
+            } catch (e: Exception) {
+                _lidStatus.value = PackStatus.Failed(e.message ?: "Download failed.")
+            } finally {
+                lidJob = null
+            }
+        }
+        lidJob = job
+        return job
+    }
+
+    /** Downloads and installs tinylid synchronously (suspends). Visible for tests. */
+    suspend fun installLid() = withContext(Dispatchers.IO) {
+        dir.mkdirs()
+        val total = lid.downloadBytes + if (vadInstalled()) 0 else vad.downloadBytes
+        var base = 0L
+        _lidStatus.value = PackStatus.Downloading(0, total)
+        if (!vadInstalled()) {
+            fetch(VAD_FILE, vad.sha256, vad.downloadBytes, vadFile) { done, source, speed ->
+                _lidStatus.value = PackStatus.Downloading(done, total, source.id, source.labelFa, source.labelEn, speed)
+            }
+            base = vad.downloadBytes
+        }
+        fetch(LID_FILE, lid.sha256, lid.downloadBytes, lidFile) { done, source, speed ->
+            _lidStatus.value = PackStatus.Downloading(base + done, total, source.id, source.labelFa, source.labelEn, speed)
+        }
+    }
     private fun installed(file: File, sha: String) =
         file.isFile && marker(file.name).let { it.isFile && it.readText().trim() == sha }
 
@@ -150,7 +205,7 @@ class PackStore(
         packFile(pack).delete()
         marker(packFile(pack).name).delete()
         partFile(packFile(pack)).delete()
-        if (catalog.none { isInstalled(it) }) {
+        if (catalog.none { isInstalled(it) } && !installed(lidFile, lid.sha256)) {
             vadFile.delete()
             marker(vadFile.name).delete()
             partFile(vadFile).delete()
@@ -314,6 +369,7 @@ class PackStore(
 
     companion object {
         const val VAD_FILE = "silero_vad.onnx.gz"
+        const val LID_FILE = "tinylid.bin.gz"
         /** Below this sustained speed a source is abandoned for the next one (~48 KiB/s). */
         const val SLOW_BYTES_PER_SECOND = 48L * 1024
         const val SLOW_GRACE_MS = 8_000L

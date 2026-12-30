@@ -18,8 +18,9 @@ enum class LanguageOption(val code: String, val label: String) {
 }
 
 /**
- * Manual dictation language only (0.1.25): Persian (default) or Azerbaijani.
- * The removed automatic fa/az mode migrates to Persian, never to a guess.
+ * Manual dictation language: Persian (default) or Azerbaijani. The old automatic mode
+ * removed in 0.1.25 still migrates to Persian; the new opt-in tinylid detection (0.1.38)
+ * is a separate toggle ([AppSettings.autoDetectLanguage]), off by default.
  */
 enum class DictationLanguageMode(val stored: String) {
     PERSIAN("fa"), AZERBAIJANI("az");
@@ -52,6 +53,12 @@ data class AppSettings(
     val vadAutoStopEnabled: Boolean = true,
     /** Manual language lock: Persian by default, Azerbaijani only when chosen. */
     val dictationLanguageMode: DictationLanguageMode = DictationLanguageMode.PERSIAN,
+    /**
+     * Opt-in automatic Persian/Azerbaijani detection with tinylid (0.1.38). Default OFF:
+     * manual selection stays exactly as before. When ON, an on-device dictation may be
+     * rerouted per-take (manual setting unchanged); server profiles are never rerouted.
+     */
+    val autoDetectLanguage: Boolean = false,
     /** Adaptive endpoint: tinyasr EOU may end a complete sentence before the maximum silence wait. */
     val adaptiveEndpointEnabled: Boolean = true,
     /** Trailing silence (ms) before auto-stop/insert; see EnergyVad.DEFAULT_TRAILING_SILENCE_MS. */

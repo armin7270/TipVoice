@@ -2,9 +2,10 @@
 package ir.tipstopnetwork.tipvoice.data
 
 /**
- * Manual routing only (0.1.25): the active profile the user chose handles the
- * dictation. There is no language detection and no multi-profile/dual-pack
- * decode, so Persian and Azerbaijani can never be mixed by a guess.
+ * Manual routing: the active profile the user chose handles the dictation.
+ * The opt-in tinylid fa/az detection (0.1.38) reroutes a single dictation in
+ * DictationPipeline before this plan is used; it never changes the active
+ * profile and there is still no dual-pack decode.
  */
 object ProfileRouting {
 

@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.1.38 (2026-12-30)
+
+Automatic Persian/Azerbaijani detection with tinylid (Armin asked 2026-12-30
+for Telegram/tinyasr's automatic language detection; manual switching stays,
+Persian stays the default):
+
+- New opt-in toggle «تشخیص خودکار زبان» in Settings, OFF by default. Turning
+  it on downloads the tinylid model (~3.9 MB, SHA-256 pinned like the packs)
+  into app-private storage. Detection runs on the phone, offline; no audio
+  or text leaves the device.
+- When ON and dictating on-device, tinylid judges the finished trimmed take
+  restricted to exactly {fa, az} before the final decode. It reroutes only
+  that dictation to the other language's pack when confident (p >= 0.65
+  among the two) and the take has at least ~1.2 s of speech; short, mixed
+  or uncertain takes, a missing pack, and server profiles all stay with the
+  manual language. The manual setting/active profile never change, and
+  Azerbaijani output is still Perso-Arabic script. The live preview stays
+  in the manual language. Detected language/probability/decision are logged
+  (metadata only) in the live log and diagnostic report.
+- Engine re-vendored: tinyasr c2e03f2, library v10 (Apache-2.0 now). v10
+  recognizes in exactly one language per session/file — no list, no
+  guessing — so every decode now resolves one model code (tinylid among a
+  multi-language profile's candidates when downloaded, else Persian, then
+  Azerbaijani, then pack order). All 12 packs and the Silero VAD are
+  byte-identical to the previous pin (same git blob ids at both commits),
+  so no pack re-download and the Drive mirrors stay valid. The word-logp
+  patch was re-applied and regenerated for v10.
+
+Server mode stays optional/off by default; accessibility stays
+insertion-only. Device verification is Armin's (see TESTING.md).
+
 ## 0.1.37 (2026-12-27)
 
 Quiet-voice rescue (Armin's 0.1.36 device log, on-device Persian: noise

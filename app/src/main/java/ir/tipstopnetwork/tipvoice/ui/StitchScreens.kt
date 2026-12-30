@@ -377,6 +377,7 @@ fun DiagnosticsStitchScreen(
                 androidSdk = Build.VERSION.SDK_INT,
                 uiLanguage = settings.uiLanguage,
                 dictationLanguageMode = settings.dictationLanguageMode.stored,
+                autoDetectLanguage = settings.autoDetectLanguage,
                 profileName = active?.name.orEmpty(),
                 engine = active?.engine?.name ?: "none",
                 packId = active?.packId.orEmpty(),

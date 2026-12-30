@@ -29,8 +29,12 @@ class TinyAsrHostSmokeTest {
         try {
             val langs = TinyAsrNative.nativeLanguages(handle).toList()
             assertTrue(langs.isNotEmpty())
+            // tinyasr v10: exactly one language; the CI clip is English.
             val (lang, text) = AsrText.parse(
-                TinyAsrNative.nativeTranscribe(handle, AsrText.wavToFloats(File(wav).readBytes()), null, 0)
+                TinyAsrNative.nativeTranscribe(
+                    handle, AsrText.wavToFloats(File(wav).readBytes()),
+                    if ("en" in langs) "en" else langs.first(), 0
+                )
             )
             println("tinyasr ${pack.name} $langs -> [$lang] $text")
             assertTrue(lang in langs)
@@ -85,10 +89,10 @@ class TinyAsrHostSmokeTest {
         try {
             val pcm = AsrText.wavToFloats(File(wav).readBytes())
             val wholeStarted = System.nanoTime()
-            val whole = AsrText.parseScored(TinyAsrNative.nativeTranscribe(handle, pcm, null, 5))
+            val whole = AsrText.parseScored(TinyAsrNative.nativeTranscribe(handle, pcm, "en", 5))
             val wholeMs = (System.nanoTime() - wholeStarted) / 1_000_000
 
-            val session = TinyAsrNative.nativeSessionNew(handle, null, null, 4, true)
+            val session = TinyAsrNative.nativeSessionNew(handle, "en", 4, true)
             assertTrue("live session must start", session != 0L)
             val preview = ir.tipstopnetwork.tipvoice.engine.LivePreview()
             try {
@@ -163,7 +167,7 @@ class TinyAsrHostSmokeTest {
                 }
             }
             val engine = ir.tipstopnetwork.tipvoice.files.SegmentEngine { piece, _ ->
-                val (_, text) = AsrText.parse(TinyAsrNative.nativeTranscribe(handle, AsrText.wavToFloats(piece), null, 0))
+                val (_, text) = AsrText.parse(TinyAsrNative.nativeTranscribe(handle, AsrText.wavToFloats(piece), "en", 0))
                 ir.tipstopnetwork.tipvoice.network.SttResult.Success(text, 0)
             }
             val started = System.nanoTime()
@@ -184,6 +188,39 @@ class TinyAsrHostSmokeTest {
         } finally {
             TinyAsrNative.nativeFree(handle)
             dir.deleteRecursively()
+        }
+    }
+
+    /**
+     * tinylid (0.1.38) loads through the real JNI bridge and answers restricted to
+     * fa/az. The CI clip is English — speech in neither candidate — so only the shape
+     * is asserted (a candidate code with p in [0,1], or null); fa/az accuracy is
+     * Armin's device test with his own voice.
+     */
+    @Test
+    fun tinylidDetectsRestrictedToFaAz() {
+        val models = System.getProperty("tipvoice.asr.models").orEmpty()
+        val wav = System.getProperty("tipvoice.asr.wav").orEmpty()
+        val lid = File(models, "tinylid.bin")
+        assumeTrue(models.isNotEmpty() && wav.isNotEmpty() && lid.isFile)
+        assertNull(TinyAsrNative.loadError)
+        val handle = TinyAsrNative.nativeLidLoad(lid.path, File(models, "silero_vad.onnx").path)
+        assertTrue("tinylid must load", handle != 0L)
+        try {
+            val raw = TinyAsrNative.nativeLidDetect(
+                handle, AsrText.wavToFloats(File(wav).readBytes()), "fa,az"
+            )
+            println("tinylid fa,az on CI clip -> $raw")
+            if (raw != null) {
+                val parts = raw.trim().split(" ")
+                assertTrue(parts[0] in listOf("fa", "az"))
+                val p = parts[1].toFloat()
+                assertTrue(p in 0f..1f)
+            }
+            // Silence: no speech, no verdict.
+            assertNull(TinyAsrNative.nativeLidDetect(handle, FloatArray(16_000 * 2), "fa,az"))
+        } finally {
+            TinyAsrNative.nativeLidFree(handle)
         }
     }
 }

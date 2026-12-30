@@ -106,6 +106,7 @@ class SettingsRepository(
                     "az" -> DictationLanguageMode.AZERBAIJANI
                     else -> DictationLanguageMode.PERSIAN
                 },
+            autoDetectLanguage = prefs[KEY_AUTO_DETECT_LANGUAGE] ?: false,
             adaptiveEndpointEnabled = prefs[KEY_ADAPTIVE_ENDPOINT] ?: true,
             trailingSilenceMs = ir.tipstopnetwork.tipvoice.audio.EnergyVad.resolveTrailingSilenceMs(
                 storedMs = prefs[KEY_TRAILING_SILENCE_MS],
@@ -264,6 +265,11 @@ class SettingsRepository(
     /** Manual dictation language only (0.1.25): Persian or Azerbaijani. */
     suspend fun setDictationLanguageMode(mode: DictationLanguageMode): ServerProfile? =
         setDictationLanguage(mode.stored)
+
+    /** Opt-in tinylid automatic fa/az detection (0.1.38); manual language untouched. */
+    suspend fun setAutoDetectLanguage(enabled: Boolean) {
+        appContext.dataStore.edit { it[KEY_AUTO_DETECT_LANGUAGE] = enabled }
+    }
 
     suspend fun setAdaptiveEndpointEnabled(enabled: Boolean) {
         appContext.dataStore.edit { it[KEY_ADAPTIVE_ENDPOINT] = enabled }
@@ -649,6 +655,7 @@ class SettingsRepository(
         private val KEY_VAD_AUTO_STOP = booleanPreferencesKey("vad_auto_stop")
         private val KEY_DICTATION_MODE = stringPreferencesKey("dictation_language_mode")
         private val KEY_ADAPTIVE_ENDPOINT = booleanPreferencesKey("adaptive_endpoint")
+        private val KEY_AUTO_DETECT_LANGUAGE = booleanPreferencesKey("auto_detect_language")
         private val KEY_TRAILING_SILENCE_MS = intPreferencesKey("trailing_silence_ms")
         private val KEY_TRAILING_SILENCE_DEFAULT_MIGRATED =
             booleanPreferencesKey("trailing_silence_default_migrated_v2")

@@ -30,14 +30,29 @@ data class VadModel(val downloadBytes: Long, val installedBytes: Long, val sha25
     val sources: List<DownloadSource> get() = ModelPacks.sourcesFor("silero_vad.onnx.gz")
 }
 
+/**
+ * The tinylid spoken-language-identification model (Apache-2.0, shipped in the tinyasr
+ * repository), used only for the opt-in automatic Persian/Azerbaijani choice (0.1.38).
+ * Downloaded when the user turns that toggle on, SHA-256 checked like every pack.
+ */
+data class LidModel(val downloadBytes: Long, val installedBytes: Long, val sha256: String) {
+    val url: String get() = ModelPacks.urlFor("tinylid.bin.gz")
+    val sources: List<DownloadSource> get() = ModelPacks.sourcesFor("tinylid.bin.gz")
+}
+
 /** One place a model file can be downloaded from. Every source serves the identical pinned file. */
 data class DownloadSource(val id: String, val labelFa: String, val labelEn: String, val url: String)
 
 object ModelPacks {
     /** tinyasr commit the native library in native/tinyasr and these model files come from. Bump both together. */
-    const val SOURCE_COMMIT = "fd5849b95a9bc7512f0c834158451aae219191fe"
-    /** tinyasr_version() the vendored library reports. */
-    const val LIBRARY_VERSION = 8
+    const val SOURCE_COMMIT = "c2e03f26442ab2e4b9e14c3919a85eede2f86d84"
+    /**
+     * tinyasr_version() the vendored library reports. Version 10 recognizes in exactly
+     * one language per session/file (no list, no guessing); tinylid picks it beforehand.
+     * Every pack and the VAD are byte-identical to the previous pin (same git blob ids at
+     * both commits, verified 2026-12-30), so their sizes/SHA-256/mirrors carry over.
+     */
+    const val LIBRARY_VERSION = 10
 
     fun urlFor(file: String) = "https://raw.githubusercontent.com/dkaraush/tinyasr/$SOURCE_COMMIT/models/$file"
 
@@ -51,6 +66,7 @@ object ModelPacks {
         "tr-az.tzf.gz" to "1CuvuJcHfYNuI0pL6LhoZn5cu9FTWcjM-",
         "en-fa.tzf.gz" to "1rfvU-pfTCtkx-feVdRKJ72xeBhPWIYni",
         "silero_vad.onnx.gz" to "1uwU5uCKMd3mfajSJwgInYoT2OzqNenha",
+        "tinylid.bin.gz" to "1u6Sv7sfCYlfo9K5Ap2h-5PuPTQ1PeaaQ",
     )
 
     fun sourcesFor(file: String): List<DownloadSource> {
@@ -64,6 +80,9 @@ object ModelPacks {
     }
 
     val vad = VadModel(1_936_861, 2_204_103, "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13")
+
+    /** tinylid.bin.gz at SOURCE_COMMIT (downloaded and hashed 2026-12-30). */
+    val lid = LidModel(3_878_012, 4_443_098, "3c5a84e8ef21c8245f07a9fe1f3ea2c0bf1366b2a2db7ecc26668d491ecf8e79")
 
     private fun l(code: String, model: String = code) = PackLanguage(code, model)
 
@@ -133,6 +152,29 @@ object ModelPacks {
             }
         }
         return result
+    }
+
+    /**
+     * The one model language code a recognition runs in (tinyasr v10 takes exactly one).
+     * [requested] app codes are intersected with the pack; empty means the whole pack.
+     * Several candidates: Persian first, then Azerbaijani (this app's defaults), then the
+     * pack's own order with English last — deterministic, never a guess at decode time.
+     * Callers with tinylid available detect among the candidates before falling back here.
+     */
+    fun singleModelCode(pack: ModelPack, requested: Set<String>): String {
+        val candidates = pack.languages.filter { requested.isEmpty() || it.code in requested }
+            .ifEmpty { pack.languages }
+        if (candidates.size == 1) return candidates[0].modelCode
+        for (preferred in listOf("fa", "az")) {
+            candidates.firstOrNull { it.code == preferred }?.let { return it.modelCode }
+        }
+        return (candidates.firstOrNull { it.code != "en" } ?: candidates[0]).modelCode
+    }
+
+    /** Candidate model codes for tinylid when several languages are in play; empty when one. */
+    fun candidateModelCodes(pack: ModelPack, requested: Set<String>): List<String> {
+        val candidates = pack.languages.filter { requested.isEmpty() || it.code in requested }
+        return if (candidates.size > 1) candidates.map { it.modelCode } else emptyList()
     }
 
     fun formatMb(bytes: Long): String = "%.0f MB".format(bytes / 1_000_000.0)

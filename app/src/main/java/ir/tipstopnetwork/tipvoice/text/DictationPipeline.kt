@@ -17,6 +17,8 @@ import ir.tipstopnetwork.tipvoice.network.CleanupClient
 import ir.tipstopnetwork.tipvoice.network.SttClient
 import ir.tipstopnetwork.tipvoice.network.SttResult
 import ir.tipstopnetwork.tipvoice.network.SttTranscribeRequest
+import ir.tipstopnetwork.tipvoice.engine.AutoLanguageDecision
+import ir.tipstopnetwork.tipvoice.engine.LanguageDetector
 import ir.tipstopnetwork.tipvoice.engine.LiveFinalTranscript
 import ir.tipstopnetwork.tipvoice.engine.OnDeviceTranscriber
 import ir.tipstopnetwork.tipvoice.network.SttTranscriber
@@ -40,7 +42,9 @@ class DictationPipeline(
     private val sttClient: SttTranscriber = SttClient(),
     private val cleanupClient: CleanupClient = CleanupClient(),
     /** Runs profiles whose engine is "On this phone". Null where no on-device engine exists (some tests). */
-    private val onDevice: OnDeviceTranscriber? = null
+    private val onDevice: OnDeviceTranscriber? = null,
+    /** tinylid detection for the opt-in automatic fa/az choice (0.1.38). Null: always manual. */
+    private val languageDetector: LanguageDetector? = null
 ) {
     suspend fun processPcm(
         pcmSamples: ShortArray,
@@ -89,10 +93,17 @@ class DictationPipeline(
             )
         }
         val wavBytes = WavEncoder.encodePcm16ToWav(normalized.samples)
+        // Automatic fa/az (0.1.38, opt-in): tinylid judges the finished, trimmed take
+        // before the final decode — the safest point (the live preview stays in the
+        // manual language). A confident verdict for the other language reroutes only
+        // this dictation to that language's dedicated profile; the manual setting and
+        // the active profile never change. Server profiles are never rerouted.
+        val autoProfile = autoLanguageProfile(settings, lockedProfile, normalized.samples, vad.speechDurationMs)
         val whole = processTrimmedWav(
             wavBytes = wavBytes,
             speechDurationMs = vad.speechDurationMs,
             settings = settings,
+            profileOverride = autoProfile,
             selectedTextForCommand = selectedTextForCommand,
             appPackage = appPackage,
             secretsFor = secretsFor
@@ -108,7 +119,10 @@ class DictationPipeline(
         } else {
             liveFinal ?: liveFinalProvider?.invoke()
         }
-        if (FinalPassChoice.decide(resolvedLiveFinal, lockedPackId, vad.originalMs.toLong(), wholeOutcome) ==
+        // The live session previewed in the manual language; when automatic detection
+        // rerouted this take, its text is the wrong language and never a fallback.
+        if (autoProfile == null &&
+            FinalPassChoice.decide(resolvedLiveFinal, lockedPackId, vad.originalMs.toLong(), wholeOutcome) ==
             FinalPassChoice.Decision.USE_LIVE_FINAL && resolvedLiveFinal != null && lockedProfile != null
         ) {
             ir.tipstopnetwork.tipvoice.data.LiveLog.add(
@@ -143,14 +157,17 @@ class DictationPipeline(
         settings: AppSettings,
         selectedTextForCommand: String? = null,
         appPackage: String? = null,
-        secretsFor: (String) -> ProfileSecrets = { settings.activeSecrets }
+        secretsFor: (String) -> ProfileSecrets = { settings.activeSecrets },
+        /** Per-dictation profile from automatic fa/az detection; null: the manual plan. */
+        profileOverride: ServerProfile? = null
     ): PipelineResult {
         if (SilenceGuard.shouldDropResult(speechDurationMs)) {
             return PipelineResult.NoSpeech
         }
 
         val prompt = DictionarySnippetProcessor.buildSttPrompt(settings.dictionaryTerms)
-        return when (val plan = ProfileRouting.plan(settings)) {
+        val effectivePlan = profileOverride?.let { RoutingPlan.Locked(it) } ?: ProfileRouting.plan(settings)
+        return when (val plan = effectivePlan) {
             RoutingPlan.None ->
                 PipelineResult.Error("No profile set up. Download a language pack or add your server in TipVoice settings.")
             is RoutingPlan.Locked -> {
@@ -195,6 +212,69 @@ class DictationPipeline(
                 }
             }
         }
+    }
+
+    /**
+     * The dedicated profile to decode this take with when automatic fa/az detection
+     * confidently hears the other language, or null to keep the manual plan.
+     * Logs language/probability/decision only — never user text.
+     */
+    private suspend fun autoLanguageProfile(
+        settings: AppSettings,
+        lockedProfile: ServerProfile?,
+        samples: ShortArray,
+        speechMs: Int,
+    ): ServerProfile? {
+        val detector = languageDetector
+        val manual = settings.dictationLanguageMode.stored
+        val onDeviceProfile = lockedProfile?.isOnDevice == true
+        // Cheap gates first: no native call when off, on a server profile, or too short.
+        val preCheck = AutoLanguageDecision.decide(
+            autoEnabled = settings.autoDetectLanguage && detector != null,
+            onDeviceProfile = onDeviceProfile,
+            manualCode = manual,
+            speechMs = speechMs,
+            detection = null,
+            packInstalled = { false },
+        )
+        if (preCheck.reason != AutoLanguageDecision.Reason.NO_DETECTION) {
+            if (settings.autoDetectLanguage) {
+                ir.tipstopnetwork.tipvoice.data.LiveLog.add(
+                    "lid", "auto manual=$manual speechMs=$speechMs decision=${preCheck.reason.name.lowercase()}"
+                )
+            }
+            return null
+        }
+        val detection = detector!!.detect(samples, AutoLanguageDecision.CANDIDATES)
+        val decision = AutoLanguageDecision.decide(
+            autoEnabled = true,
+            onDeviceProfile = true,
+            manualCode = manual,
+            speechMs = speechMs,
+            detection = detection,
+            packInstalled = { code -> detector.isPackInstalled(DictationLanguageSwitch.packFor(code)) },
+        )
+        ir.tipstopnetwork.tipvoice.data.LiveLog.add(
+            "lid",
+            "auto manual=$manual detected=${detection?.language ?: "none"} " +
+                "p=${detection?.let { "%.3f".format(it.probability) } ?: "-"} speechMs=$speechMs " +
+                "decision=${decision.reason.name.lowercase()} lang=${decision.language}"
+        )
+        if (!decision.switched) return null
+        // Reuse the dedicated profile if it exists (even disabled — this dictation only),
+        // else synthesize the same shape DictationLanguageSwitch would create. The stored
+        // profiles/active/manual mode are not touched.
+        return DictationLanguageSwitch.profileFor(settings.profiles, decision.language)
+            ?.copy(enabled = true)
+            ?: ServerProfile(
+                id = DictationLanguageSwitch.idFor(decision.language),
+                name = DictationLanguageSwitch.nameFor(decision.language),
+                authType = ir.tipstopnetwork.tipvoice.data.AuthType.NONE,
+                languages = listOf(decision.language),
+                enabled = true,
+                engine = ir.tipstopnetwork.tipvoice.data.SpeechEngine.ON_DEVICE,
+                packId = DictationLanguageSwitch.packFor(decision.language),
+            )
     }
 
     private suspend fun transcribe(

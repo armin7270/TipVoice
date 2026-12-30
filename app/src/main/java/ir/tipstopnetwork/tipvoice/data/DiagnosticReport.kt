@@ -20,6 +20,7 @@ data class DiagnosticInput(
     val androidSdk: Int,
     val uiLanguage: String,
     val dictationLanguageMode: String,
+    val autoDetectLanguage: Boolean = false,
     val profileName: String,
     val engine: String,
     val packId: String,
@@ -138,7 +139,7 @@ object DiagnosticReport {
             appendLine("android: ${input.androidRelease} (sdk=${input.androidSdk})")
             appendLine()
             appendLine("[language/profile/packs]")
-            appendLine("uiLanguage=${input.uiLanguage} dictationLanguageMode=${input.dictationLanguageMode} (manual only, Persian default)")
+            appendLine("uiLanguage=${input.uiLanguage} dictationLanguageMode=${input.dictationLanguageMode} autoDetectLanguage=${input.autoDetectLanguage} (manual default Persian; auto=opt-in tinylid fa/az)")
             appendLine("profile=${input.profileName} profiles=${input.profileCount} enabledProfiles=${input.enabledProfileCount}")
             appendLine("activePack=${input.packId.ifEmpty { "none" }} activePackStatus=$activePackStatus")
             if (input.packStatuses.isEmpty()) {

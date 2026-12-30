@@ -127,7 +127,7 @@ class TinyAsrTranscriber(
     private val maxLoaded: Int = 2,
     /** Native thread cap; the speculative engine runs beside the live one. */
     private val threadCap: Int = 4,
-) : OnDeviceTranscriber {
+) : OnDeviceTranscriber, LanguageDetector {
     private val executor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "tipvoice-asr").apply {
             isDaemon = true
@@ -244,7 +244,16 @@ class TinyAsrTranscriber(
             }
             try {
                 val handle = handleFor(pack)
-                val modelCodes = languages.mapNotNull { pack.modelCode(it) }.joinToString(",").ifEmpty { null }
+                // tinyasr v10 recognizes in exactly one language. Several candidates
+                // (a multi-language profile): tinylid picks among them when downloaded,
+                // else the deterministic fallback (fa, then az, then pack order).
+                val candidates = ModelPacks.candidateModelCodes(pack, languages)
+                val modelCode = if (candidates.isEmpty()) {
+                    ModelPacks.singleModelCode(pack, languages)
+                } else {
+                    detectModelCode(AsrText.wavToFloats(wav), candidates)
+                        ?: ModelPacks.singleModelCode(pack, languages)
+                }
                 val pcm = AsrText.wavToFloats(wav)
                 // Final pass: wider beam than the live preview for accuracy. Long takes are
                 // decoded in pause-bounded segments instead of one huge block — the 0.1.4 log
@@ -259,8 +268,10 @@ class TinyAsrTranscriber(
                 // on tinyasr's own thread pool (0.1.32 log segments
                 // 1002+1067+342 ms parallel vs ~463+494+593 ms serial before).
                 val parsed: AsrText.Parsed
-                val cached = specResult
-                val running = specRunning
+                // A speculative decode ran in the fallback language; when tinylid may
+                // have picked another candidate for this take, never reuse it.
+                val cached = if (candidates.isEmpty()) specResult else null
+                val running = if (candidates.isEmpty()) specRunning else null
                 when {
                     cached != null && cached.packId == packId && cached.languages == languages &&
                         SpeculativeDecode.matchesOrSilenceTail(cached.trimmed, pcm) -> {
@@ -284,7 +295,7 @@ class TinyAsrTranscriber(
                             )
                             parsed = done.parsed
                         } else {
-                            parsed = decodeWholeSerial(handle, pcm, modelCodes, FINAL_BEAM, "serial")
+                            parsed = decodeWholeSerial(handle, pcm, modelCode, FINAL_BEAM, "serial")
                                 ?: AsrText.Parsed(null, "", 0.0, 0, 0)
                         }
                     }
@@ -292,7 +303,7 @@ class TinyAsrTranscriber(
                         if (cached != null || running != null) {
                             LiveLog.add("asr", "speculative miss reason=audio-or-pack-mismatch")
                         }
-                        parsed = decodeWholeSerial(handle, pcm, modelCodes, FINAL_BEAM, "serial")
+                        parsed = decodeWholeSerial(handle, pcm, modelCode, FINAL_BEAM, "serial")
                             ?: AsrText.Parsed(null, "", 0.0, 0, 0)
                     }
                 }
@@ -317,7 +328,7 @@ class TinyAsrTranscriber(
                     val peak = pcm.maxOfOrNull { kotlin.math.abs(it) } ?: 0f
                     LiveLog.add(
                         "asr",
-                        "empty-decode pack=$packId codes=${modelCodes ?: "all"} " +
+                        "empty-decode pack=$packId code=$modelCode " +
                             "audioMs=${pcm.size * 1000 / 16_000} peak=${"%.3f".format(peak)} " +
                             "reason=${if (peak > 0.01f) "blank-on-speech" else "silence"}"
                     )
@@ -352,7 +363,7 @@ class TinyAsrTranscriber(
     private fun decodeWholeSerial(
         handle: Long,
         audio: FloatArray,
-        modelCodes: String?,
+        modelCode: String,
         beam: Int,
         mode: String,
         aborted: () -> Boolean = { false },
@@ -367,7 +378,7 @@ class TinyAsrTranscriber(
         for (segment in segments) {
             if (aborted()) return null
             val segmentStarted = System.currentTimeMillis()
-            val raw = TinyAsrNative.nativeTranscribe(handle, segment, modelCodes, beam)
+            val raw = TinyAsrNative.nativeTranscribe(handle, segment, modelCode, beam)
             segmentMs.add(System.currentTimeMillis() - segmentStarted)
             val parsed = AsrText.parseScored(raw)
             if (lang == null) lang = parsed.lang
@@ -546,9 +557,10 @@ class TinyAsrTranscriber(
                     null
                 } else {
                     val handle = handleFor(pack)
-                    val modelCodes = languages.mapNotNull { pack.modelCode(it) }
-                        .joinToString(",").ifEmpty { null }
-                    val parsed = decodeWholeSerial(handle, trimmed, modelCodes, FINAL_BEAM, "speculative") {
+                    val parsed = decodeWholeSerial(
+                        handle, trimmed, ModelPacks.singleModelCode(pack, languages),
+                        FINAL_BEAM, "speculative"
+                    ) {
                         synchronized(specLock) { generation != specGeneration }
                     }
                     parsed?.let {
@@ -623,11 +635,9 @@ class TinyAsrTranscriber(
             val started = System.currentTimeMillis()
             freeStandbyLocked()
             val handle = handleFor(pack)
-            val modelCodes = languages.mapNotNull { pack.modelCode(it) }
             val session = TinyAsrNative.nativeSessionNew(
                 handle,
-                modelCodes.joinToString(",").ifEmpty { null },
-                modelCodes.firstOrNull(),
+                ModelPacks.singleModelCode(pack, languages),
                 LIVE_BEAM,
                 // low_cpu: mid-sentence live refreshes decode greedy (fast partials, short
                 // queue), while sentence-end and finish() re-decodes use LIVE_BEAM — the
@@ -686,13 +696,12 @@ class TinyAsrTranscriber(
                 } else {
                     freeStandbyLocked()
                     val handle = handleFor(pack)
-                    val modelCodes = languages.mapNotNull { pack.modelCode(it) }
                     // low_cpu as in the standby session: greedy mid-sentence refreshes,
-                    // LIVE_BEAM at sentence end and finish.
+                    // LIVE_BEAM at sentence end and finish. Preview stays in the manual
+                    // language; automatic fa/az decides on the finished take (0.1.38).
                     TinyAsrNative.nativeSessionNew(
                         handle,
-                        modelCodes.joinToString(",").ifEmpty { null },
-                        modelCodes.firstOrNull(),
+                        ModelPacks.singleModelCode(pack, languages),
                         LIVE_BEAM,
                         true,
                     )
@@ -997,6 +1006,46 @@ class TinyAsrTranscriber(
         return segments.ifEmpty { listOf(pcm) }
     }
 
+    // tinylid handle, loaded lazily on first detection. Guarded by handleLock;
+    // detection itself runs on the ASR executor thread (see detect()).
+    private var lidHandle = 0L
+
+    override fun isPackInstalled(packId: String): Boolean =
+        ModelPacks.find(packId)?.let { store.isInstalled(it) } ?: false
+
+    override fun isDetectorInstalled(): Boolean = store.lidInstalled()
+
+    override suspend fun detect(samples: ShortArray, candidates: List<String>): LidDetection? =
+        withContext(dispatcher) {
+            val floats = FloatArray(samples.size) { samples[it] / 32768f }
+            detectFloats(floats, candidates)
+        }
+
+    /** Model code tinylid picks among [candidates] for this audio, or null. Executor thread. */
+    private fun detectModelCode(pcm: FloatArray, candidates: List<String>): String? =
+        detectFloats(pcm, candidates)?.language?.takeIf { it in candidates }
+
+    private fun detectFloats(pcm: FloatArray, candidates: List<String>): LidDetection? {
+        if (!TinyAsrNative.isAvailable || !store.lidInstalled()) return null
+        return try {
+            val handle = synchronized(handleLock) {
+                if (lidHandle == 0L) {
+                    lidHandle = TinyAsrNative.nativeLidLoad(store.lidFile.path, store.vadFile.path)
+                }
+                lidHandle
+            }
+            if (handle == 0L) return null
+            val raw = TinyAsrNative.nativeLidDetect(handle, pcm, candidates.joinToString(",")) ?: return null
+            val parts = raw.trim().split(" ")
+            val lang = parts.getOrNull(0)?.takeIf { it.isNotEmpty() } ?: return null
+            val p = parts.getOrNull(1)?.toFloatOrNull() ?: return null
+            LidDetection(lang, p)
+        } catch (e: Throwable) {
+            LiveLog.add("lid", "detect failed error=${e.javaClass.simpleName}")
+            null
+        }
+    }
+
     private fun handleFor(pack: ModelPack): Long = synchronized(handleLock) {
         loaded.remove(pack.id)?.let { loaded[pack.id] = it; return it }
         if (threads == 0) threads = TinyAsrNative.nativePinBigCores().coerceIn(1, threadCap)
@@ -1017,6 +1066,9 @@ class TinyAsrTranscriber(
         freeStandbyLocked()
         loaded.values.forEach { TinyAsrNative.nativeFree(it) }
         loaded.clear()
+        synchronized(handleLock) {
+            if (lidHandle != 0L) { TinyAsrNative.nativeLidFree(lidHandle); lidHandle = 0L }
+        }
     }
 
     companion object {

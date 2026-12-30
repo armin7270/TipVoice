@@ -1,3 +1,31 @@
+## TipVoice 0.1.38 — automatic fa/az detection (device)
+
+Prerequisite: both packs downloaded (فارسی en-fa and ترکی tr-az), manual
+language set to فارسی.
+
+1. Install 0.1.38 over 0.1.37 (same signing, settings/profiles kept).
+   Settings → زبان گفتار: «تشخیص خودکار زبان» exists and is OFF. Dictate a
+   Persian sentence and an Azerbaijani sentence: both behave exactly as
+   0.1.37 (manual only) — regression check.
+2. Turn «تشخیص خودکار زبان» ON: the detection model downloads (~4 MB) and
+   the card says «مدل تشخیص دانلود شده است.». Manual language stays فارسی.
+3. Telegram message field, normal voice, Persian sentence (3+ seconds,
+   e.g. «امروز هوا خیلی خوبه، می‌خوام برم بیرون قدم بزنم»): inserts as
+   Persian, correct script.
+4. Same field, Azerbaijani sentence (3+ seconds, e.g. «ana, halın necədir,
+   nə xəbər, bu gün hava çox yaxşıdır»): inserts in Perso-Arabic script
+   (no Latin letters), even though manual language is still فارسی.
+   Settings still shows فارسی selected afterwards.
+5. Short mixed take (under ~1 second, e.g. just «سلام» or «هارداسان»):
+   stays with the manual language (Persian) — no wild switch.
+6. Turn the toggle OFF again and dictate Azerbaijani: manual behavior
+   (Persian pack) returns, exactly like step 1.
+7. Pack-missing case (optional): delete the tr-az pack, toggle ON, dictate
+   Azerbaijani: stays Persian (no crash, no error toast), log shows
+   `decision=pack_missing`.
+8. Copy the diagnostic report after steps 3-4: `autoDetectLanguage=true`
+   and `lid auto manual=fa detected=… p=… decision=…` lines, no user text.
+
 ## TipVoice 0.1.37 — quiet-voice rescue (device)
 
 1. Install 0.1.37 over 0.1.36 (same signing, settings/profiles kept).

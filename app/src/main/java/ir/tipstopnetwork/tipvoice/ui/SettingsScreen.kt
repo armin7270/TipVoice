@@ -125,8 +125,13 @@ fun SettingsScreen(
     onOpenFiles: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val packStatus by ((context.applicationContext as? ir.tipstopnetwork.tipvoice.TipVoiceApp)?.packStore?.status
+    val packStore = (context.applicationContext as? ir.tipstopnetwork.tipvoice.TipVoiceApp)?.packStore
+    val packStatus by (packStore?.status
         ?: kotlinx.coroutines.flow.MutableStateFlow(emptyMap())).collectAsStateWithLifecycle()
+    val lidStatus by (packStore?.lidStatus
+        ?: kotlinx.coroutines.flow.MutableStateFlow<ir.tipstopnetwork.tipvoice.engine.PackStatus>(
+            ir.tipstopnetwork.tipvoice.engine.PackStatus.NotInstalled
+        )).collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val settings by repository.settingsFlow.collectAsStateWithLifecycle(initialValue = AppSettings())
     val bubbleRunning by FloatingBubbleService.isRunning.collectAsStateWithLifecycle()
@@ -338,13 +343,17 @@ fun SettingsScreen(
                         Column(Modifier.weight(1f)) {
                             Text(t("زبان گفتار", "Dictation Language"), style = MaterialTheme.typography.titleLarge, color = Hd.colors.textPrimary)
                             Text(
-                                t("انتخاب دستی (بدون تغییر خودکار)", "Manual selection only"),
+                                if (settings.autoDetectLanguage) {
+                                    t("دستی + تشخیص خودکار فارسی/ترکی", "Manual + automatic Persian/Azerbaijani")
+                                } else {
+                                    t("انتخاب دستی (بدون تغییر خودکار)", "Manual selection only")
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = Hd.colors.textSecondary,
                             )
                         }
                         StatusPill(
-                            t("دستی", "Manual"),
+                            if (settings.autoDetectLanguage) t("خودکار", "Auto") else t("دستی", "Manual"),
                             Hd.colors.secondaryContainer,
                             Hd.colors.onSecondaryContainer,
                             Hd.colors.primary,
@@ -365,6 +374,48 @@ fun SettingsScreen(
                             ) { Text(t("فارسی (پیش‌فرض)", "Persian (Default)")) }
                             Button(onClick = {}, modifier = Modifier.weight(1f)) { Text("آذربایجان تورکجه‌سی") }
                         }
+                    }
+                    HorizontalDivider(color = Hd.colors.divider.copy(alpha = 0.55f))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                t("تشخیص خودکار زبان", "Automatic language detection"),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Hd.colors.textPrimary,
+                            )
+                            Text(
+                                t(
+                                    "فارسی یا ترکی آذربایجانی را خودش از صدا تشخیص می‌دهد (tinylid، روی همین گوشی و آفلاین). انتخاب دستی بالا پیش‌فرض می‌ماند؛ جمله‌های کوتاه یا نامطمئن با همان زبان دستی نوشته می‌شوند. هر دو پک فارسی و ترکی باید دانلود شده باشند.",
+                                    "Detects Persian vs Azerbaijani Turkish from your voice (tinylid, on this phone, offline). The manual choice above stays the default; short or uncertain takes keep it. Both language packs must be downloaded."
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Hd.colors.textSecondary,
+                            )
+                            val lidText = when (val st = lidStatus) {
+                                is ir.tipstopnetwork.tipvoice.engine.PackStatus.Installed ->
+                                    t("مدل تشخیص دانلود شده است.", "Detection model downloaded.")
+                                is ir.tipstopnetwork.tipvoice.engine.PackStatus.Downloading ->
+                                    t(
+                                        "در حال دانلود مدل تشخیص… ${"%.0f".format(st.fraction * 100)}٪",
+                                        "Downloading detection model… ${"%.0f".format(st.fraction * 100)}%"
+                                    )
+                                is ir.tipstopnetwork.tipvoice.engine.PackStatus.Failed ->
+                                    t("دانلود مدل تشخیص ناموفق بود؛ سوییچ را خاموش و روشن کن.", "Detection model download failed; toggle off and on to retry.")
+                                else -> if (settings.autoDetectLanguage) {
+                                    t("مدل تشخیص هنوز دانلود نشده است.", "Detection model not downloaded yet.")
+                                } else {
+                                    t("با روشن‌کردن، مدل تشخیص (حدود ۴ مگابایت) دانلود می‌شود.", "Turning this on downloads the detection model (about 4 MB).")
+                                }
+                            }
+                            Text(lidText, style = MaterialTheme.typography.bodySmall, color = Hd.colors.textSecondary)
+                        }
+                        Switch(
+                            checked = settings.autoDetectLanguage,
+                            onCheckedChange = { enable ->
+                                scope.launch { repository.setAutoDetectLanguage(enable) }
+                                if (enable) packStore?.downloadLid()
+                            },
+                        )
                     }
                 }
             }

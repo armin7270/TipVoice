@@ -50,8 +50,8 @@ fun LanguagesScreen(
     GlassScreen(title = t("زبان‌ها", "Languages"), onBack = onBack) {
         Text(
             t(
-                "یک زبان را دستی انتخاب کن؛ فارسی پیش‌فرض است. تشخیص خودکار وجود ندارد.",
-                "Choose a language manually; Persian is the default. There is no auto-detection."
+                "یک زبان را دستی انتخاب کن؛ فارسی پیش‌فرض است. تشخیص خودکار فارسی/ترکی در تنظیمات، اختیاری و پیش‌فرض خاموش است.",
+                "Choose a language manually; Persian is the default. Automatic Persian/Azerbaijani detection is an opt-in toggle in Settings, off by default."
             ),
             style = MaterialTheme.typography.bodyMedium,
             color = Hd.colors.textSecondary,
