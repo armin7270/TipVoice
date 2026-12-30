@@ -22,6 +22,8 @@ object AudioNormalize {
     const val MAX_GAIN = 3.0
     const val TARGET_PEAK = 0.7
     const val MIN_PEAK_TO_NORMALIZE = 0.02
+    /** At/above this peak the take is healthy and is never amplified. */
+    const val HEALTHY_PEAK = 0.5
     const val MAX_NORMALIZE_GAIN = 4.0
 
     /** Peak of [samples] as a fraction of full scale (0..1). */
@@ -42,7 +44,7 @@ object AudioNormalize {
      */
     fun normalizePeak(samples: ShortArray): Normalized {
         val peakBefore = peak(samples)
-        if (peakBefore < MIN_PEAK_TO_NORMALIZE || peakBefore >= TARGET_PEAK) {
+        if (peakBefore < MIN_PEAK_TO_NORMALIZE || peakBefore >= HEALTHY_PEAK) {
             return Normalized(samples, 1.0, peakBefore)
         }
         val gain = (TARGET_PEAK / peakBefore).coerceAtMost(MAX_NORMALIZE_GAIN)

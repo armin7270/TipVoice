@@ -559,6 +559,12 @@ object EnergyVad {
              * out; the old 6x cap is exactly what the poisoned 0.1.4 session hit (2100).
              */
             const val MAX_THRESHOLD_MULTIPLE = 2.0
+
+            /** Lowest adaptive bar (quiet room, quiet speech); scaled by sensitivity. */
+            const val MIN_ADAPTIVE_THRESHOLD = 60.0
+
+            /** Opening below-base audio used to measure the room floor. */
+            const val CALIBRATION_MS = 600
         }
     }
 }
