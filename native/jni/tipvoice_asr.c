@@ -8,6 +8,7 @@
 #include <string.h>
 #include <time.h>
 #include "tinyasr.h"
+#include "tinylid.h"
 
 static void throw_io(JNIEnv *env, const char *msg) {
     jclass cls = (*env)->FindClass(env, "java/io/IOException");
@@ -108,20 +109,31 @@ JNIEXPORT jobjectArray JNICALL Java_ir_tipstopnetwork_tipvoice_engine_TinyAsrNat
     return out;
 }
 
-// Transcribes a whole recording. Returns "<lang>\n[{word}, ...]": the language the model settled on and all words.
+// Transcribes a whole recording in exactly one language (tinyasr v10).
+// Returns "<lang>\n[{word}, ...]": the language recognized in and all words.
 JNIEXPORT jstring JNICALL Java_ir_tipstopnetwork_tipvoice_engine_TinyAsrNative_nativeTranscribe(JNIEnv *env, jclass cls,
                                                                                jlong handle, jfloatArray pcm,
-                                                                               jstring langs, jint beam) {
+                                                                               jstring lang, jint beam) {
     (void) cls;
     const tinyasr_models *m = (const tinyasr_models *) (intptr_t) handle;
     if (m == NULL) { throw_io(env, "No language pack loaded"); return NULL; }
+    const char *l = lang ? (*env)->GetStringUTFChars(env, lang, NULL) : NULL;
+    char err[256] = {0};
+    tinyasr_file *f = tinyasr_file_new(m, l, (uint32_t) (beam < 0 ? 0 : beam), err, sizeof err);
+    if (l) (*env)->ReleaseStringUTFChars(env, lang, l);
+    if (f == NULL) {
+        char msg[300];
+        snprintf(msg, sizeof msg, "Could not start transcription: %s", err[0] ? err : "unknown error");
+        throw_io(env, msg);
+        return NULL;
+    }
     jsize n = (*env)->GetArrayLength(env, pcm);
     jfloat *samples = (*env)->GetFloatArrayElements(env, pcm, NULL);
-    const char *l = langs ? (*env)->GetStringUTFChars(env, langs, NULL) : NULL;
-    tinyasr_file *f = tinyasr_file_new(m, samples, (size_t) n, l, (uint32_t) (beam < 0 ? 0 : beam));
-    (*env)->ReleaseFloatArrayElements(env, pcm, samples, JNI_ABORT);
-    if (l) (*env)->ReleaseStringUTFChars(env, langs, l);
-    if (f == NULL) { throw_io(env, "Could not start transcription"); return NULL; }
+    if (samples != NULL) {
+        tinyasr_file_push(f, samples, (size_t) n);
+        (*env)->ReleaseFloatArrayElements(env, pcm, samples, JNI_ABORT);
+    }
+    tinyasr_file_finish(f);
 
     size_t cap = 4096, len = 0;
     char *buf = malloc(cap);
@@ -131,7 +143,6 @@ JNIEXPORT jstring JNICALL Java_ir_tipstopnetwork_tipvoice_engine_TinyAsrNative_n
     const char *piece;
     while ((piece = tinyasr_file_next(f)) != NULL) {
         // piece is a JSON array "[...]"; append its inner items.
-        size_t plen = strlen(piece);
         const char *start = strchr(piece, '[');
         const char *end = strrchr(piece, ']');
         if (start == NULL || end == NULL || end <= start + 1) continue;
@@ -139,7 +150,6 @@ JNIEXPORT jstring JNICALL Java_ir_tipstopnetwork_tipvoice_engine_TinyAsrNative_n
         int blank = 1;
         for (size_t i = 0; i < inner; i++) if (start[1 + i] != ' ' && start[1 + i] != '\n') { blank = 0; break; }
         if (blank) continue;
-        (void) plen;
         if (len + inner + 2 >= cap) {
             while (len + inner + 2 >= cap) cap *= 2;
             char *grown = realloc(buf, cap);
@@ -151,11 +161,11 @@ JNIEXPORT jstring JNICALL Java_ir_tipstopnetwork_tipvoice_engine_TinyAsrNative_n
         len += inner;
         buf[len] = '\0';
     }
-    const char *lang = tinyasr_file_lang(f);
-    size_t llen = lang ? strlen(lang) : 0;
+    const char *flang = tinyasr_file_lang(f);
+    size_t llen = flang ? strlen(flang) : 0;
     char *out = malloc(llen + len + 4);
     if (out == NULL) { free(buf); tinyasr_file_free(f); throw_io(env, "Out of memory"); return NULL; }
-    if (llen) memcpy(out, lang, llen);
+    if (llen) memcpy(out, flang, llen);
     out[llen] = '\n';
     out[llen + 1] = '[';
     memcpy(out + llen + 2, buf, len);
@@ -178,18 +188,18 @@ static double monotonic_seconds(void) {
     return (double) ts.tv_sec + (double) ts.tv_nsec / 1e9;
 }
 
-// Returns a session handle, or 0 when the models handle is null / the session could not start.
+// Returns a session handle in the one language [lang], or 0 when it could not start.
 JNIEXPORT jlong JNICALL Java_ir_tipstopnetwork_tipvoice_engine_TinyAsrNative_nativeSessionNew(
-        JNIEnv *env, jclass cls, jlong handle, jstring langs, jstring startLang, jint beam, jboolean lowCpu) {
+        JNIEnv *env, jclass cls, jlong handle, jstring lang, jint beam, jboolean lowCpu) {
     (void) cls;
     const tinyasr_models *m = (const tinyasr_models *) (intptr_t) handle;
     if (m == NULL) return 0;
-    const char *l = langs ? (*env)->GetStringUTFChars(env, langs, NULL) : NULL;
-    const char *s = startLang ? (*env)->GetStringUTFChars(env, startLang, NULL) : NULL;
-    tinyasr_session *session = tinyasr_session_new(m, l, s, monotonic_seconds,
-                                                   (uint32_t) (beam < 0 ? 0 : beam), lowCpu ? 1 : 0);
-    if (l) (*env)->ReleaseStringUTFChars(env, langs, l);
-    if (s) (*env)->ReleaseStringUTFChars(env, startLang, s);
+    const char *l = lang ? (*env)->GetStringUTFChars(env, lang, NULL) : NULL;
+    char err[256] = {0};
+    tinyasr_session *session = tinyasr_session_new(m, l, monotonic_seconds,
+                                                   (uint32_t) (beam < 0 ? 0 : beam), lowCpu ? 1 : 0,
+                                                   err, sizeof err);
+    if (l) (*env)->ReleaseStringUTFChars(env, lang, l);
     return (jlong) (intptr_t) session;
 }
 
@@ -222,4 +232,55 @@ JNIEXPORT void JNICALL Java_ir_tipstopnetwork_tipvoice_engine_TinyAsrNative_nati
         JNIEnv *env, jclass cls, jlong session) {
     (void) env; (void) cls;
     tinyasr_session_free((tinyasr_session *) (intptr_t) session);
+}
+
+// ---- tinylid spoken-language identification (0.1.38): which of the candidates is spoken.
+// Failures return 0 / NULL so the caller silently stays with the manual language.
+
+JNIEXPORT jlong JNICALL Java_ir_tipstopnetwork_tipvoice_engine_TinyAsrNative_nativeLidLoad(
+        JNIEnv *env, jclass cls, jstring lidPath, jstring vadPath) {
+    (void) cls;
+    const char *lp = lidPath ? (*env)->GetStringUTFChars(env, lidPath, NULL) : NULL;
+    const char *vp = vadPath ? (*env)->GetStringUTFChars(env, vadPath, NULL) : NULL;
+    size_t llen = 0, vlen = 0;
+    uint8_t *lid = lp ? read_file(lp, &llen) : NULL;
+    uint8_t *vad = vp ? read_file(vp, &vlen) : NULL;
+    if (lp) (*env)->ReleaseStringUTFChars(env, lidPath, lp);
+    if (vp) (*env)->ReleaseStringUTFChars(env, vadPath, vp);
+    if (lid == NULL || vad == NULL) { free(lid); free(vad); return 0; }
+    TinylidModel *m = tinylid_load(lid, llen);
+    free(lid);
+    if (m == NULL) { free(vad); return 0; }
+    // Hear only the speech (silence/music/noise left out), as tinylid recommends.
+    if (tinylid_set_vad(m, vad, vlen) != 0) { free(vad); tinylid_free(m); return 0; }
+    free(vad);
+    return (jlong) (intptr_t) m;
+}
+
+// Returns "<lang> <p>" (p = probability among the candidates), or NULL for no speech /
+// no known candidate. Candidates restrict the verdict, e.g. "fa,az".
+JNIEXPORT jstring JNICALL Java_ir_tipstopnetwork_tipvoice_engine_TinyAsrNative_nativeLidDetect(
+        JNIEnv *env, jclass cls, jlong handle, jfloatArray pcm, jstring candidates) {
+    (void) cls;
+    TinylidModel *m = (TinylidModel *) (intptr_t) handle;
+    if (m == NULL || pcm == NULL) return NULL;
+    jsize n = (*env)->GetArrayLength(env, pcm);
+    jfloat *samples = (*env)->GetFloatArrayElements(env, pcm, NULL);
+    if (samples == NULL) return NULL;
+    const char *c = candidates ? (*env)->GetStringUTFChars(env, candidates, NULL) : NULL;
+    char lang[32] = {0};
+    float p = 0.0f;
+    int32_t ok = tinylid_detect(m, samples, (size_t) n, c, lang, sizeof lang, &p);
+    (*env)->ReleaseFloatArrayElements(env, pcm, samples, JNI_ABORT);
+    if (c) (*env)->ReleaseStringUTFChars(env, candidates, c);
+    if (ok != 1 || lang[0] == '\0') return NULL;
+    char out[64];
+    snprintf(out, sizeof out, "%s %.4f", lang, (double) p);
+    return (*env)->NewStringUTF(env, out);
+}
+
+JNIEXPORT void JNICALL Java_ir_tipstopnetwork_tipvoice_engine_TinyAsrNative_nativeLidFree(
+        JNIEnv *env, jclass cls, jlong handle) {
+    (void) env; (void) cls;
+    tinylid_free((TinylidModel *) (intptr_t) handle);
 }

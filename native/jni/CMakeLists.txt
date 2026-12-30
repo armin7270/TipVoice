@@ -23,7 +23,7 @@ endif()
 find_program(CARGO cargo HINTS $ENV{HOME}/.cargo/bin $ENV{CARGO_HOME}/bin REQUIRED)
 set(RUST_TARGET_DIR ${CMAKE_CURRENT_BINARY_DIR}/cargo)
 set(TINYASR_LIB ${RUST_TARGET_DIR}/${RUST_TARGET}/release/libtinyasr.a)
-file(GLOB TINYASR_SOURCES ${TINYASR_DIR}/src/*.rs)
+file(GLOB_RECURSE TINYASR_SOURCES ${TINYASR_DIR}/src/*.rs)
 
 add_custom_command(
     OUTPUT ${TINYASR_LIB}
